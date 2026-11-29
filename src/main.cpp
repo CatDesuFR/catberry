@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <string>
 
-static const char *const kVersion = "2.1.2";
+static const char *const kVersion = "2.1.3";
 
 #ifdef _WIN32
 int mtoolsGui();
