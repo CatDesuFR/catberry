@@ -3,11 +3,14 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Screen share sound on Linux: Vesktop sends a share's sound through a
- * virtual microphone (venmic, on PipeWire). When Discord picks your real
- * microphone instead, viewers hear nothing from the share; Vesktop's
- * "microphone workaround" fixes that. This turns it on, and makes sure
- * nothing the share should send is filtered out. Your old audio settings
- * come back when the plugin is switched off.
+ * virtual microphone (venmic, on PipeWire). This turns on Vesktop's
+ * "microphone workaround" setting, and - because of a venmic bug where
+ * your real mic gets linked into venmic instead of the app's audio
+ * (Vencord/venmic#49), so viewers hear your mic - also routes the shared
+ * app's audio into venmic's sink with pw-link and unlinks the mic, the way
+ * you would by hand in qpwgraph. The native half does the pw-link work and
+ * writes what it did to ~/.config/catberry/vskm-audio.log. Your old audio
+ * settings come back when the plugin is switched off.
  *
  * Search results (Ctrl+F): a result that is a reply shows "Message could not
  * be loaded" instead of the message it replies to, because Discord's search
@@ -39,6 +42,11 @@ const settings = definePluginSettings({
         description: "Fix screen share sound (Vesktop on Linux): turn on Vesktop's microphone workaround",
         default: true,
         restartNeeded: true,
+    },
+    audioRouting: {
+        type: OptionType.BOOLEAN,
+        description: "Fix screen share sound harder (Linux/PipeWire): route the shared app's audio into Vesktop's virtual mic and unlink your real mic, so viewers hear the app and not your mic (needs pw-link). Fixes the venmic bug where the mic leaks in.",
+        default: true,
     },
     searchReplies: {
         type: OptionType.BOOLEAN,
@@ -204,7 +212,7 @@ function onSearchFinish(event: any) {
 
 export default definePlugin({
     name: "VskmMiscFixes",
-    description: "Misc Fixes (vskm): screen share sound on Linux, search results on one line with the replies they answer, full-size avatars and banners with Download (full quality).",
+    description: "Misc Fixes (vskm): screen share sound on Linux (Vesktop setting + PipeWire routing so viewers hear the app, not your mic), search results on one line with the replies they answer, full-size avatars and banners with Download (full quality).",
     authors: [{ name: "CatDesu", id: 0n }],
     settings,
     // Avatars and banners in profiles open full size when clicked.
@@ -243,8 +251,10 @@ export default definePlugin({
 
     start() {
         if (settings.store.streamAudio) applyStreamAudio();
+        Native.setAudioRelink(settings.store.audioRouting).catch(e => logger.error("audio routing fix", e));
     },
     stop() {
         restoreStreamAudio();
+        Native.setAudioRelink(false).catch(() => { });
     },
 });
