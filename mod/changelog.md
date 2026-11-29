@@ -1,3 +1,7 @@
+# v1.1.10
+
+- Rebuilt for Geode 6.1.0. Geometry Dash's Geode updated from 6.0.0 to 6.1.0, and the mod (made for 6.0.0) started misbehaving on it - the Frame Window Counter's loading screen took much longer and the Replay Bot macro acted up. Built against Geode 6.1.0, the counter loads quickly again and the bot plays the level through (tested on clairvoyance with the clvynce macro: the loading screen finishes at once, and the bot plays from 0 to 100%). The GD 2.2081 build is unchanged (still Geode 5.11.2).
+
 # v1.1.9
 
 - Practice Music Bypass (was "Practice Music Sync", which only unlocked GD's option): practice mode now keeps playing the level song instead of the practice song, and it follows you back to checkpoints, without the shop unlock or touching GD's setting. Tested: entering practice keeps the level song, and after a restart the song is at the same time as the level.
