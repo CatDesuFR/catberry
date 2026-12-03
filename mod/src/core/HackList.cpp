@@ -176,7 +176,11 @@ namespace cmm {
                     if (ImGui::Combo("Accuracy", &idx, kAcc, 8)) save<int>("framecounter.range", 32 << idx);
                     if (idx >= 3) ImGui::TextDisabled("Big ranges take longer to measure each click.");
                 }
-                optBool("Measure the bot's macro first (loading screen)", "framecounter.preload", true);
+                optBool("Measure the whole macro first on a loading screen (works in the background; off: measure live as you play, only while GD is on screen)", "framecounter.preload", true);
+                if (val<bool>("framecounter.preload", true))
+                    optInt("Loading-screen scan range (ticks each way; lower = much faster on big levels)", "framecounter.engrange", 16, 4, 64);
+                else
+                    optFloat("Measuring CPU per frame (ms; lower is lighter, slower to fill in)", "framecounter.budget", 1.5f, 0.2f, 8.f, "%.1f");
                 optBool("Hide unsure (?) clicks", "framecounter.hideunsure", true);
                 optBool("Hide windows over 10 (like NaN GD)", "framecounter.hide10", true);
                 optBool("Precision L* (like NaN GD, goes up with every click)", "framecounter.precision", true);

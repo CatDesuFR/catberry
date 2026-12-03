@@ -68,7 +68,9 @@ namespace cmm::replay {
         bool s_filesDirty = true;
         // Recorded clicks GD hasn't handed to the player yet (index into s_inputs).
         std::vector<size_t> s_waiting;
-        constexpr unsigned kFixEvery = 30;  // ticks between regular fixes while recording
+        // Regular position fixes while recording, every bot.fixevery ticks
+        // (default 10): tighter bounds flying-mode drift between clicks, at the
+        // cost of a bigger macro file.
         unsigned s_applyFixesStat = 0;  // fixes applied this attempt (for the window)
         // Recorded clicks whose fix is taken at the end of their tick: the
         // start of the tick with progress `at` (index into s_inputs).
@@ -337,6 +339,7 @@ namespace cmm::replay {
             else if (playing()) ImGui::TextDisabled("Position fixes: %zu (%u used this attempt)", fixes, s_applyFixesStat);
             optBool("Hand clicks over a tick sooner (real recordings)", "bot.sooner", true);
         }
+        optInt("Position fix every N ticks while recording (lower = tighter replay, bigger macro)", "bot.fixevery", 10, 4, 30);
         if (recording()) ImGui::TextDisabled("Finishing the level in practice saves it automatically.");
         ImGui::Separator();
 
@@ -441,7 +444,7 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
         // Recording: every kFixEvery ticks keep where the players are, with no
         // click (button 0). A long stretch without clicks then can't drift
         // away either (and a practice respawn in it is covered too).
-        if (isMain() && recording() && now >= 2 * ppt && now % (kFixEvery * ppt) == 0 && m_player1 && !m_player1->m_isDead) {
+        if (isMain() && recording() && now >= 2 * ppt && now % (static_cast<unsigned>(std::clamp(cmm::val<int>("bot.fixevery", 10), 4, 30)) * ppt) == 0 && m_player1 && !m_player1->m_isDead) {
             Input in{now - 2 * ppt, false, 0, false};
             in.fix = stateOf(m_player1);
             if (m_player2 && (m_gameState.m_isDualMode || cmm::twoPlayer())) {
@@ -485,7 +488,11 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
             // teleport the player backwards.
             while (s_nextFix < s_inputs.size() && s_inputs[s_nextFix].tick + 2 * ppt <= now) {
                 auto const& in = s_inputs[s_nextFix++];
-                if (!in.fix.ok || in.tick + 2 * ppt != now) continue;
+                if (!in.fix.ok) continue;
+                if (in.tick + 2 * ppt != now) {
+                    log::debug("Replay: fix for tick {} SKIPPED (due at {}, now {}, ppt {}) - drift left uncorrected here", in.tick, in.tick + 2 * ppt, now, ppt);
+                    continue;
+                }
                 // A moved-click replay: past the move, corrections are relative.
                 if (s_moving && in.tick + 2 * ppt > s_softFrom) {
                     auto p1 = m_player1;

@@ -1,3 +1,8 @@
+# v1.1.11
+
+- Frame Window Counter: the loading-screen measurement (which measures the whole macro up front) is back on by default and much lighter. It scans each click up to 16 ticks each way instead of 64, with a slider to tune it - the tally only shows "10+" past that anyway, so nothing visible is lost, and a heavy macro's loading screen measures quickly again (confirmed noticeably faster). Measuring up front also fills the tally in while GD is in the background, which live measuring can't do. Switch it off to go back to measuring live as you play.
+- Replay Bot: recordings now keep a position fix every 10 ticks instead of 30 (also a slider in the bot options, 4-30), so a flying-mode turnaround is corrected sooner and the bot sticks to the recording more tightly. This takes effect on macros recorded after this update - re-record a macro to get the denser fixes.
+
 # v1.1.10
 
 - Rebuilt for Geode 6.1.0. Geometry Dash's Geode updated from 6.0.0 to 6.1.0, and the mod (made for 6.0.0) started misbehaving on it - the Frame Window Counter's loading screen took much longer and the Replay Bot macro acted up. Built against Geode 6.1.0, the counter loads quickly again and the bot plays the level through (tested on clairvoyance with the clvynce macro: the loading screen finishes at once, and the bot plays from 0 to 100%). The GD 2.2081 build is unchanged (still Geode 5.11.2).

@@ -343,6 +343,14 @@ namespace cmm::fw::own {
             if (r <= 0) r = cmm::val<int>("framecounter.accuracy", 1) == 0 ? 32 : 64;
             return std::clamp(r, 32, 4096);
         }
+        // How far each way the loading-screen engine replays scan a click.
+        // Every engine leg rewinds the whole level (resetLevel), so this is the
+        // main cost of the preload. The display tops out at the "10+" band, so
+        // scanning past ~12 ticks measures nothing it shows: keep it small so a
+        // heavy level's preload stays quick.
+        int engRange() {
+            return std::clamp(cmm::val<int>("framecounter.engrange", 16), 4, 64);
+        }
         // Up to this many ticks a click is moved one tick at a time; past it
         // the search doubles its step, then narrows down to the exact tick.
         constexpr int kLinear = 64;
@@ -531,9 +539,11 @@ namespace cmm::fw::own {
         // playing the macro with the click moved, and letting the game itself
         // say whether the player dies. Exact where the hidden player isn't
         // (moving objects, portals), but slower, so only on the loading screen
-        // and only up to kEngineRange ticks each way (past 10 it's "10+").
+        // and only up to engRange() ticks each way (past 10 it's "10+").
         constexpr int kCpEvery = 30;
-        constexpr int kEngineRange = 128;
+        // Furthest back a leg can rewind: bounds how many checkpoints are kept
+        // (memory). Must be >= the largest engRange().
+        constexpr int kEngineRange = 64;
         // What a practice checkpoint doesn't keep of a player (GD gets it
         // right on a respawn by starting fresh; a rewind has to put it back).
         struct PlayerExtra {
@@ -654,7 +664,7 @@ namespace cmm::fw::own {
                 auto& job = *it;
                 // The real game where it can (loading screen), else the hidden player.
                 bool engine = engineReady(job);
-                int r = engine ? std::min(range(), kEngineRange) : range();
+                int r = engine ? std::min(range(), engRange()) : range();
                 auto leg = [&](PlayLayer* pl, Job const& j, double off) { return engine ? engineLeg(pl, j, off) : own::leg(pl, j, off); };
                 switch (job.phase) {
                     case 0:
