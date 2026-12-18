@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-const char *const kVersion = "1.3.8";
+const char *const kVersion = "1.3.9";
 const char *const kRepo = "https://github.com/CatDesuFR/catberry";
 
 const Tool kTools[8] = {{"ac", "catberry-ac", "ac"},
