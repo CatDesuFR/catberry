@@ -4,6 +4,7 @@
 
 #include <map>
 #include <mutex>
+#include <stdexcept>
 
 using nlohmann::json;
 
@@ -23,6 +24,12 @@ void registerRpc(const std::string &name, RpcFn fn) {
 void registerBuiltinRpc() {
     registerRpc("ping", [](const json &, RpcContext &) -> json { return "pong"; });
     registerMediaRpc();
+    registerRpc("getPlaylists", [](const json &, RpcContext &ctx) -> json { return ctx.store.readJson("playlists.json"); });
+    registerRpc("setPlaylists", [](const json &args, RpcContext &ctx) -> json {
+        if (!args.at(0).is_object()) throw std::runtime_error("playlists must be an object");
+        ctx.store.writeJson("playlists.json", args.at(0));
+        return true;
+    });
 }
 
 json dispatchRpc(const std::string &request, RpcContext &ctx) {

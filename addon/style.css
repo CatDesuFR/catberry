@@ -1,0 +1,20 @@
+.sao-overlay { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.sao-dialog { background: var(--background-elevated-base, #282828); color: var(--text-base, #fff); border-radius: 8px; padding: 24px; width: min(480px, 90vw); max-height: 80vh; overflow: auto; box-shadow: 0 16px 24px rgba(0,0,0,.3), 0 6px 8px rgba(0,0,0,.2); font-family: inherit; }
+.sao-dialog-title { font-size: 1.5rem; font-weight: 700; margin: 0 0 16px; }
+.sao-dialog-body { display: flex; flex-direction: column; gap: 12px; font-size: .875rem; color: var(--text-subdued, #b3b3b3); }
+.sao-dialog-body label { display: flex; flex-direction: column; gap: 6px; color: var(--text-base, #fff); font-weight: 700; font-size: .8125rem; }
+.sao-dialog-body input[type=text], .sao-dialog-body select { background: var(--background-tinted-base, #3e3e3e); color: var(--text-base, #fff); border: 1px solid transparent; border-radius: 4px; padding: 10px 12px; font: inherit; font-weight: 400; }
+.sao-dialog-body input[type=text]:focus, .sao-dialog-body select:focus { outline: none; border-color: var(--text-subdued, #b3b3b3); }
+.sao-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+.sao-btn { background: transparent; color: var(--text-base, #fff); border: 1px solid var(--essential-subdued, #727272); border-radius: 500px; padding: 8px 20px; font: inherit; font-weight: 700; cursor: pointer; }
+.sao-btn:hover { border-color: var(--text-base, #fff); transform: scale(1.04); }
+.sao-btn-primary { background: var(--text-base, #fff); color: #000; border-color: transparent; }
+.sao-btn-primary:hover { border-color: transparent; }
+.sao-toast { position: fixed; bottom: 110px; left: 50%; transform: translateX(-50%); z-index: 10001; background: var(--text-base, #fff); color: #000; padding: 10px 16px; border-radius: 8px; font-size: .875rem; box-shadow: 0 8px 16px rgba(0,0,0,.4); }
+.sao-local-tag { display: inline-flex; align-items: center; height: 16px; padding: 0 4px; margin-right: 4px; border-radius: 2px; background: var(--text-subdued, #b3b3b3); color: var(--background-base, #121212); font-size: 9px; font-weight: 700; letter-spacing: .04em; line-height: 16px; vertical-align: middle; flex-shrink: 0; }
+.sao-switch { display: flex; background: var(--background-tinted-base, #3e3e3e); border-radius: 500px; padding: 3px; width: fit-content; }
+.sao-switch button { border: 0; background: transparent; color: var(--text-subdued, #b3b3b3); border-radius: 500px; padding: 6px 16px; font: inherit; font-weight: 700; cursor: pointer; }
+.sao-switch button[aria-pressed="true"] { background: var(--text-base, #fff); color: #000; }
+.sao-progress { height: 4px; background: var(--background-tinted-base, #3e3e3e); border-radius: 2px; overflow: hidden; }
+.sao-progress > div { height: 100%; width: 0; background: var(--text-bright-accent, #1ed760); transition: width .2s; }
+.sao-error { color: var(--text-negative, #f3727f); }

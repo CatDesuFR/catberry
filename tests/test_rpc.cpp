@@ -1,6 +1,8 @@
 #include "../src/rpc.h"
 #include "test.h"
 
+#include <chrono>
+#include <filesystem>
 #include <stdexcept>
 
 void testRpc() {
@@ -20,4 +22,18 @@ void testRpc() {
 
     r = dispatchRpc(R"({"id":3,"method":"boom","args":[]})", ctx);
     CHECK(r == nlohmann::json::parse(R"({"id":3,"ok":false,"error":"it broke"})"));
+
+    // Local songs per playlist are kept in playlists.json.
+    std::filesystem::path dir = std::filesystem::temp_directory_path() /
+                                ("sao-rpc-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    Store real(Paths{dir.string(), (dir / "music").string()});
+    RpcContext rctx{real, [](double) {}};
+    r = dispatchRpc(R"({"id":4,"method":"getPlaylists","args":[]})", rctx);
+    CHECK(r["ok"] == true && r["result"] == nlohmann::json::object());
+    r = dispatchRpc(R"({"id":5,"method":"setPlaylists","args":[{"spotify:playlist:x":[{"id":"1","localUri":"spotify:local:a","after":null,"fallback":[]}]}]})", rctx);
+    CHECK(r["ok"] == true);
+    r = dispatchRpc(R"({"id":6,"method":"getPlaylists","args":[]})", rctx);
+    CHECK(r["result"]["spotify:playlist:x"][0]["localUri"] == "spotify:local:a");
+    CHECK(std::filesystem::exists(dir / "playlists.json"));
+    std::filesystem::remove_all(dir);
 }

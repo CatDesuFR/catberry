@@ -206,6 +206,8 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
             tracks: () => apis.LocalFilesAPI.getTracks(),
         },
         contextMenu: { register(entry) { menuEntries.push(entry); } },
+        trackFromRow,
+        canEditCurrentPlaylist: () => !!document.querySelector('button[data-restore-focus-key="assisted_curation"]'),
         hookContents(wants, fn) { contentHooks.push({ wants, fn }); wrapContents(); },
         nav: {
             currentPlaylistUri() {
