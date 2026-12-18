@@ -1,0 +1,9 @@
+# @SHLIBS@ covers linked libraries.
+Package: catberry-spotifyao
+Version: @VERSION@
+Architecture: amd64
+Maintainer: CatDesuFR <stefan.zara.tudor@gmail.com>
+Depends: catberry, yt-dlp, ffmpeg, @SHLIBS@
+Homepage: https://github.com/CatDesuFR/catberry/tree/spotifyao
+Description: Import, SoundCloud, local songs and local edits for Spotify
+ Set up by: catberry install spotifyao. Then open Spotify as usual.

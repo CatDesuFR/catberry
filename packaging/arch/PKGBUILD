@@ -1,0 +1,26 @@
+# Builds the Arch package from the source tree this file sits in:
+#   cd packaging/arch && makepkg -si
+pkgname=catberry-spotifyao
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Adds Import, SoundCloud, local songs and local edits to Spotify: catberry install spotifyao"
+arch=('x86_64')
+url='https://github.com/CatDesuFR/catberry/tree/spotifyao'
+license=('custom')
+depends=('catberry' 'yt-dlp' 'ffmpeg')
+makedepends=('gcc' 'make')
+options=('!debug')
+source=()
+
+build() {
+    rm -rf "$srcdir/$pkgname"
+    mkdir -p "$srcdir/$pkgname/packaging/arch"
+    cp -r "$startdir/../../src" "$startdir/../../addon" "$startdir/../../scripts" "$startdir/../../third_party" "$startdir/../../Makefile" "$srcdir/$pkgname/"
+    cp "$startdir/PKGBUILD" "$srcdir/$pkgname/packaging/arch/"
+    make -C "$srcdir/$pkgname" catberry-spotifyao
+}
+
+package() {
+    install -Dm755 "$srcdir/$pkgname/catberry-spotifyao" "$pkgdir/usr/bin/catberry-spotifyao"
+    install -Dm644 "$startdir/../../README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

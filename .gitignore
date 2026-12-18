@@ -1,0 +1,4 @@
+catberry-spotifyao
+dist/
+tests/run-tests
+src/addon_bundle.h
