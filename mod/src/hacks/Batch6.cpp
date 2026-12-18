@@ -56,6 +56,7 @@ class $modify(CMMSliderThumb, SliderThumb) {
 
 // The editor's scale control takes the touches itself and stops at its
 // bounds: past the end of the slider being dragged, scale on.
+#if !CMM_GEODE4  // 2.2074 has no ScaleButtonType (hidden on Android)
 class $modify(CMMScaleControl, GJScaleControl) {
     void ccTouchMoved(CCTouch* touch, CCEvent* event) {
         GJScaleControl::ccTouchMoved(touch, event);
@@ -83,6 +84,7 @@ class $modify(CMMScaleControl, GJScaleControl) {
         }
     }
 };
+#endif
 
 // ---------------------------------------------------------------------------
 // The editor.
@@ -90,6 +92,7 @@ class $modify(CMMScaleControl, GJScaleControl) {
 namespace cmm::visual { void noclipFlash(); }
 
 class $modify(CMMEditorUI, EditorUI) {
+#if !CMM_GEODE4  // no keyboard on Android
     // Enter: start the playtest, pause it, carry on (the playtest button).
     void keyDown(enumKeyCodes key, double timestamp) {
         if (key == KEY_Enter && cmm::on("editorenterplaytest")) {
@@ -98,6 +101,7 @@ class $modify(CMMEditorUI, EditorUI) {
         }
         EditorUI::keyDown(key, timestamp);
     }
+#endif
 };
 
 class $modify(CMMEditorLayer, LevelEditorLayer) {

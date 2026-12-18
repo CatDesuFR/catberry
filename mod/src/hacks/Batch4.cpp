@@ -1,3 +1,4 @@
+#include <core/Compat.hpp>
 // Fourth batch of modules from QOLMod / Eclipse's feature lists, written from scratch.
 #include <core/Hacks.hpp>
 #include <core/Log.hpp>
@@ -77,7 +78,9 @@ namespace cmm {
 
         Hack vsync{"vsync", "Vertical Sync", "Turns VSync on. Turn FPS Bypass off when you use this.", Global, OK};
         vsync.onToggle = [](bool on) {
+#if !CMM_ANDROID
             CCApplication::sharedApplication()->toggleVerticalSync(on);
+#endif
             GameManager::get()->setGameVariable("0030", on);
         };
         add(std::move(vsync));

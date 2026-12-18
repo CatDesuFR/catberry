@@ -1,3 +1,4 @@
+#include <core/Compat.hpp>
 // Third batch of modules from QOLMod / Eclipse's feature lists, written from scratch.
 #include <core/Hacks.hpp>
 #include <algorithm>
@@ -46,11 +47,11 @@ class $modify(B3Circle, CCCircleWave) {
 class $modify(B3GameLayer, GJBaseGameLayer) {
     // All Passable: the player goes through solid blocks and slopes. GD checks
     // hazards in the same pass, so only the solids are taken out of the list.
-    void collisionCheckObjects(PlayerObject* player, std::vector<GameObject*>* objects, int count, float dt) {
+    void collisionCheckObjects(PlayerObject* player, CMM_GDVEC(GameObject*)* objects, int count, float dt) {
         if (!cmm::on("allpassable") || !isPlayLayer(this) || !objects) {
             return GJBaseGameLayer::collisionCheckObjects(player, objects, count, dt);
         }
-        std::vector<GameObject*> kept;
+        CMM_GDVEC(GameObject*) kept;
         kept.reserve(static_cast<size_t>(std::max(0, count)));
         for (int i = 0; i < count && i < static_cast<int>(objects->size()); i++) {
             auto o = (*objects)[static_cast<size_t>(i)];

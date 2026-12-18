@@ -243,7 +243,7 @@ class $modify(SimPlayer, PlayerObject) {
 };
 
 class $modify(SimEffect, EffectGameObject) {
-    void triggerObject(GJBaseGameLayer* layer, int uniqueID, std::vector<int> const* remapKeys) {
+    void triggerObject(GJBaseGameLayer* layer, int uniqueID, CMM_GDVEC(int) const* remapKeys) {
         if (s_simulating) return;
         EffectGameObject::triggerObject(layer, uniqueID, remapKeys);
     }

@@ -2,7 +2,7 @@
 
 A mod menu for Geometry Dash 2.2091.
 
-Press **Tab** to open or close the menu.
+Press **Tab** to open or close the menu. On Android, tap the round **cbmm** button (drag it to move it).
 
 ## Features
 

@@ -1,3 +1,4 @@
+#include <core/Compat.hpp>
 #include <core/Hacks.hpp>
 #include <features/Stats.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -98,7 +99,7 @@ class $modify(CMMPlayerInput, GJBaseGameLayer) {
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
     }
 
-    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+    void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
         auto pl = PlayLayer::get();
         if (cmm::on("autoclicker") && pl && static_cast<GJBaseGameLayer*>(pl) == this && !m_playerDied) {
             auto f = m_fields.self();
@@ -115,6 +116,6 @@ class $modify(CMMPlayerInput, GJBaseGameLayer) {
                 f->tick = 0;
             }
         }
-        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+        GJBaseGameLayer::processCommands(CMM_PROCESS_COMMANDS_ARGS);
     }
 };

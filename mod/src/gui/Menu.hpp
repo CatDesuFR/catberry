@@ -6,6 +6,8 @@ namespace cmm::gui {
     void applyTheme();
 
     bool isOpen();
+    // Whether a point (ImGui frame coordinates) is on one of the menu's windows.
+    bool menuContains(float x, float y);
     void toggle();
 
     // Keybinds: right-click a hack in the menu, then press a key.

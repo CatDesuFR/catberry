@@ -1,3 +1,4 @@
+#include <core/Compat.hpp>
 #include "Menu.hpp"
 #include <core/Hacks.hpp>
 #include <core/Indicator.hpp>
@@ -144,8 +145,11 @@ namespace cmm::gui {
             return "";
         }
 
+        // Bigger on phones: fingers, not a mouse.
+        constexpr float kDefaultScale = CMM_ANDROID ? 1.6f : 1.f;
+
         float uiScale() {
-            return val<float>("menu.scale", 1.f);
+            return val<float>("menu.scale", kDefaultScale);
         }
 
         bool matchesSearch(Hack const& hack) {
@@ -179,6 +183,7 @@ namespace cmm::gui {
 
         // Keybind + favourite controls, shown in every hack's options popup.
         void drawHackExtras(Hack& hack) {
+#if !CMM_ANDROID  // no keyboard on Android
             auto bound = keyName(val<int>(bindKey(hack.id), 0));
             ImGui::Text("Keybind: %s", bound.empty() ? "none" : bound.c_str());
             if (ImGui::Button(s_bindTarget == hack.id ? "Press a key..." : "Set key")) s_bindTarget = hack.id;
@@ -187,6 +192,7 @@ namespace cmm::gui {
                 save<int>(bindKey(hack.id), 0);
                 log::info("Keybind for {}: none", hack.name);
             }
+#endif
             bool fav = isFavourite(hack);
             if (ImGui::Checkbox("Favourite", &fav)) toggleFavourite(hack);
         }
@@ -238,7 +244,7 @@ namespace cmm::gui {
                 ImGui::PushTextWrapPos(ImGui::GetFontSize() * 18.f);
                 ImGui::TextUnformatted(hack.desc.c_str());
                 ImGui::TextColored(pcColor(hack.pc), "%s", pcName(hack.pc));
-                ImGui::TextDisabled("The arrow on the right: options, keybind, favourite.");
+                ImGui::TextDisabled(CMM_ANDROID ? "The arrow on the right: options, favourite." : "The arrow on the right: options, keybind, favourite.");
                 ImGui::PopTextWrapPos();
                 ImGui::EndTooltip();
             }
@@ -442,10 +448,12 @@ namespace cmm::gui {
                 ImGui::TextColored(pcColor(pc), "Indicator: %s",
                     pc == PC::NotAllowed ? "red" : "green");
 
+#if !CMM_ANDROID
                 // The key that opens and closes this menu.
                 ImGui::Text("Menu key: %s", keyName(val<int>("menu.key", KEY_Tab)).c_str());
                 ImGui::SameLine();
                 if (ImGui::SmallButton(s_bindTarget == "__menu" ? "Press a key..." : "Change")) s_bindTarget = "__menu";
+#endif
 
                 auto& console = val<bool>("console.open", false);
                 if (ImGui::Checkbox("Console", &console)) save<bool>("console.open", console);
@@ -455,7 +463,7 @@ namespace cmm::gui {
 
                 ImGui::TextUnformatted("UI scale");
                 ImGui::PushItemWidth(-1);
-                if (optFloat("##scale", "menu.scale", 1.f, 0.6f, 2.5f, "%.2fx")) applyTheme();
+                if (optFloat("##scale", "menu.scale", kDefaultScale, 0.6f, 2.5f, "%.2fx")) applyTheme();
                 ImGui::PopItemWidth();
 
                 if (ImGui::Button("Reset window layout", {-1, 0})) {
@@ -631,6 +639,16 @@ namespace cmm::gui {
 
     void toggle() {
         s_open = !s_open;
+    }
+
+    bool menuContains(float x, float y) {
+        auto* ctx = ImGui::GetCurrentContext();
+        if (!ctx || !isOpen()) return false;
+        for (ImGuiWindow* w : ctx->Windows) {
+            if (!w->WasActive || w->Hidden) continue;
+            if (ImRect(w->Pos, {w->Pos.x + w->Size.x, w->Pos.y + w->Size.y}).Contains({x, y})) return true;
+        }
+        return false;
     }
 
     bool captureBindKey(int key) {

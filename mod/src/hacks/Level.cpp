@@ -86,6 +86,8 @@ class $modify(CMMLevel, PlayLayer) {
     bool gdDrawsHitboxes() {
 #if CMM_GD_2091
         return PlayLayer::shouldDrawDebugHitboxes();
+#elif CMM_GEODE4
+        return m_isDebugDrawEnabled;
 #else
         return this->shouldDebugDraw();
 #endif

@@ -1,3 +1,4 @@
+#include <gui/Touch.hpp>
 // Batch 3: No Shaders, No Portal Lightning, Lock Cursor, Show Taps,
 // and the red noclip death flash.
 #include <core/Compat.hpp>
@@ -63,7 +64,7 @@ class $modify(CMMVisualGameLayer, GJBaseGameLayer) {
         float radius = cmm::val<float>("showtaps.size", 12.f);
         auto color = isPlayer1 ? ccc4f(1.f, 1.f, 1.f, 0.6f) : ccc4f(0.4f, 0.8f, 1.f, 0.6f);
         node->drawDot({0, 0}, radius, color);
-        node->setPosition(getMousePos());
+        node->setPosition(cmm::touch::lastTouchPos());
         node->setZOrder(1002);
         pl->addChild(node);
         node->runAction(CCSequence::create(CCScaleTo::create(0.25f, 0.f), CCRemoveSelf::create(), nullptr));

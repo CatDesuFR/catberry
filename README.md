@@ -35,6 +35,14 @@ catberry cbmm -v        print the version
 again afterwards. `catberry uninstall cbmm` asks whether to also remove the
 mod from Geometry Dash.
 
+## Android
+
+The mod also runs in Geometry Dash **2.2074** on Android with the Geode
+launcher (64-bit phones). Install it with the catberry Android app, or take
+`catdesu.cats-mod-menu-android.geode` from the cbmm release and put it in
+Geode's mods folder named `catdesu.cats-mod-menu.geode`. Tap the round
+**cbmm** button to open the menu. `catberry cbmm load` is for PC only.
+
 ## What's in the mod
 
 Hacks in the style of MegaHack and Eclipse, each marked with its status on

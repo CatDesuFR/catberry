@@ -438,7 +438,7 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
     }
 
     // At the start of each tick, give GD the clicks that act on it.
-    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+    void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
         unsigned now = m_gameState.m_currentProgress;  // progress before this tick
         unsigned ppt = cmm::cbf::progressPerTick();
         // Recording: every kFixEvery ticks keep where the players are, with no
@@ -550,7 +550,7 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
                 s_injectingIndex = SIZE_MAX;
             }
         }
-        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+        GJBaseGameLayer::processCommands(CMM_PROCESS_COMMANDS_ARGS);
     }
 };
 

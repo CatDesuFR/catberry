@@ -1,3 +1,5 @@
+#include <core/Compat.hpp>
+#include <algorithm>
 #include "Hacks.hpp"
 #include "Log.hpp"
 #include <imgui.h>
@@ -31,7 +33,22 @@ namespace cmm {
         return map;
     }
 
+    // Hacks the Android build (GD 2.2074) can't do: not added, so they never
+    // show in the menu and cmm::on() is false for them.
+    constexpr std::string_view kAndroidHidden[] = {
+        "vsync",                // Android GD has no VSync switch
+        "sliderlimit",          // 2.2074's scale control has no ScaleButtonType
+        "editorenterplaytest",  // needs a keyboard
+        "pausezoom",            // zooms with the mouse wheel
+    };
+
     Hack& add(Hack hack) {
+#if CMM_ANDROID
+        if (std::find(std::begin(kAndroidHidden), std::end(kAndroidHidden), hack.id) != std::end(kAndroidHidden)) {
+            static std::deque<Hack> hidden;
+            return hidden.emplace_back(std::move(hack));
+        }
+#endif
         auto& ref = all().emplace_back(std::move(hack));
         index()[ref.id] = &ref;
         return ref;

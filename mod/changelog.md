@@ -1,3 +1,8 @@
+# v1.1.12
+
+- Android: the mod now runs in Geometry Dash 2.2074 on Android with the Geode launcher (Geode 4.10.2, 64-bit phones). A round **cbmm** button floats on screen: tap it to open the menu, drag it to move it. While StartPos Switcher is on, ◀ ▶ buttons at the bottom switch start positions, and frame stepping gets a ⏭ button. The menu is bigger by default, and a tap on it no longer reaches the game. Four hacks aren't on Android because 2.2074 or a phone can't do them: Vertical Sync, Slider Limit Bypass, Enter to playtest and Pause Zoom. Keybinds are hidden (no keyboard). The catberry Android app installs and updates it.
+- Smooth menu scrolling, pause zoom panning, Best Run by amount and menu drag fixes (from the previous build).
+
 # v1.1.11
 
 - Frame Window Counter: the loading-screen measurement (which measures the whole macro up front) is back on by default and much lighter. It scans each click up to 16 ticks each way instead of 64, with a slider to tune it - the tally only shows "10+" past that anyway, so nothing visible is lost, and a heavy macro's loading screen measures quickly again (confirmed noticeably faster). Measuring up front also fills the tally in while GD is in the background, which live measuring can't do. Switch it off to go back to measuring live as you play.

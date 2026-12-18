@@ -1,3 +1,4 @@
+#include <core/Compat.hpp>
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <core/Hacks.hpp>
@@ -27,7 +28,7 @@ $on_mod(Loaded) {
 namespace cmm::jumpkeys { bool handle(int key, bool down, bool repeat); }
 
 class $modify(CMMKeyboard, CCKeyboardDispatcher) {
-    bool dispatchKeyboardMSG(enumKeyCodes key, bool isKeyDown, bool isKeyRepeat, double timestamp) {
+    bool dispatchKeyboardMSG(CMM_KEYMSG_PARAMS) {
         bool typing = ImGuiCocos::get().isInitialized() && ImGui::GetIO().WantTextInput;
         if (isKeyDown) cmm::stats::heldKeys.insert(static_cast<int>(key));
         else cmm::stats::heldKeys.erase(static_cast<int>(key));
@@ -61,6 +62,6 @@ class $modify(CMMKeyboard, CCKeyboardDispatcher) {
         }
         // Jump Keys: extra keys that jump, default ones turned off.
         if (!typing && !cmm::gui::isOpen() && cmm::jumpkeys::handle(static_cast<int>(key), isKeyDown, isKeyRepeat)) return true;
-        return CCKeyboardDispatcher::dispatchKeyboardMSG(key, isKeyDown, isKeyRepeat, timestamp);
+        return CCKeyboardDispatcher::dispatchKeyboardMSG(CMM_KEYMSG_ARGS);
     }
 };

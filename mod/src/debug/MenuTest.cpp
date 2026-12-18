@@ -9,7 +9,9 @@
 #include <imgui_internal.h>
 #include <filesystem>
 #define WIN32_LEAN_AND_MEAN
+#ifdef GEODE_IS_WINDOWS
 #include <windows.h>
+#endif
 
 using namespace geode::prelude;
 

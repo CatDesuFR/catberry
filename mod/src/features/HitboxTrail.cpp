@@ -103,8 +103,8 @@ class $modify(TrailGameLayer, GJBaseGameLayer) {
         (down ? s_pressed : s_released)[idx] = true;
     }
 
-    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
-        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+    void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
+        GJBaseGameLayer::processCommands(CMM_PROCESS_COMMANDS_ARGS);
         auto pl = PlayLayer::get();
         if (pl && static_cast<GJBaseGameLayer*>(pl) == this) static_cast<TrailPlayLayer*>(pl)->recordTick();
     }

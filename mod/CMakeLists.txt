@@ -23,7 +23,13 @@ add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 # We are a mod menu, so ImGui should draw on top of other mods.
 set(IMGUI_HOOK_EARLY OFF CACHE BOOL "" FORCE)
-CPMAddPackage("gh:matcool/gd-imgui-cocos#934958c68b1f050a8976d893584fa71368c1df1f")
+file(READ "$ENV{GEODE_SDK}/VERSION" CMM_GEODE_VERSION)
+if (CMM_GEODE_VERSION MATCHES "^4\\.")
+    # Geode 4 (Android build): the newest gd-imgui-cocos before geode::Function.
+    CPMAddPackage("gh:matcool/gd-imgui-cocos#6383c75")
+else()
+    CPMAddPackage("gh:matcool/gd-imgui-cocos#934958c68b1f050a8976d893584fa71368c1df1f")
+endif()
 target_link_libraries(${PROJECT_NAME} imgui-cocos)
 
 setup_geode_mod(${PROJECT_NAME})

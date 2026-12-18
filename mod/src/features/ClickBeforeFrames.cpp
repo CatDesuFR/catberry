@@ -283,9 +283,9 @@ class $modify(CBFGameLayer, GJBaseGameLayer) {
         report(pl, s_last, limit);
     }
 
-    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+    void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
         if (isMain(this)) tick(static_cast<PlayLayer*>(static_cast<GJBaseGameLayer*>(this)));
-        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+        GJBaseGameLayer::processCommands(CMM_PROCESS_COMMANDS_ARGS);
     }
 };
 

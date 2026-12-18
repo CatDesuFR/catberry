@@ -18,6 +18,21 @@ Press **Tab** in game to open the menu.
 | Creator | Free Scroll |
 | Labels | Cheat Indicator, FPS, CPS + clicks, Attempt, Percentage, Run From, Best Run (startpos aware), Level Time, Session Time, Clock, Testmode, StartPos, Noclip Accuracy, Noclip Deaths, CBF |
 
+## Android
+
+The mod also runs in Geometry Dash **2.2074** on Android, with the Geode
+launcher (Geode 4.10.2, 64-bit phones). Install it with the catberry Android
+app, or put `catdesu.cats-mod-menu-android.geode` from the cbmm release into
+Geode's mods folder as `catdesu.cats-mod-menu.geode`.
+
+- Tap the round **cbmm** button to open the menu; drag it to move it.
+- While StartPos Switcher is on, ◀ ▶ at the bottom of the level switch start
+  positions; while frame stepping is on, ⏭ steps a frame.
+- Not on Android: Vertical Sync, Slider Limit Bypass, Enter to playtest and
+  Pause Zoom (2.2074 or a phone can't do them), and keybinds (no keyboard).
+
+Build it with `scripts/build-android.sh` (podman; see the script).
+
 ## Where files go
 
 Both are in the mod's save folder (`<GD folder>/geode/mods/catdesu.cats-mod-menu/`):

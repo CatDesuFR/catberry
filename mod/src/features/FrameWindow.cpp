@@ -559,7 +559,11 @@ namespace cmm::fw::own {
             PlayerExtra e;
             if (!p) return e;
             e.ok = true;
+#if CMM_GEODE4  // gd::map: copy entry by entry
+            for (auto const& [k, v] : p->m_holdingButtons) e.holding[k] = v;
+#else
             e.holding = p->m_holdingButtons;
+#endif
             e.jumpBuffered = p->m_jumpBuffered;
             e.stateJumpBuffered = p->m_stateJumpBuffered;
             e.onGround = p->m_isOnGround; e.onGround2 = p->m_isOnGround2; e.onGround3 = p->m_isOnGround3; e.onGround4 = p->m_isOnGround4;
@@ -577,7 +581,12 @@ namespace cmm::fw::own {
         }
         void putExtra(PlayerObject* p, PlayerExtra const& e) {
             if (!p || !e.ok) return;
+#if CMM_GEODE4
+            p->m_holdingButtons.clear();
+            for (auto const& [k, v] : e.holding) p->m_holdingButtons[k] = v;
+#else
             p->m_holdingButtons = e.holding;
+#endif
             p->m_jumpBuffered = e.jumpBuffered;
             p->m_stateJumpBuffered = e.stateJumpBuffered;
             p->m_isOnGround = e.onGround; p->m_isOnGround2 = e.onGround2; p->m_isOnGround3 = e.onGround3; p->m_isOnGround4 = e.onGround4;
@@ -960,7 +969,7 @@ class $modify(FrameWindowGameLayer, GJBaseGameLayer) {
         return pl && static_cast<GJBaseGameLayer*>(pl) == this;
     }
 
-    void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+    void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
         if (isMain() && own::active() && !cmm::sim::simulating() && !cmm::sim::engineRunning()) {
             auto pl = static_cast<PlayLayer*>(static_cast<GJBaseGameLayer*>(this));
             unsigned progress = m_gameState.m_currentProgress;
@@ -988,7 +997,7 @@ class $modify(FrameWindowGameLayer, GJBaseGameLayer) {
             }
         }
         own::s_inStep = true;
-        GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+        GJBaseGameLayer::processCommands(CMM_PROCESS_COMMANDS_ARGS);
         own::s_inStep = false;
     }
 
@@ -1156,7 +1165,7 @@ class $modify(FrameWindowLayer, PlayLayer) {
             }
             // A practice checkpoint every so often, for the engine replays.
             if (own::s_tick % own::kCpEvery == 0 && !own::s_cps.contains(own::s_tick + 1)) {
-                if (auto cp = this->createCheckpoint()) own::s_cps[own::s_tick + 1] = {cp, m_gameState.m_currentProgress, own::extraOf(m_player1), own::extraOf(m_player2)};
+                if (auto cp = this->createCheckpoint()) own::s_cps[own::s_tick + 1] = {cp, static_cast<unsigned>(m_gameState.m_currentProgress), own::extraOf(m_player1), own::extraOf(m_player2)};
             }
             static_cast<GJBaseGameLayer*>(this)->update(1.f / 240.f);
         }
@@ -1172,7 +1181,7 @@ class $modify(FrameWindowLayer, PlayLayer) {
             if (j.horizon < 0 && (!own::s_preStepping || own::s_tick > j.act + 480)) j.horizon = j.act + 120;
         }
         // Engine replays rewind the level: keep the real moment and come back.
-        own::Cp now{this->createCheckpoint(), m_gameState.m_currentProgress, own::extraOf(m_player1), own::extraOf(m_player2)};
+        own::Cp now{this->createCheckpoint(), static_cast<unsigned>(m_gameState.m_currentProgress), own::extraOf(m_player1), own::extraOf(m_player2)};
         own::s_nowProgress = m_gameState.m_currentProgress;
         own::s_engineUsed = false;
         own::work(this, std::max(2.f, 16.f - elapsed()));
