@@ -17,7 +17,7 @@ HEADERS = $(wildcard src/*.h) src/addon_bundle.h
 ADDON = $(wildcard addon/*.js addon/lib/*.js addon/*.css)
 TEST_SRCS = $(wildcard tests/*.cpp)
 WINDOWS_DIST = dist/$(PROGRAM)-windows
-WINLIBS = -lws2_32 -lole32 -lshell32 -luuid -ladvapi32
+WINLIBS = -lws2_32 -lole32 -lshell32 -luuid -ladvapi32 -lcomdlg32
 
 src/addon_bundle.h: $(ADDON) scripts/embed-addon.sh
 	sh scripts/embed-addon.sh > $@
