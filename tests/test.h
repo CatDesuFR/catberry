@@ -25,3 +25,5 @@ void testMedia();
 void testCovers();
 void testEdits();
 void testLaunchHint();
+void testStoreConcurrent();
+void testLaunchGuard();

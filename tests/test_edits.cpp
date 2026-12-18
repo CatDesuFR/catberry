@@ -28,6 +28,12 @@ void testEdits() {
     registerBuiltinRpc();
 
     std::ofstream(root / "c.png", std::ios::binary) << "PNG";
+    // Review issue 6: only files the user picked in spotifyao's own dialog.
+    json denied = call(ctx, {{"id", 100}, {"method", "saveEdit"}, {"args", {"spotify:track:x", {{"title", ""}, {"artist", ""}, {"coverPath", (root / "c.png").string()}, {"songMs", 1000}}}}});
+    CHECK(denied["ok"] == false && denied["error"].get<std::string>().find("wasn't picked") != std::string::npos);
+    CHECK(call(ctx, {{"id", 101}, {"method", "importFiles"}, {"args", {{(root / "c.png").string()}}}})["ok"] == false);
+    CHECK(call(ctx, {{"id", 102}, {"method", "probeVideo"}, {"args", {(root / "c.png").string()}}})["ok"] == false);
+    allowPickedPath((root / "c.png").string());
     json r = call(ctx, {{"id", 1}, {"method", "saveEdit"}, {"args", {"spotify:track:x", {{"title", "T"}, {"artist", ""}, {"coverPath", (root / "c.png").string()}, {"songMs", 1000}}}}});
     CHECK(r["ok"] == true);
     CHECK(r["result"]["title"] == "T" && r["result"]["cover"].get<std::string>().rfind("covers/", 0) == 0);
@@ -46,6 +52,8 @@ void testEdits() {
         std::string ffmpeg = *findTool("ffmpeg", Paths{});
         fs::path h264 = root / "two-seconds.mp4", hevc = root / "hevc.mp4";
         runAndWaitQuiet({ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x64:rate=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", h264.string()});
+        allowPickedPath(h264.string());
+        allowPickedPath(hevc.string());
         json probe = call(ctx, {{"id", 6}, {"method", "probeVideo"}, {"args", {h264.string()}}})["result"];
         CHECK(probe["codec"] == "h264" && probe["durationMs"].get<long long>() >= 1900 && probe["durationMs"].get<long long>() <= 2100);
 
@@ -56,6 +64,7 @@ void testEdits() {
         r = call(ctx, {{"id", 8}, {"method", "saveEdit"}, {"args", {"spotify:track:y", {{"title", ""}, {"artist", ""}, {"coverPath", h264.string()}, {"songMs", 2000}, {"playable", {"h264", "vp9"}}}}}});
         CHECK(r["ok"] == true);
         std::string kept = (root / "data" / r["result"]["cover"].get<std::string>()).string();
+        allowPickedPath(kept);
         CHECK(call(ctx, {{"id", 81}, {"method", "probeVideo"}, {"args", {kept}}})["result"]["codec"] == "h264");
 
         // Spotify can't play H.264 (Linux builds): converted to VP9, still an .mp4.
@@ -63,6 +72,7 @@ void testEdits() {
         CHECK(r["ok"] == true);
         std::string conv = r["result"]["cover"].get<std::string>();
         CHECK(conv.size() > 4 && conv.substr(conv.size() - 4) == ".mp4");
+        allowPickedPath((root / "data" / conv).string());
         CHECK(call(ctx, {{"id", 83}, {"method", "probeVideo"}, {"args", {(root / "data" / conv).string()}}})["result"]["codec"] == "vp9");
 
         // HEVC (nothing plays it) is converted to VP9.
@@ -70,6 +80,7 @@ void testEdits() {
             r = call(ctx, {{"id", 9}, {"method", "saveEdit"}, {"args", {"spotify:track:z", {{"title", ""}, {"artist", ""}, {"coverPath", hevc.string()}, {"songMs", 5000}, {"playable", {"h264", "vp9"}}}}}});
             CHECK(r["ok"] == true);
             std::string saved = (root / "data" / r["result"]["cover"].get<std::string>()).string();
+            allowPickedPath(saved);
             json after = call(ctx, {{"id", 10}, {"method", "probeVideo"}, {"args", {saved}}})["result"];
             CHECK(after["codec"] == "vp9");
         }

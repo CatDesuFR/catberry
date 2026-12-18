@@ -1,3 +1,6 @@
+#include "../src/proc.h"
+#include <chrono>
+#include <filesystem>
 #include "../src/spotify_find.h"
 #include "test.h"
 
@@ -48,4 +51,22 @@ void testLaunchHint() {
           "spotifyao can't work with the Microsoft Store version of Spotify. Uninstall it, install Spotify from "
           "spotify.com/download, then run: catberry install spotifyao --reinstall");
     CHECK(launchFailureHint(SpotifyKind::FlatpakSystem).empty());
+}
+
+// Review issue 5: only one launcher at a time decides how Spotify is started.
+void testLaunchGuard() {
+    std::string path = (std::filesystem::temp_directory_path() /
+                        ("sao-guard-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())))
+                           .string();
+    {
+        LaunchGuard a, b;
+        CHECK(a.acquire(path, 100));
+        CHECK(!b.acquire(path, 150));
+        a.release();
+        CHECK(b.acquire(path, 100));
+    }
+    LaunchGuard c;
+    CHECK(c.acquire(path, 100)); // released when b went out of scope
+    c.release();
+    std::filesystem::remove(path);
 }

@@ -15,7 +15,8 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         state = (await SAO.call('getPlaylists')) || {};
         await refreshTracks();
     })();
-    const save = () => SAO.call('setPlaylists', state);
+    // One save at a time, so an older state never lands after a newer one.
+    const save = SAO.queued(() => SAO.call('setPlaylists', state));
     const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const snapshotOf = t => t && {
         type: 'track', uri: t.uri, name: t.name, album: t.album, artists: t.artists, duration: t.duration,
@@ -186,7 +187,7 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         });
         internals.contextMenu.register({
             label: 'Make local only',
-            shouldShow: t => !t.saoLocalId && !!t.uid && editable(t),
+            shouldShow: t => SAO.canMakeLocalOnly(t, editable),
             onClick: async t => {
                 await makeLocal(t.playlistUri, t.uid);
                 SAO.ui.toast('Now only on this PC.');

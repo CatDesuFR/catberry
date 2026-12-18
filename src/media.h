@@ -25,5 +25,13 @@ AudioInfo downloadSoundCloud(const std::string &url, Store &store, const std::st
 // Title/artist/album/length from the file's tags (ffprobe); empty fields if unknown.
 AudioInfo probeAudio(const std::string &path, const Paths &p);
 void registerMediaRpc();
+
+// The page may only hand the helper files the user chose in pickFiles (anything
+// on this PC can reach Spotify's debugging port, so page input isn't trusted).
+void allowPickedPath(const std::string &path);
+// Throws unless path was picked.
+void requirePicked(const std::string &path);
+// https links on soundcloud.com and its subdomains only.
+bool isSoundCloudUrl(const std::string &url);
 // getEdits, saveEdit, resetEdit, probeVideo (src/edits.cpp).
 void registerEditsRpc();

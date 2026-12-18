@@ -110,6 +110,7 @@ void registerEditsRpc() {
         return out;
     });
     registerRpc("probeVideo", [](const json &args, RpcContext &ctx) -> json {
+        requirePicked(args.at(0).get<std::string>());
         VideoInfo v = probeVideo(args.at(0).get<std::string>(), ctx.store.paths());
         return {{"durationMs", v.durationMs}, {"codec", v.codec}, {"playable", playableCodec(v.codec, args.size() > 1 ? args[1] : json())}};
     });
@@ -121,6 +122,7 @@ void registerEditsRpc() {
         e.title = in.value("title", "");
         e.artist = in.value("artist", "");
         std::string cover = in.value("coverPath", "");
+        if (!cover.empty()) requirePicked(cover);
         if (!cover.empty()) e.cover = saveCoverFile(ctx.store, cover, in.value("songMs", 0LL), in.value("playable", json::array()));
         if (e.title.empty() && e.artist.empty() && e.cover.empty()) ctx.store.resetEdit(uri);
         else ctx.store.setEdit(uri, e);

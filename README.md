@@ -43,8 +43,10 @@ so Spotify can play the songs.
 
 `catberry install spotifyao` points Spotify's app-menu entry (on Windows: its
 Start-menu and desktop shortcuts and its "open at login" entry) at spotifyao.
-When you open Spotify, spotifyao starts it with its debugging port on (only
-reachable from this PC) and adds the features to the running app. Spotify's
+When you open Spotify, spotifyao starts it with its debugging port on and adds
+the features to the running app. The port only listens on this PC, but while
+Spotify runs any program on this PC can use it to control Spotify. spotifyao
+itself only copies files you picked in its own file picker. Spotify's
 own files are never changed. If Spotify was opened some other way, close it
 and open it again from its shortcut.
 
@@ -53,6 +55,8 @@ and open it again from its shortcut.
 - spotifyao plays a playlist that has local songs by giving Spotify the whole
   list in order, so the "Playing from" label can read differently, and
   autoplay after the end and Smart Shuffle may not apply to it.
+- The song count and total length at the top of a playlist don't include
+  Local songs.
 - If a Spotify update changes what spotifyao relies on, local songs just don't
   show and those playlists play their Spotify songs as normal. Public songs
   and Spotify itself keep working.

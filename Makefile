@@ -45,7 +45,7 @@ windows: $(WINDOWS_DIST)/$(PROGRAM).exe $(WINDOWS_DIST)/install.bat $(WINDOWS_DI
 
 $(WINDOWS_DIST)/$(PROGRAM).exe: $(SRCS) $(HEADERS) packaging/arch/PKGBUILD
 	mkdir -p $(@D)
-	$(WINCXX) $(CXXFLAGS) -std=c++17 -static -s $(DEFS) $(SRCS) -o $@ $(WINLIBS)
+	$(WINCXX) $(CXXFLAGS) -std=c++17 -static -s -mwindows $(DEFS) $(SRCS) -o $@ $(WINLIBS)
 
 $(WINDOWS_DIST)/%.bat: windows/%.bat
 	mkdir -p $(@D)

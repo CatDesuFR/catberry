@@ -13,9 +13,19 @@ void testMedia() {
     CHECK(ytDlpArgs("https://soundcloud.com/a/b", "/m/.partial/x/%(title).150B.%(ext)s", "") ==
           V({"--no-playlist", "--newline", "--progress", "-x", "--audio-format", "mp3", "--embed-thumbnail",
              "--add-metadata", "--print", "after_move:filepath", "-o", "/m/.partial/x/%(title).150B.%(ext)s",
-             "https://soundcloud.com/a/b"}));
+             "-I", "1", "--", "https://soundcloud.com/a/b"}));
     V withTools = ytDlpArgs("u", "o", "/tools");
-    CHECK(withTools.size() == 15 && withTools[13] == "--ffmpeg-location" && withTools[14] == "/tools");
+    CHECK(withTools.size() == 18 && withTools[12] == "--ffmpeg-location" && withTools[13] == "/tools" &&
+          withTools[16] == "--" && withTools[17] == "u");
+
+    // Review issue 6: the helper itself only takes SoundCloud links.
+    CHECK(isSoundCloudUrl("https://soundcloud.com/a/b"));
+    CHECK(isSoundCloudUrl("https://m.soundcloud.com/a/b?si=1"));
+    CHECK(isSoundCloudUrl("https://on.soundcloud.com/AbC"));
+    CHECK(!isSoundCloudUrl("--exec=touch /tmp/x"));
+    CHECK(!isSoundCloudUrl("https://soundcloud.com.evil.example/a/b"));
+    CHECK(!isSoundCloudUrl("file:///etc/passwd"));
+    CHECK(!isSoundCloudUrl("http://soundcloud.com/a/b"));
 
     CHECK(parseYtDlpProgress("[download]  42.5% of    3.10MiB at  1.2MiB/s ETA 00:01") == 0.425);
     CHECK(parseYtDlpProgress("[ExtractAudio] Destination: x.mp3") < 0);

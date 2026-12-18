@@ -9,17 +9,23 @@
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <set>
+#include <mutex>
 
 namespace fs = std::filesystem;
 using nlohmann::json;
 
 std::vector<std::string> ytDlpArgs(const std::string &url, const std::string &outTemplate, const std::string &toolsDir) {
     std::vector<std::string> a = {"--no-playlist", "--newline", "--progress", "-x", "--audio-format", "mp3", "--embed-thumbnail",
-                                  "--add-metadata", "--print", "after_move:filepath", "-o", outTemplate, url};
+                                  "--add-metadata", "--print", "after_move:filepath", "-o", outTemplate};
     if (!toolsDir.empty()) {
         a.push_back("--ffmpeg-location");
         a.push_back(toolsDir);
     }
+    // One track even if a short link turns out to be a set; "--" so the link
+    // can never be read as an option.
+    for (const char *x : {"-I", "1", "--"}) a.push_back(x);
+    a.push_back(url);
     return a;
 }
 
@@ -146,6 +152,32 @@ std::string toolsDir(const Paths &p) {
 }
 } // namespace
 
+namespace {
+std::mutex pickedMutex;
+std::set<std::string> picked;
+} // namespace
+
+void allowPickedPath(const std::string &path) {
+    std::lock_guard<std::mutex> lock(pickedMutex);
+    picked.insert(path);
+}
+
+void requirePicked(const std::string &path) {
+    std::lock_guard<std::mutex> lock(pickedMutex);
+    if (!picked.count(path)) throw std::runtime_error("That file wasn't picked in spotifyao's file picker");
+}
+
+bool isSoundCloudUrl(const std::string &url) {
+    const std::string scheme = "https://";
+    if (url.rfind(scheme, 0) != 0) return false;
+    size_t end = url.find_first_of("/?#", scheme.size());
+    std::string host = url.substr(scheme.size(), end == std::string::npos ? std::string::npos : end - scheme.size());
+    for (char &c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string base = "soundcloud.com";
+    if (host == base) return true;
+    return host.size() > base.size() && host.compare(host.size() - base.size() - 1, base.size() + 1, "." + base) == 0;
+}
+
 void registerMediaRpc() {
     registerRpc("getPaths", [](const json &, RpcContext &ctx) -> json {
         return {{"music", ctx.store.paths().music}, {"data", ctx.store.paths().data}};
@@ -154,17 +186,18 @@ void registerMediaRpc() {
         return ctx.store.readJson("settings.json").value(args.at(0).get<std::string>(), json());
     });
     registerRpc("setSetting", [](const json &args, RpcContext &ctx) -> json {
-        json s = ctx.store.readJson("settings.json");
-        s[args.at(0).get<std::string>()] = args.at(1);
-        ctx.store.writeJson("settings.json", s);
+        ctx.store.update("settings.json", [&](json &s) { s[args.at(0).get<std::string>()] = args.at(1); });
         return true;
     });
     registerRpc("pickFiles", [](const json &args, RpcContext &) -> json {
-        return pickFiles(args.at(0).get<std::string>());
+        std::vector<std::string> picked = pickFiles(args.at(0).get<std::string>());
+        for (const std::string &p : picked) allowPickedPath(p);
+        return picked;
     });
     registerRpc("importFiles", [](const json &args, RpcContext &ctx) -> json {
         json out = json::array();
         const json &paths = args.at(0);
+        for (const json &p : paths) requirePicked(p.get<std::string>());
         for (size_t i = 0; i < paths.size(); ++i) {
             out.push_back(infoJson(probeAudio(ctx.store.importFile(paths[i].get<std::string>()), ctx.store.paths())));
             ctx.progress(double(i + 1) / double(paths.size()));
@@ -179,6 +212,8 @@ void registerMediaRpc() {
     });
     registerRpc("downloadSoundCloud", [](const json &args, RpcContext &ctx) -> json {
         auto ytDlp = findTool("yt-dlp", ctx.store.paths());
+        if (!isSoundCloudUrl(args.at(0).get<std::string>()))
+            throw std::runtime_error("That doesn't look like a SoundCloud track link.");
         if (!ytDlp) throw std::runtime_error("yt-dlp isn't installed");
         return infoJson(downloadSoundCloud(args.at(0).get<std::string>(), ctx.store, *ytDlp, toolsDir(ctx.store.paths()), ctx.progress));
     });

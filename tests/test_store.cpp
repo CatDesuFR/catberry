@@ -1,3 +1,4 @@
+#include <thread>
 #include "../src/store.h"
 #include "test.h"
 
@@ -67,5 +68,33 @@ void testStore() {
     CHECK(c1.size() == 7 + 16 + 4 && c1.rfind("covers/", 0) == 0 && c1.substr(23) == ".png");
     CHECK(countFiles(fs::path(p.data) / "covers") == 1);
 
+    fs::remove_all(root);
+}
+
+// Review issue 2: saves from several RPC threads at once.
+void testStoreConcurrent() {
+    fs::path root = fs::temp_directory_path() /
+                    ("sao-conc-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    Store store(Paths{(root / "data").string(), (root / "music").string()});
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 8; t++)
+        threads.emplace_back([&, t] {
+            for (int i = 0; i < 25; i++) {
+                store.setEdit("spotify:track:" + std::to_string(t) + "-" + std::to_string(i), Edit{"T", "", ""});
+                store.update("settings.json", [&](nlohmann::json &j) { j[std::to_string(t)] = i; });
+                store.writeJson("playlists.json", nlohmann::json{{"t", t}, {"pad", std::string(4000 - t * 400, 'x')}});
+            }
+        });
+    for (auto &th : threads) th.join();
+    CHECK(store.edits().size() == 200);
+    nlohmann::json s = store.readJson("settings.json");
+    CHECK(s.size() == 8 && s["7"] == 24);
+    std::ifstream in(root / "data" / "playlists.json");
+    CHECK(!nlohmann::json::parse(in, nullptr, false).is_discarded());
+
+    // A corrupt file is kept aside, not silently replaced by {}.
+    std::ofstream(root / "data" / "edits.json") << "{\"a\":";
+    CHECK(store.edits().empty());
+    CHECK(fs::exists(root / "data" / "edits.json.bad"));
     fs::remove_all(root);
 }

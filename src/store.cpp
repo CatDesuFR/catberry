@@ -1,5 +1,7 @@
 #include "store.h"
 
+#include <atomic>
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -25,23 +27,48 @@ uint64_t fnv1a64File(const std::string &path) {
 
 Store::Store(Paths p) : paths_(std::move(p)) {}
 
-json Store::readJson(const std::string &name) const {
-    std::ifstream in(fs::path(paths_.data) / name);
+json Store::readUnlocked(const std::string &name) const {
+    fs::path file = fs::path(paths_.data) / name;
+    std::ifstream in(file);
     if (!in) return json::object();
     json j = json::parse(in, nullptr, false);
-    return j.is_discarded() || !j.is_object() ? json::object() : j;
+    if (j.is_discarded() || !j.is_object()) {
+        in.close();
+        std::error_code ec;
+        fs::rename(file, fs::path(file.string() + ".bad"), ec);
+        return json::object();
+    }
+    return j;
 }
 
-void Store::writeJson(const std::string &name, const json &j) {
+void Store::writeUnlocked(const std::string &name, const json &j) {
+    static std::atomic<unsigned> counter{0};
     fs::path dir(paths_.data);
     fs::create_directories(dir);
-    fs::path tmp = dir / (name + ".tmp");
+    fs::path tmp = dir / (name + "." + std::to_string(counter++) + ".tmp");
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out << j.dump(2);
         if (!out) throw std::runtime_error("can't write " + tmp.string());
     }
     fs::rename(tmp, dir / name);
+}
+
+json Store::readJson(const std::string &name) const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    return readUnlocked(name);
+}
+
+void Store::writeJson(const std::string &name, const json &j) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    writeUnlocked(name, j);
+}
+
+void Store::update(const std::string &name, const std::function<void(json &)> &change) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    json j = readUnlocked(name);
+    change(j);
+    writeUnlocked(name, j);
 }
 
 std::map<std::string, Edit> Store::edits() const {
@@ -55,15 +82,11 @@ std::map<std::string, Edit> Store::edits() const {
 }
 
 void Store::setEdit(const std::string &uri, const Edit &e) {
-    json j = readJson("edits.json");
-    j[uri] = {{"title", e.title}, {"artist", e.artist}, {"cover", e.cover}};
-    writeJson("edits.json", j);
+    update("edits.json", [&](json &j) { j[uri] = {{"title", e.title}, {"artist", e.artist}, {"cover", e.cover}}; });
 }
 
 void Store::resetEdit(const std::string &uri) {
-    json j = readJson("edits.json");
-    j.erase(uri);
-    writeJson("edits.json", j);
+    update("edits.json", [&](json &j) { j.erase(uri); });
 }
 
 namespace {

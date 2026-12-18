@@ -90,17 +90,7 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         playWrapped = true;
         const Pl = apis.PlayerAPI;
         const orig = Pl.play;
-        Pl.play = async function (context, origin, options = {}) {
-            for (const fn of playHooks) {
-                try {
-                    const replaced = await fn(context, origin, options);
-                    if (replaced) return orig.apply(this, replaced);
-                } catch (e) {
-                    console.error('[spotifyao] play hook failed', e);
-                }
-            }
-            return orig.call(this, context, origin, options);
-        };
+        Pl.play = SAO.wrapPlay(orig, playHooks);
     };
 
     // ---- right-click menu entries on track rows.

@@ -29,13 +29,19 @@ std::string snapshot(const fs::path &dir) {
         if (e.is_regular_file()) out += e.path().string() + "\n" + readFile(e.path()) + "\n--\n";
     return out;
 }
+std::string fallbackExec(const std::string &launcher, const std::string &orig, const std::string &args) {
+    return "Exec=sh -c \"if [ -x \\\\\"\\\\$0\\\\\" ]; then exec \\\\\"\\\\$0\\\\\" launch \\\\\"\\\\$@\\\\\"; fi; exec " + orig +
+           " \\\\\"\\\\$@\\\\\"\" " + launcher + (args.empty() ? "" : " " + args);
+}
 } // namespace
 
 void testShortcuts() {
 #ifndef _WIN32
     std::string original = readFile("data/com.spotify.Client.desktop");
     std::string made = makeDesktopEntry(original, "/usr/bin/catberry-spotifyao");
-    CHECK(lineStarting(made, "Exec=") == "Exec=/usr/bin/catberry-spotifyao launch %U");
+    CHECK(lineStarting(made, "Exec=") ==
+          fallbackExec("/usr/bin/catberry-spotifyao",
+                       "'/usr/bin/flatpak' 'run' '--branch=stable' '--arch=x86_64' '--command=spotify' 'com.spotify.Client'", "%U"));
     CHECK(lineStarting(made, "TryExec=").empty());
     for (const char *key : {"Name=", "Icon=", "MimeType=", "StartupWMClass=", "Categories="})
         CHECK(lineStarting(made, key) == lineStarting(original, key));
@@ -43,8 +49,8 @@ void testShortcuts() {
     std::string withAction = "[Desktop Entry]\nName=Spotify\nTryExec=spotify\nExec=spotify %U\nActions=Mini;\n\n"
                              "[Desktop Action Mini]\nName=Mini\nExec=spotify --minimized\n";
     made = makeDesktopEntry(withAction, "/L");
-    CHECK(made.find("Exec=/L launch %U\n") != std::string::npos);
-    CHECK(made.find("Exec=/L launch --minimized\n") != std::string::npos);
+    CHECK(made.find(fallbackExec("/L", "'spotify'", "%U") + "\n") != std::string::npos);
+    CHECK(made.find(fallbackExec("/L", "'spotify'", "--minimized") + "\n") != std::string::npos);
     CHECK(made.find("TryExec") == std::string::npos);
 
     // setup then remove leaves the user's folders exactly as they were.
@@ -63,14 +69,14 @@ void testShortcuts() {
     SetupEnv env{home.string(), (root / "data").string(), "/usr/bin/catberry-spotifyao", {sysApps.string()}};
     CHECK(setupShortcuts(sp, env));
     std::string ours = readFile(home / ".local/share/applications/com.spotify.Client.desktop");
-    CHECK(lineStarting(ours, "Exec=") == "Exec=/usr/bin/catberry-spotifyao launch %U");
+    CHECK(lineStarting(ours, "Exec=").rfind("Exec=sh -c ", 0) == 0);
     CHECK(lineStarting(readFile(home / ".config/autostart/com.spotify.Client.desktop"), "Exec=") ==
-          "Exec=/usr/bin/catberry-spotifyao launch --minimized");
+          fallbackExec("/usr/bin/catberry-spotifyao", "'flatpak' 'run' 'com.spotify.Client'", "--minimized"));
     CHECK(fs::exists(root / "data/setup.json"));
 
     CHECK(setupShortcuts(sp, env)); // running it again is safe
     CHECK(lineStarting(readFile(home / ".config/autostart/com.spotify.Client.desktop"), "Exec=") ==
-          "Exec=/usr/bin/catberry-spotifyao launch --minimized");
+          fallbackExec("/usr/bin/catberry-spotifyao", "'flatpak' 'run' 'com.spotify.Client'", "--minimized"));
 
     CHECK(removeShortcuts(env));
     CHECK(snapshot(home) == before);

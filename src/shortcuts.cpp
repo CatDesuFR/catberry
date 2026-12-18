@@ -55,6 +55,27 @@ std::vector<std::string> spotifyArgs(const std::string &exec) {
     return out;
 }
 
+// The program part of an Exec= line (for Flatpak: flatpak, its options and the
+// app id, without --file-forwarding, which needs the @@ markers).
+std::vector<std::string> spotifyProgram(const std::string &exec) {
+    std::vector<std::string> w = splitWords(exec), out;
+    if (w.empty()) return out;
+    out.push_back(w[0]);
+    size_t i = 1;
+    if (w[0].size() >= 7 && w[0].compare(w[0].size() - 7, 7, "flatpak") == 0) {
+        for (; i < w.size() && (w[i] == "run" || w[i].rfind("-", 0) == 0); ++i)
+            if (w[i] != "--file-forwarding") out.push_back(w[i]);
+        if (i < w.size()) out.push_back(w[i]);
+    }
+    return out;
+}
+
+std::string shellQuote(const std::string &s) {
+    std::string out = "'";
+    for (char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return out + "'";
+}
+
 fs::path setupRecord(const SetupEnv &env) { return fs::path(env.dataDir) / "setup.json"; }
 
 // Remembers a file's current state before we change it.
@@ -105,8 +126,17 @@ std::string makeDesktopEntry(const std::string &original, const std::string &lau
     for (std::string line; std::getline(in, line);) {
         if (line.rfind("TryExec=", 0) == 0) continue;
         if (line.rfind("Exec=", 0) == 0) {
-            std::vector<std::string> args = spotifyArgs(line.substr(5));
-            line = "Exec=" + launcherPath + " launch";
+            // Runs spotifyao if it is still there, else Spotify itself, so the
+            // entry keeps working if spotifyao is removed without "remove"
+            // (a package manager, or the launcher's uninstall of everything).
+            std::string orig = line.substr(5);
+            std::vector<std::string> args = spotifyArgs(orig);
+            std::string fallback;
+            for (const auto &w : spotifyProgram(orig)) fallback += (fallback.empty() ? "" : " ") + shellQuote(w);
+            // Inside a quoted Exec argument, " and $ are written \\" and \\$.
+            const std::string q = "\\\\\"", d = "\\\\$";
+            line = "Exec=sh -c \"if [ -x " + q + d + "0" + q + " ]; then exec " + q + d + "0" + q + " launch " + q + d + "@" + q +
+                   "; fi; exec " + fallback + " " + q + d + "@" + q + "\" " + launcherPath;
             for (const auto &a : args) line += " " + a;
         }
         out += line + "\n";

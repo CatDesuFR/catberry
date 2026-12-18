@@ -4,7 +4,9 @@
 #include <json.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <mutex>
 #include <string>
 
 // A song's local overrides; an empty field means "not changed".
@@ -18,10 +20,13 @@ uint64_t fnv1a64File(const std::string &path);
 class Store {
   public:
     explicit Store(Paths p);
-    // Missing or corrupt files read as {}.
+    // Missing or corrupt files read as {}; a corrupt one is kept as name.bad.
+    // Safe to call from several threads.
     nlohmann::json readJson(const std::string &name) const;
-    // Written to name.tmp, then renamed over name.
+    // Written to a temporary file, then renamed over name.
     void writeJson(const std::string &name, const nlohmann::json &j);
+    // Read, change and write name as one step.
+    void update(const std::string &name, const std::function<void(nlohmann::json &)> &change);
     std::map<std::string, Edit> edits() const;
     void setEdit(const std::string &uri, const Edit &e);
     void resetEdit(const std::string &uri);
@@ -33,5 +38,8 @@ class Store {
     const Paths &paths() const { return paths_; }
 
   private:
+    nlohmann::json readUnlocked(const std::string &name) const;
+    void writeUnlocked(const std::string &name, const nlohmann::json &j);
     Paths paths_;
+    mutable std::recursive_mutex mutex_;
 };

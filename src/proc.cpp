@@ -1,6 +1,7 @@
 #include "proc.h"
 
 #include <chrono>
+#include <filesystem>
 #include <thread>
 
 #ifdef _WIN32
@@ -173,10 +174,32 @@ std::string selfExePath() {
     return narrow(std::wstring(buf, n));
 }
 
+
+bool LaunchGuard::acquire(const std::string &path, int timeoutMs) {
+    release();
+    auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    for (;;) {
+        HANDLE h = CreateFileW(std::filesystem::path(path).wstring().c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            handle_ = h;
+            return true;
+        }
+        if (std::chrono::steady_clock::now() >= end) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+}
+
+void LaunchGuard::release() {
+    if (handle_) CloseHandle(static_cast<HANDLE>(handle_));
+    handle_ = nullptr;
+}
 #else
 #include <cerrno>
 #include <csignal>
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <fcntl.h>
 #include <fstream>
 #include <limits.h>
@@ -310,5 +333,26 @@ std::string selfExePath() {
     char buf[PATH_MAX];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     return n > 0 ? std::string(buf, static_cast<size_t>(n)) : "catberry-spotifyao";
+}
+
+bool LaunchGuard::acquire(const std::string &path, int timeoutMs) {
+    release();
+    int fd = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        if (std::chrono::steady_clock::now() >= end) {
+            close(fd);
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    fd_ = fd;
+    return true;
+}
+
+void LaunchGuard::release() {
+    if (fd_ >= 0) close(fd_);
+    fd_ = -1;
 }
 #endif

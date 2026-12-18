@@ -59,9 +59,10 @@ void writeLock(const Paths &p, int port) {
     std::ofstream(lockPath(p)) << currentPid() << ' ' << port << '\n';
 }
 
-void removeLock(const Paths &p) {
+void removeLock(const Paths &p, int port) {
     std::error_code ec;
-    if (readLock(p).pid == currentPid()) fs::remove(lockPath(p), ec);
+    Lock l = readLock(p);
+    if (l.pid == currentPid() && l.port == port) fs::remove(lockPath(p), ec);
 }
 
 bool portAnswers(int port) { return port > 0 && !httpGetLocal(port, "/json/version", 1000).empty(); }
@@ -194,6 +195,11 @@ Started ensureSpotify(const Paths &paths, const std::vector<std::string> &args, 
 int runLaunch(const std::vector<std::string> &args) {
     Paths paths = defaultPaths();
     openLog(paths);
+    // One launcher at a time decides how Spotify is started (a double-click
+    // starts two); the next one waits, then finds this helper and forwards.
+    fs::create_directories(paths.data);
+    LaunchGuard guard;
+    if (!guard.acquire((fs::path(paths.data) / "launch.guard").string(), 90000)) logf("another launch is stuck; going on");
     bool forwarded = false;
     Started st = ensureSpotify(paths, args, forwarded);
     if (forwarded) return 0;
@@ -202,12 +208,10 @@ int runLaunch(const std::vector<std::string> &args) {
         if (st.spotify && !spotifyRunning(*st.spotify)) spawnDetached(withArgs(st.spotify->command, args));
         return 1;
     }
-    writeLock(paths, st.port);
     Store store(paths);
     registerBuiltinRpc();
     Cdp cdp;
     if (!connectWhenReady(cdp, st.port, 60000)) {
-        removeLock(paths);
         std::string hint = st.spotify ? launchFailureHint(st.spotify->kind) : "";
         if (!hint.empty()) {
             logf("%s", hint.c_str());
@@ -215,17 +219,19 @@ int runLaunch(const std::vector<std::string> &args) {
         }
         return 1;
     }
+    writeLock(paths, st.port);
+    guard.release();
     try {
         inject(cdp);
     } catch (const std::exception &e) {
         logf("inject failed: %s", e.what());
-        removeLock(paths);
+        removeLock(paths, st.port);
         return 1;
     }
     logf("injected; serving");
     serve(cdp, store);
     logf("Spotify closed");
-    removeLock(paths);
+    removeLock(paths, st.port);
     return 0;
 }
 
@@ -268,6 +274,6 @@ int runProbe() {
         }
     }
     if (st.startedSpotify) closeSpotify(*st.spotify, 10000);
-    removeLock(paths);
+    removeLock(paths, st.port);
     return code;
 }

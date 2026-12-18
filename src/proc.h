@@ -18,3 +18,23 @@ bool closeSpotify(const Spotify &s, int timeoutMs);
 int currentPid();
 bool pidAlive(int pid);
 std::string selfExePath();
+
+// An exclusive lock on a file, shared between processes; released by
+// release() or when the guard is destroyed (or the process ends).
+class LaunchGuard {
+  public:
+    LaunchGuard() = default;
+    LaunchGuard(const LaunchGuard &) = delete;
+    LaunchGuard &operator=(const LaunchGuard &) = delete;
+    ~LaunchGuard() { release(); }
+    // Waits up to timeoutMs for the lock.
+    bool acquire(const std::string &path, int timeoutMs);
+    void release();
+
+  private:
+#ifdef _WIN32
+    void *handle_ = nullptr;
+#else
+    int fd_ = -1;
+#endif
+};
