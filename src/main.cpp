@@ -1,5 +1,6 @@
 // catberry-spotifyao: started by the catberry launcher (setup / remove) and by
 // the Spotify shortcut it puts in place (launch). Users never type these.
+#include "launch.h"
 #include "version.h"
 
 #include <cstdio>
@@ -23,5 +24,7 @@ int main(int argc, char **argv) {
         std::printf("catberry-spotifyao %s\n", versionString().c_str());
         return 0;
     }
+    if (cmd == "launch") return runLaunch(std::vector<std::string>(args.begin() + 1, args.end()));
+    if (cmd == "probe") return runProbe();
     return usage();
 }

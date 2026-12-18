@@ -22,3 +22,4 @@ void testCdp();
 void testRpc();
 void testShortcuts();
 void testMedia();
+void testCovers();

@@ -1,5 +1,7 @@
 #include "cdp.h"
 
+#include "util.h"
+
 #include <random>
 #include <stdexcept>
 
@@ -34,18 +36,6 @@ std::string encodeFrame(int opcode, const std::string &payload, uint32_t mask) {
     return f;
 }
 
-std::string base64(const unsigned char *data, size_t n) {
-    static const char *t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    for (size_t i = 0; i < n; i += 3) {
-        uint32_t v = data[i] << 16 | (i + 1 < n ? data[i + 1] << 8 : 0) | (i + 2 < n ? data[i + 2] : 0);
-        out += t[(v >> 18) & 63];
-        out += t[(v >> 12) & 63];
-        out += i + 1 < n ? t[(v >> 6) & 63] : '=';
-        out += i + 2 < n ? t[v & 63] : '=';
-    }
-    return out;
-}
 } // namespace
 
 std::string wsEncodeText(const std::string &payload, uint32_t mask) { return encodeFrame(1, payload, mask); }
@@ -114,7 +104,7 @@ bool Cdp::connect(int port, int timeoutMs, std::string &err) {
         for (int j = 0; j < 4; ++j) key[i + j] = static_cast<unsigned char>(r >> (8 * j));
     }
     std::string req = "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
-                      "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + base64(key, 16) +
+                      "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + base64Encode(std::string(reinterpret_cast<char *>(key), 16)) +
                       "\r\nSec-WebSocket-Version: 13\r\n\r\n";
     std::string resp;
     if (!sendAll(sock_, req)) {

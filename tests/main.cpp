@@ -8,6 +8,8 @@ int main() {
     testStore();
     testFind();
     testCdp();
+    testRpc();
+    testCovers();
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;
 }

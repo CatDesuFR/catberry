@@ -2,18 +2,25 @@
 CXX ?= g++
 WINCXX ?= x86_64-w64-mingw32-g++
 CXXFLAGS ?= -O2 -Wall -Wextra
+# json.hpp trips GCC's maybe-uninitialized false positive once inlined.
+CXXFLAGS += -Wno-maybe-uninitialized
 LDLIBS = -pthread
 PREFIX ?= $(HOME)/.local
 
 PROGRAM = catberry-spotifyao
+.DEFAULT_GOAL := $(PROGRAM)
 VERSION := $(shell sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
 DEFS = -DSPOTIFYAO_VERSION='"$(VERSION)"' -isystem third_party
 SRCS = $(wildcard src/*.cpp)
 LIB_SRCS = $(filter-out src/main.cpp,$(SRCS))
-HEADERS = $(wildcard src/*.h)
+HEADERS = $(wildcard src/*.h) src/addon_bundle.h
+ADDON = $(wildcard addon/*.js addon/lib/*.js addon/*.css)
 TEST_SRCS = $(wildcard tests/*.cpp)
 WINDOWS_DIST = dist/$(PROGRAM)-windows
 WINLIBS = -lws2_32 -lole32 -lshell32 -luuid -ladvapi32
+
+src/addon_bundle.h: $(ADDON) scripts/embed-addon.sh
+	sh scripts/embed-addon.sh > $@
 
 $(PROGRAM): $(SRCS) $(HEADERS) packaging/arch/PKGBUILD
 	$(CXX) $(CXXFLAGS) -std=c++17 $(DEFS) $(SRCS) -o $@ $(LDLIBS)
