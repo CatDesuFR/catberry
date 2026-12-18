@@ -25,3 +25,38 @@
 .sao-hidden-cover { visibility: hidden !important; }
 .sao-cover { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; object-fit: cover; pointer-events: none; }
 .sao-cover-row { display: flex; align-items: center; gap: 12px; font-weight: 400; color: var(--text-subdued, #b3b3b3); }
+.sao-themes-page { position: absolute; inset: 0; z-index: 50; overflow-y: auto; background: var(--background-base, #121212); color: var(--text-base, #fff); padding: 24px 32px 48px; border-radius: inherit; }
+.sao-themes-top { display: flex; align-items: center; justify-content: space-between; max-width: 960px; margin: 0 auto 16px; }
+.sao-themes-top h1 { font-size: 2rem; font-weight: 700; margin: 0; }
+.sao-close { background: transparent; border: 0; color: var(--text-subdued, #b3b3b3); cursor: pointer; padding: 8px; border-radius: 50%; }
+.sao-close:hover { color: var(--text-base, #fff); background: rgba(255,255,255,.1); }
+.sao-themes-content { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.sao-tabs { display: flex; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.1); padding-bottom: 8px; }
+.sao-tab { padding: 4px 12px; border-radius: 999px; font-size: .875rem; font-weight: 700; color: var(--text-subdued, #b3b3b3); }
+.sao-tab-on { background: rgba(255,255,255,.1); color: var(--text-base, #fff); box-shadow: inset 0 -2px 0 var(--text-bright-accent, #1ed760); }
+.sao-info { background: var(--background-elevated-base, #1f1f1f); border-radius: 8px; padding: 16px 20px; }
+.sao-info h3 { margin: 0 0 8px; font-size: 1rem; font-weight: 700; }
+.sao-info p { margin: 0; font-size: .875rem; color: var(--text-subdued, #b3b3b3); line-height: 1.5; }
+.sao-info code, .sao-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sao-info code { background: rgba(255,255,255,.08); padding: 1px 4px; border-radius: 3px; color: var(--text-base, #fff); }
+.sao-section { font-size: 1.125rem; font-weight: 700; margin: 8px 0 0; }
+.sao-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: var(--background-elevated-base, #1f1f1f); border-radius: 8px; padding: 8px; }
+.sao-action { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.07); border: 0; border-radius: 6px; color: var(--text-base, #fff); padding: 10px 14px; font: inherit; font-size: .875rem; cursor: pointer; text-align: left; }
+.sao-action:hover { background: rgba(255,255,255,.14); }
+.sao-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.sao-theme-card { background: var(--background-elevated-base, #1f1f1f); border: 1px solid rgba(255,255,255,.06); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.sao-theme-card.sao-on { border-color: rgba(30,215,96,.35); }
+.sao-theme-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.sao-theme-name { font-weight: 700; font-size: 1rem; }
+.sao-theme-version { font-weight: 400; font-size: .75rem; color: var(--text-subdued, #b3b3b3); }
+.sao-theme-author, .sao-theme-desc { font-size: .8125rem; color: var(--text-subdued, #b3b3b3); margin: 0; }
+.sao-theme-links { font-size: .875rem; color: var(--text-subdued, #b3b3b3); }
+.sao-link { background: none; border: 0; padding: 0; font: inherit; color: var(--text-bright-accent, #1ed760); cursor: pointer; }
+.sao-link:hover { text-decoration: underline; }
+.sao-toggle { flex: none; position: relative; width: 40px; height: 24px; border-radius: 12px; border: 0; cursor: pointer; background: #727272; transition: background .15s; }
+.sao-toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.sao-toggle[aria-checked="true"] { background: var(--text-bright-accent, #1ed760); }
+.sao-toggle[aria-checked="true"]::after { transform: translateX(16px); }
+.sao-empty { color: var(--text-subdued, #b3b3b3); font-size: .875rem; }
+.sao-pre { white-space: pre-wrap; margin: 0; }
+.sao-code { width: 100%; box-sizing: border-box; min-height: 300px; background: #121212; color: #fff; border: 1px solid rgba(255,255,255,.15); border-radius: 4px; padding: 10px; font-size: .8125rem; resize: vertical; }

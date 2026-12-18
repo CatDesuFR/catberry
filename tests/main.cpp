@@ -16,6 +16,7 @@ int main() {
     testLaunchHint();
     testStoreConcurrent();
     testLaunchGuard();
+    testThemes();
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;
 }

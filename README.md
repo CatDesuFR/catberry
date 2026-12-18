@@ -29,12 +29,37 @@ catberry install spotifyao
   does). Videos Spotify can't play are converted once, when you save. Edits
   only show in Spotify on this PC. **Reset local edits** brings the original back.
 
+## Themes
+
+Open the profile menu (your picture, top right) and choose **Themes**, just
+above **Log out**. A theme is a `.css` file in your themes folder:
+
+- **Open Themes Folder** opens it; drop `.css` files in.
+- **Load missing Themes** picks up files you added.
+- **Edit QuickCSS** is a box for your own CSS, applied on top of every theme.
+- Each theme has a switch. **Credits** and **Dev Note** show what the theme's
+  author wrote about it.
+
+Name and describe a theme with a comment at the very top:
+
+```css
+/**
+ * @name Glass
+ * @author you
+ * @description Frosted glass everywhere
+ * @version 1.0
+ * @credits Blur idea from …
+ * @devnote Looks best with the right sidebar closed.
+ */
+```
+
 ## Where things are kept
 
 | What | Linux | Windows |
 |---|---|---|
 | Imported and downloaded songs | `~/Music/spotifyao` | `%USERPROFILE%\Music\spotifyao` |
 | Local songs, edits, covers, settings | `~/.local/share/catberry/spotifyao` | `%LOCALAPPDATA%\catberry\spotifyao` |
+| Themes | `~/.local/share/catberry/spotifyao/themes` | `%LOCALAPPDATA%\catberry\spotifyao\themes` |
 
 spotifyao turns on **Local Files** in Spotify and adds the songs folder to it,
 so Spotify can play the songs.
@@ -73,7 +98,7 @@ catberry uninstall spotifyao
 ```
 
 This gives Spotify its own shortcuts back and asks whether to delete your
-local songs list, edits and covers. Songs in the Music folder are never deleted.
+local songs list, edits, covers and themes. Songs in the Music folder are never deleted.
 
 ## Building
 

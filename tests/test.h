@@ -27,3 +27,4 @@ void testEdits();
 void testLaunchHint();
 void testStoreConcurrent();
 void testLaunchGuard();
+void testThemes();

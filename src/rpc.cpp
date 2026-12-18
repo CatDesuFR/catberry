@@ -1,5 +1,7 @@
 #include "rpc.h"
 
+#include "themes.h"
+
 #include "media.h"
 
 #include <map>
@@ -25,6 +27,7 @@ void registerBuiltinRpc() {
     registerRpc("ping", [](const json &, RpcContext &) -> json { return "pong"; });
     registerMediaRpc();
     registerEditsRpc();
+    registerThemesRpc();
     registerRpc("getPlaylists", [](const json &, RpcContext &ctx) -> json { return ctx.store.readJson("playlists.json"); });
     registerRpc("setPlaylists", [](const json &args, RpcContext &ctx) -> json {
         if (!args.at(0).is_object()) throw std::runtime_error("playlists must be an object");

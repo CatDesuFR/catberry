@@ -5,7 +5,7 @@
 #   scripts/embed-addon.sh > src/addon_bundle.h
 set -eu
 cd "$(dirname "$0")/.."
-order="bridge internals ui local import edits"
+order="bridge internals ui local import edits themes"
 files=$(ls addon/lib/*.js 2>/dev/null || true)
 for name in $order; do [ -f "addon/$name.js" ] && files="$files addon/$name.js"; done
 for f in addon/*.js; do
