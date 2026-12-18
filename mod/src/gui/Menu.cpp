@@ -25,8 +25,86 @@ namespace cmm::gui {
         std::vector<char const*> s_animWindows; // tab windows drawn this frame, in order
         char s_search[128] = "";
         std::string s_bindTarget;   // hack waiting for a key
-        ImGuiWindow* s_swipeWindow = nullptr;  // window being scrolled by a drag
         bool s_bindPopupOpen = false;
+
+        // Smooth scrolling for a list window: the wheel eases toward its target
+        // instead of jumping, and a mostly-vertical drag anywhere in the list
+        // scrolls it like a swipe, with a fling that glides to a stop on release.
+        struct ScrollState {
+            float target = 0.f;   // where the scroll is heading
+            float shown = 0.f;    // what we last set, to notice outside changes
+            float vel = 0.f;      // fling speed, px/s
+            float pressY = 0.f, pressScroll = 0.f;
+            bool init = false, armed = false, dragging = false;
+        };
+        std::unordered_map<ImGuiID, ScrollState> s_scroll;
+
+        void smoothScroll() {
+            auto& io = ImGui::GetIO();
+            ImGuiWindow* w = ImGui::GetCurrentWindow();
+            auto& st = s_scroll[w->ID];
+            float dt = std::clamp(io.DeltaTime, 0.0001f, 0.05f);
+            float maxY = ImGui::GetScrollMaxY();
+            float cur = ImGui::GetScrollY();
+            // Something else moved the scroll (content resized, scrollbar dragged): follow it.
+            if (!st.init || std::abs(cur - st.shown) > 1.f) {
+                st.target = st.shown = cur;
+                st.vel = 0.f;
+                st.init = true;
+            }
+
+            // Wheel: ease toward the new target (ImGui's own instant wheel is off).
+            if (io.MouseWheel != 0.f && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
+                st.target -= io.MouseWheel * ImGui::GetTextLineHeightWithSpacing() * 4.f;
+                st.vel = 0.f;
+            }
+
+            // Swipe: measured from where the press started, so no movement is lost.
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImRect(w->InnerRect).Contains(io.MousePos)
+                && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
+                st.armed = true;
+                st.dragging = false;
+                st.pressY = io.MousePos.y;
+                st.pressScroll = st.target;
+                st.vel = 0.f;
+            }
+            if (st.armed && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                float dy = io.MousePos.y - st.pressY;
+                float dx = io.MousePos.x - io.MouseClickedPos[0].x;
+                // Mostly vertical: take over from the row it started on. Sideways still moves sliders.
+                if (!st.dragging && std::abs(dy) > 8.f && std::abs(dy) > 2.f * std::abs(dx)) st.dragging = true;
+                if (st.dragging) {
+                    if (ImGui::IsAnyItemActive()) ImGui::ClearActiveID();
+                    float next = st.pressScroll - dy;
+                    st.vel = st.vel * 0.6f + 0.4f * ((next - st.target) / dt);  // smoothed finger speed
+                    st.target = next;
+                    cur = next;  // follow the finger exactly, no easing lag
+                }
+            } else if (st.armed) {
+                st.armed = false;
+                if (!st.dragging) st.vel = 0.f;
+                st.dragging = false;
+            }
+
+            // Fling: glide on after release, slowing down.
+            if (!st.dragging && std::abs(st.vel) > 5.f) {
+                st.target += st.vel * dt;
+                st.vel *= std::exp(-dt * 5.f);
+            } else if (!st.dragging) {
+                st.vel = 0.f;
+            }
+
+            if (st.target < 0.f || st.target > maxY) {
+                st.target = std::clamp(st.target, 0.f, maxY);
+                st.vel = 0.f;
+            }
+            // Ease the shown scroll toward the target (frame-rate independent).
+            if (!st.dragging) cur += (st.target - cur) * (1.f - std::exp(-dt * 16.f));
+            if (std::abs(st.target - cur) < 0.5f) cur = st.target;
+            cur = std::clamp(cur, 0.f, maxY);
+            ImGui::SetScrollY(cur);
+            st.shown = cur;
+        }
 
         std::string bindKey(std::string const& id) { return "bind." + id; }
 
@@ -181,27 +259,28 @@ namespace cmm::gui {
                 s_resetLayout ? ImGuiCond_Always : ImGuiCond_FirstUseEver);
             // At most the screen's height: a longer list scrolls (it used to run
             // off the bottom with no way to reach the rest).
-            float maxHeight = std::max(160.f * s, ImGui::GetIO().DisplaySize.y - 2.f * gap);
+            auto& io = ImGui::GetIO();
+            float maxHeight = std::max(160.f * s, io.DisplaySize.y - 2.f * gap);
+            // Measured from wherever the window was dragged to, so its bottom
+            // never runs off the screen (it scrolls instead of being cut off).
+            if (auto* prev = ImGui::FindWindowByName(title); prev && !s_resetLayout)
+                maxHeight = std::max(160.f * s, std::min(maxHeight, io.DisplaySize.y - gap - prev->Pos.y));
             ImGui::SetNextWindowSizeConstraints({width, 0}, {width, maxHeight});
             s_animWindows.push_back(title);
-            bool open = ImGui::Begin(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-            // Drag the list up or down to scroll it, like swiping. A mostly
-            // vertical drag takes over from the row it started on (so it isn't
-            // clicked); sideways drags still move sliders. Windows move by
-            // their title bar.
-            if (open) {
-                auto& io = ImGui::GetIO();
-                ImGuiWindow* window = ImGui::GetCurrentWindow();
-                bool startedHere = ImRect(window->InnerRect).Contains(io.MouseClickedPos[0]);
-                ImVec2 drag = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.f);
-                bool vertical = std::abs(drag.y) > 8.f && std::abs(drag.y) > 2.f * std::abs(drag.x);
-                if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && startedHere && (vertical || s_swipeWindow == window)) {
-                    s_swipeWindow = window;
-                    if (ImGui::IsAnyItemActive()) ImGui::ClearActiveID();
-                    ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
-                }
-                if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && s_swipeWindow == window) s_swipeWindow = nullptr;
+            bool open = ImGui::Begin(title, nullptr,
+                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollWithMouse);
+            // Keep the title bar on screen so a window can't be dragged (or left
+            // after a resolution change) where it can't be grabbed again. Runs
+            // even when Begin says it's clipped, which is exactly the lost case.
+            if (auto* w = ImGui::GetCurrentWindow()) {
+                float keep = 60.f * s;
+                ImVec2 p = w->Pos;
+                ImVec2 c{std::clamp(p.x, keep - w->Size.x, io.DisplaySize.x - keep),
+                         std::clamp(p.y, 0.f, std::max(0.f, io.DisplaySize.y - ImGui::GetFrameHeight()))};
+                if (c.x != p.x || c.y != p.y) ImGui::SetWindowPos(c);
             }
+            // Smooth wheel + swipe/fling scrolling. Windows move by their title bar.
+            if (open) smoothScroll();
             return open;
         }
 

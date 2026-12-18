@@ -147,8 +147,12 @@ class $modify(LabelsPlayLayer, PlayLayer) {
     void recordRunEnd(float to = -1.f) {
         auto f = m_fields.self();
         if (to < 0.f) to = std::clamp(this->getCurrentPercent(), 0.f, 100.f);
-        // Keep the run that got furthest; on a tie, the one that started earlier.
-        if (!f->hasBest || to > f->bestTo || (to == f->bestTo && f->runFrom < f->bestFrom)) {
+        // Keep the run that covered the most ground (end - start), not the one
+        // that merely ended at the highest percent; on a tie, the one that
+        // ended furthest.
+        float amount = to - f->runFrom;
+        float bestAmount = f->bestTo - f->bestFrom;
+        if (!f->hasBest || amount > bestAmount || (amount == bestAmount && to > f->bestTo)) {
             f->bestFrom = f->runFrom;
             f->bestTo = to;
             f->hasBest = true;
@@ -346,7 +350,7 @@ namespace cmm::labels {
         add({"runfrom", "Run From", "Where this attempt started.", PC::Allowed, 0, [](LabelsPlayLayer* l) -> std::optional<Line> {
             return Line{"Run from " + pct(l->m_fields->runFrom) + "%"};
         }});
-        add({"bestrun", "Best Run", "Your furthest run this session, e.g. 40-73%.", PC::Allowed, 0, [](LabelsPlayLayer* l) -> std::optional<Line> {
+        add({"bestrun", "Best Run", "The run that covered the most this session (by amount, not end %), e.g. 40-73%.", PC::Allowed, 0, [](LabelsPlayLayer* l) -> std::optional<Line> {
             auto f = l->m_fields.self();
             if (!f->hasBest) return std::nullopt;
             return Line{"Best run: " + pct(f->bestFrom) + "-" + pct(f->bestTo) + "%"};

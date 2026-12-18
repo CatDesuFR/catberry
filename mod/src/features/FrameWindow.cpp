@@ -553,6 +553,7 @@ namespace cmm::fw::own {
             double yVel, lastJumpTime, lastFlipTime;
             float rotation;
             bool touchedRing, ringJumped;
+            CCPoint pos{};  // exact position, so a rewind lands here and doesn't sweep from a leg's spot
         };
         PlayerExtra extraOf(PlayerObject* p) {
             PlayerExtra e;
@@ -568,6 +569,7 @@ namespace cmm::fw::own {
             e.lastFlipTime = p->m_lastFlipTime;
             e.rotation = p->getRotation();
             e.touchedRing = p->m_touchedRing;
+            e.pos = p->m_position;
 #if CMM_GD_2091
             e.ringJumped = p->m_ringJumpedSincePress;
 #endif
@@ -585,6 +587,12 @@ namespace cmm::fw::own {
             p->m_lastFlipTime = e.lastFlipTime;
             p->setRotation(e.rotation);
             p->m_touchedRing = e.touchedRing;
+            // Land exactly where the state was kept, and make the next physics
+            // step sweep from here - not from wherever a measuring leg left the
+            // player - so a rewind can't trip a phantom collision (false death).
+            p->m_position = e.pos;
+            p->m_lastPosition = e.pos;
+            p->setPosition(e.pos);
 #if CMM_GD_2091
             p->m_ringJumpedSincePress = e.ringJumped;
 #endif
