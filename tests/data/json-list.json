@@ -1,0 +1,9 @@
+[ {
+   "description": "",
+   "devtoolsFrontendUrl": "https://chrome-devtools-frontend.appspot.com/serve_rev/@347d8fd10aba5b885fb19ba5ea809b39b94afd0b/inspector.html?ws=127.0.0.1:9229/devtools/page/8F1C2A",
+   "id": "8F1C2A",
+   "title": "Spotify - Web Player: Music for everyone",
+   "type": "page",
+   "url": "https://xpui.app.spotify.com/index.html",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9229/devtools/page/8F1C2A"
+} ]

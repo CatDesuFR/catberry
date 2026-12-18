@@ -2,6 +2,7 @@
 CXX ?= g++
 WINCXX ?= x86_64-w64-mingw32-g++
 CXXFLAGS ?= -O2 -Wall -Wextra
+LDLIBS = -pthread
 PREFIX ?= $(HOME)/.local
 
 PROGRAM = catberry-spotifyao
@@ -15,11 +16,11 @@ WINDOWS_DIST = dist/$(PROGRAM)-windows
 WINLIBS = -lws2_32 -lole32 -lshell32 -luuid -ladvapi32
 
 $(PROGRAM): $(SRCS) $(HEADERS) packaging/arch/PKGBUILD
-	$(CXX) $(CXXFLAGS) -std=c++17 $(DEFS) $(SRCS) -o $@
+	$(CXX) $(CXXFLAGS) -std=c++17 $(DEFS) $(SRCS) -o $@ $(LDLIBS)
 
 # Unit tests: the C++ logic, then the add-on's pure logic with node.
 test: $(LIB_SRCS) $(TEST_SRCS) $(HEADERS) tests/test.h
-	$(CXX) $(CXXFLAGS) -std=c++17 $(DEFS) $(LIB_SRCS) $(TEST_SRCS) -o tests/run-tests
+	$(CXX) $(CXXFLAGS) -std=c++17 $(DEFS) $(LIB_SRCS) $(TEST_SRCS) -o tests/run-tests $(LDLIBS)
 	cd tests && ./run-tests
 	@if ls tests/addon/*.test.mjs >/dev/null 2>&1; then node --test tests/addon/; fi
 
