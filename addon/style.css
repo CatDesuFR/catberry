@@ -18,3 +18,7 @@
 .sao-progress { height: 4px; background: var(--background-tinted-base, #3e3e3e); border-radius: 2px; overflow: hidden; }
 .sao-progress > div { height: 100%; width: 0; background: var(--text-bright-accent, #1ed760); transition: width .2s; }
 .sao-error { color: var(--text-negative, #f3727f); }
+.sao-menu { position: fixed; z-index: 10000; list-style: none; margin: 0; padding: 4px; min-width: 200px; background: var(--background-elevated-highlight, #3e3e3e); border-radius: 4px; box-shadow: 0 16px 24px rgba(0,0,0,.3), 0 6px 8px rgba(0,0,0,.2); }
+.sao-menu button { width: 100%; text-align: left; background: transparent; border: 0; color: var(--text-base, #fff); padding: 12px 12px; border-radius: 2px; font: inherit; font-size: .875rem; cursor: pointer; }
+.sao-menu button:hover { background: rgba(255,255,255,.1); }
+.sao-mode { display: flex; flex-direction: column; gap: 8px; }

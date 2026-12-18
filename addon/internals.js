@@ -194,11 +194,22 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
                 const { folders = [] } = await L.getSources();
                 if (!folders.some(f => f.path === path)) await L.addFolder({ path });
             },
-            localUriFor: async (meta, timeoutMs = 30000) => {
+            // Spotify doesn't watch its folders for new files; re-adding the folder
+            // makes it rescan at once, so do that if the file isn't listed quickly.
+            localUriFor: async (meta, timeoutMs = 30000, rescanFolder = null) => {
+                const L = apis.LocalFilesAPI;
                 const end = Date.now() + timeoutMs;
-                while (Date.now() < end) {
-                    const uri = SAO.matchLocalTrack(await apis.LocalFilesAPI.getTracks(), meta);
+                let rescanned = !rescanFolder;
+                for (const start = Date.now(); Date.now() < end;) {
+                    const uri = SAO.matchLocalTrack(await L.getTracks(), meta);
                     if (uri) return uri;
+                    if (!rescanned && Date.now() - start > 2000) {
+                        rescanned = true;
+                        try {
+                            await L.removeFolder({ path: rescanFolder });
+                            await L.addFolder({ path: rescanFolder });
+                        } catch (e) { console.warn('[spotifyao] rescan', e); }
+                    }
                     await sleep(1000);
                 }
                 return null;
