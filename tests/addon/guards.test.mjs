@@ -41,3 +41,13 @@ test('play uses the rewrite when it works, and hooks that throw are skipped', t,
     assert.equal(await play('original'), 'played rewritten');
     assert.equal(await SAO.wrapPlay(orig, [async () => null])('original'), 'played original');
 });
+
+test('Ctrl+R (Cmd+R on a Mac) reloads; other keys do not', t, () => {
+    assert.equal(SAO.isReloadKey({ key: 'r', ctrlKey: true }), true);
+    assert.equal(SAO.isReloadKey({ key: 'R', ctrlKey: true, shiftKey: true }), true);
+    assert.equal(SAO.isReloadKey({ key: 'r', metaKey: true }), true);
+    assert.equal(SAO.isReloadKey({ key: 'r' }), false);
+    assert.equal(SAO.isReloadKey({ key: 'r', ctrlKey: true, altKey: true }), false);
+    assert.equal(SAO.isReloadKey({ key: 't', ctrlKey: true }), false);
+    assert.equal(SAO.isReloadKey({ key: 'r', ctrlKey: true, repeat: true }), false);
+});

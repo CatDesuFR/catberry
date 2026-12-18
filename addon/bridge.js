@@ -63,4 +63,12 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         if (document.head) addStyle();
         else document.addEventListener('DOMContentLoaded', addStyle, { once: true });
     }
+
+    // Ctrl+R reloads Spotify's whole window (spotifyao comes back with it).
+    if (typeof window.addEventListener === 'function') window.addEventListener('keydown', e => {
+        if (!SAO.isReloadKey?.(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        location.reload();
+    }, true);
 }

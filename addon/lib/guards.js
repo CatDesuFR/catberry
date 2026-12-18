@@ -38,3 +38,7 @@ SAO.wrapPlay = (orig, hooks) => async function (context, origin, options = {}) {
     }
     return orig.call(this, context, origin, options);
 };
+
+// Ctrl+R (Cmd+R on a Mac), with or without Shift: reload Spotify's window.
+SAO.isReloadKey = e =>
+    !!e && !e.repeat && !e.altKey && !!(e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'r';

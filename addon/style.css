@@ -22,8 +22,8 @@
 .sao-menu button { width: 100%; text-align: left; background: transparent; border: 0; color: var(--text-base, #fff); padding: 12px 12px; border-radius: 2px; font: inherit; font-size: .875rem; cursor: pointer; }
 .sao-menu button:hover { background: rgba(255,255,255,.1); }
 .sao-mode { display: flex; flex-direction: column; gap: 8px; }
-.sao-hidden-cover { visibility: hidden !important; }
-.sao-cover { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; object-fit: cover; pointer-events: none; }
+.sao-hidden-cover { display: none !important; }
+.sao-cover { object-fit: cover; pointer-events: none; display: block; flex: none; }
 .sao-cover-row { display: flex; align-items: center; gap: 12px; font-weight: 400; color: var(--text-subdued, #b3b3b3); }
 .sao-themes-page { position: absolute; inset: 0; z-index: 50; overflow-y: auto; background: var(--background-base, #121212); color: var(--text-base, #fff); padding: 24px 32px 48px; border-radius: inherit; }
 .sao-themes-top { display: flex; align-items: center; justify-content: space-between; max-width: 960px; margin: 0 auto 16px; }

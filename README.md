@@ -29,6 +29,9 @@ catberry install spotifyao
   does). Videos Spotify can't play are converted once, when you save. Edits
   only show in Spotify on this PC. **Reset local edits** brings the original back.
 
+- **Ctrl+R** reloads Spotify's whole window, like refreshing a web page.
+  spotifyao comes back with it.
+
 ## Themes
 
 Open the profile menu (your picture, top right) and choose **Themes**, just

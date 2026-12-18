@@ -23,7 +23,9 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         originals.get(node).ours = value;
         if (node.nodeValue !== value) node.nodeValue = value;
     };
+    const added = new WeakSet(); // text nodes we created where Spotify had none
     const restoreText = node => {
+        if (added.has(node)) { node.remove(); originals.delete(node); return; }
         const o = originals.get(node);
         if (o && node.nodeValue === o.ours) node.nodeValue = o.text;
         originals.delete(node);
@@ -39,8 +41,17 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         const o = originals.get(n);
         return n.nodeValue.trim() === name || (o && n.nodeValue === o.ours);
     });
+    // Songs without an artist (untagged local files) have an empty line: add a text node.
     const applyArtist = (line, artist) => {
-        const nodes = textNodes(line).filter(n => n.nodeValue.trim() || originals.has(n));
+        let nodes = textNodes(line).filter(n => n.nodeValue.trim() || originals.has(n));
+        if (!nodes.length) {
+            let deepest = line;
+            while (deepest.lastElementChild && !deepest.lastElementChild.matches('.sao-local-tag')) deepest = deepest.lastElementChild;
+            const n = document.createTextNode('');
+            added.add(n);
+            deepest.append(n);
+            nodes = [n];
+        }
         nodes.forEach((n, i) => setText(n, i === 0 ? artist : ''));
     };
     // The artist line next to a row's title: the smallest element holding all of
@@ -50,10 +61,11 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         if (!box) return null;
         const links = [...box.querySelectorAll('a[href*="/artist/"]')];
         if (!links.length) {
-            let next = titleEl.nextElementSibling;
-            while (next && (next.querySelector('[aria-label="Explicit"], .sao-local-tag') || next.matches('[aria-label="Explicit"], .sao-local-tag')) && !next.textContent.replace(/^E|LOCAL/, '').trim())
-                next = next.nextElementSibling;
-            return next;
+            // The artist line is the last element after the title (badges come between).
+            let last = null;
+            for (let n = titleEl.nextElementSibling; n; n = n.nextElementSibling)
+                if (!n.matches('.sao-local-tag, [aria-label="Explicit"]')) last = n;
+            return last;
         }
         let el = links[0].parentElement;
         while (el && el !== box && !links.every(a => el.contains(a))) el = el.parentElement;
@@ -61,29 +73,42 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
     };
     const restoreAll = el => textNodes(el).forEach(restoreText);
 
-    // ---- covers: an overlay (img or muted video) over Spotify's image.
-    const overlayCover = (img, cover) => {
-        const holder = img.parentElement;
-        if (!holder) return;
-        let ov = holder.querySelector(':scope > .sao-cover');
+    // ---- covers: our img/video takes the place of Spotify's image (or its
+    // music-note placeholder for songs without art), with the same classes and
+    // size; Spotify's element is only hidden.
+    const overlayCover = (target, cover) => {
+        let ov = target.nextElementSibling?.matches('.sao-cover') ? target.nextElementSibling : null;
         if (ov && ov.dataset.cover !== cover) { ov.remove(); ov = null; }
         if (!ov) {
+            // Not laid out yet (a row being recycled): try again on the next change.
+            const r = target.getBoundingClientRect();
+            if (!r.width || !r.height) return;
             ov = document.createElement(isVideo(cover) ? 'video' : 'img');
-            ov.className = 'sao-cover ' + img.className;
+            ov.className = 'sao-cover ' + (typeof target.className === 'string' ? target.className : '');
+            for (const attr of ['style', 'width', 'height']) if (target.hasAttribute(attr)) ov.setAttribute(attr, target.getAttribute(attr));
+            ov.style.width = r.width + 'px';
+            ov.style.height = r.height + 'px';
             ov.dataset.cover = cover;
             if (isVideo(cover)) {
                 Object.assign(ov, { muted: true, playsInline: true, loop: true, preload: 'auto' });
                 ov.dataset.saoMade = Date.now();
             }
             ov.src = coverUrl(cover);
-            if (getComputedStyle(holder).position === 'static') holder.style.position = 'relative';
-            holder.append(ov);
+            target.after(ov);
         }
-        img.classList.add('sao-hidden-cover');
+        target.classList.add('sao-hidden-cover');
     };
-    const removeCover = img => {
-        img.classList.remove('sao-hidden-cover');
-        img.parentElement?.querySelector(':scope > .sao-cover')?.remove();
+    const removeCover = target => {
+        target.classList.remove('sao-hidden-cover');
+        if (target.nextElementSibling?.matches('.sao-cover')) target.nextElementSibling.remove();
+    };
+    // A row's cover: its image, or the placeholder Spotify draws for songs without art.
+    const rowCover = row => {
+        const cell = row.querySelector('[aria-colindex="2"]') || row;
+        const img = cell.querySelector('img:not(.sao-cover)');
+        if (img) return img;
+        const first = cell.firstElementChild;
+        return first && !first.matches('.sao-cover') && first.querySelector('svg') && !first.querySelector('[data-encore-id="text"]') ? first : null;
     };
 
     // ---- applying to track rows.
@@ -94,7 +119,7 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
             const marked = row.dataset.saoEdit;
             if (marked && marked !== (edit ? t.uri : '')) {
                 restoreAll(row);
-                row.querySelectorAll('img.sao-hidden-cover').forEach(removeCover);
+                row.querySelectorAll('.sao-hidden-cover').forEach(removeCover);
                 delete row.dataset.saoEdit;
             }
             if (!edit) continue;
@@ -103,8 +128,8 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
             if (title && edit.title) setText(title, edit.title);
             const line = title && artistLine(title.parentElement);
             if (line && edit.artist) applyArtist(line, edit.artist);
-            const img = row.querySelector('img:not(.sao-cover)');
-            if (img && edit.cover) overlayCover(img, edit.cover);
+            const target = rowCover(row);
+            if (target && edit.cover) overlayCover(target, edit.cover);
         }
     };
 
@@ -128,6 +153,14 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
                 const mine = edit?.cover && (img.dataset.testid === 'cover-art-image' || (id && current.imageIds.has(id)));
                 if (mine) overlayCover(img, edit.cover);
                 else if (img.classList.contains('sao-hidden-cover')) removeCover(img);
+            }
+            // Songs without art: the cover button holds a music-note placeholder.
+            for (const btn of area.querySelectorAll('[data-testid="cover-art-button"]')) {
+                if (btn.querySelector('img:not(.sao-cover)')) continue;
+                const ph = [...btn.querySelectorAll('div')].find(d => d.querySelector(':scope > svg') && !d.matches('.sao-cover'));
+                if (!ph) continue;
+                if (edit?.cover) overlayCover(ph, edit.cover);
+                else if (ph.classList.contains('sao-hidden-cover')) removeCover(ph);
             }
         }
         syncVideos();
