@@ -146,13 +146,13 @@ catberry scan verify FILE       check a results_scan_<id>.txt was not edited
 
 ```
 catberry 1.3.9
-  ac         2.0.1
-  mtools     2.1.3
-  roofce     1.2.8
-  cbmm       1.1.11
-  vskm       1.0.3
-  scan       1.0.2      (Windows only)
-  spotifyao  1.1.0
+  ac      2.0.1
+  mtools  2.1.3
+  roofce  1.2.8
+  cbmm    1.1.11
+  vskm    1.0.3
+  scan    1.0.2      (Windows only)
+  spotifyao 1.1.0
 ```
 
 `catberry ac ...` runs the `catberry-ac` program, `catberry mtools ...` (and
