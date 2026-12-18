@@ -156,10 +156,13 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         const row = e.target?.closest?.('[data-testid="tracklist-row"]');
         lastTrack = row ? trackFromRow(row) : null;
     }, true);
-    new MutationObserver(() => {
+    // The add-on can run before the page has a document element.
+    const whenDom = fn => document.documentElement ? fn()
+        : new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); fn(); } }).observe(document, { childList: true });
+    whenDom(() => new MutationObserver(() => {
         const menu = document.querySelector('#context-menu');
         if (menu && menuEntries.length) addMenuEntries(menu);
-    }).observe(document.documentElement, { childList: true, subtree: true });
+    }).observe(document.documentElement, { childList: true, subtree: true }));
 
     SAO.internals = {
         ready,

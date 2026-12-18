@@ -23,3 +23,4 @@ void testRpc();
 void testShortcuts();
 void testMedia();
 void testCovers();
+void testEdits();

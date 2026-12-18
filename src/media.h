@@ -25,3 +25,5 @@ AudioInfo downloadSoundCloud(const std::string &url, Store &store, const std::st
 // Title/artist/album/length from the file's tags (ffprobe); empty fields if unknown.
 AudioInfo probeAudio(const std::string &path, const Paths &p);
 void registerMediaRpc();
+// getEdits, saveEdit, resetEdit, probeVideo (src/edits.cpp).
+void registerEditsRpc();
