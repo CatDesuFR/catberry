@@ -7,7 +7,7 @@ Summary:        Import, SoundCloud, local songs and local edits for Spotify
 License:        LicenseRef-custom
 URL:            https://github.com/CatDesuFR/catberry/tree/spotifyao
 BuildRequires:  gcc-c++ make
-Requires:       catberry yt-dlp ffmpeg
+Requires:       catberry yt-dlp /usr/bin/ffmpeg /usr/bin/ffprobe
 
 %description
 Adds Import, SoundCloud links, local-only songs and local title/artist/cover
