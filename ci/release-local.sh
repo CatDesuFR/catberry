@@ -124,6 +124,10 @@ for target in "${targets[@]}"; do
 done
 
 for target in "${targets[@]}"; do cp "$work/out-$target"/* "$work/files/"; done
+# cbmm: the Android mod (GD 2.2074) as its own asset, for the Android app.
+if [ "$tool" = cbmm ] && git cat-file -e "$sha:geode/android/catdesu.cats-mod-menu.geode" 2>/dev/null; then
+    git show "$sha:geode/android/catdesu.cats-mod-menu.geode" >"$work/files/catdesu.cats-mod-menu-android.geode"
+fi
 (cd "$work/files" && sha256sum -- * >SHA256SUMS && cat SHA256SUMS)
 
 if [ "$publish" = no ]; then
