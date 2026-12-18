@@ -11,7 +11,7 @@
 namespace {
 int usage() {
     std::fprintf(stderr,
-                 "usage: catberry-spotifyao <setup|remove|launch [args...]|probe|--version>\n"
+                 "usage: catberry-spotifyao <setup|remove|launch [args...]|probe|-v>\n"
                  "spotifyao is set up by: catberry install spotifyao\n");
     return 2;
 }
@@ -21,7 +21,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
     if (args.empty()) return usage();
     const std::string &cmd = args[0];
-    if (cmd == "--version") {
+    if (cmd == "--version" || cmd == "-v") {
         std::printf("catberry-spotifyao %s\n", versionString().c_str());
         return 0;
     }
