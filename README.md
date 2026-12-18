@@ -11,7 +11,7 @@
 | `catberry roofce` | [`roof-carton-engine`](https://github.com/CatDesuFR/catberry/tree/roof-carton-engine) | 1.2.8 | Roof Carton Engine: live wallpapers, clock and music widgets (Linux, Wayland) |
 | `catberry cbmm` | [`cbmm`](https://github.com/CatDesuFR/catberry/tree/cbmm) | 1.1.11 | Catberry's Mod Menu for Geometry Dash (Geode): `catberry cbmm load` puts it into the game |
 | `catberry vskm` | [`vskm`](https://github.com/CatDesuFR/catberry/tree/vskm) | 1.0.3 | Vencord plugins for Vesktop: `catberry vskm load NAME` (Linux) |
-| — | [`spotifyao`](https://github.com/CatDesuFR/catberry/tree/spotifyao) | 1.0.0 | Spotify add-ons: import songs and SoundCloud links into playlists, local-only songs and edits; no commands, it starts with Spotify |
+| — | [`spotifyao`](https://github.com/CatDesuFR/catberry/tree/spotifyao) | 1.1.0 | Spotify add-ons: import songs and SoundCloud links into playlists, local-only songs and edits, CSS themes; no commands, it starts with Spotify |
 | `catberry scan` | [`scan`](https://github.com/CatDesuFR/catberry/tree/scan) | 1.0.2 | PC check for cheats (Roblox, CS2, Easy Anti-Cheat games) with a signed report: `catberry scan roblox` (Windows) |
 
 Install this launcher once; it then installs, updates and removes the tools.
