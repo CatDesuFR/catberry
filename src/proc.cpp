@@ -105,6 +105,42 @@ int runAndWait(const std::vector<std::string> &argv, std::string *out) {
     return static_cast<int>(code);
 }
 
+int runStreaming(const std::vector<std::string> &argv, const std::function<void(const std::string &)> &onLine) {
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = wr;
+    si.hStdError = wr;
+    PROCESS_INFORMATION pi{};
+    std::wstring cmd = commandLine(argv);
+    BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(wr);
+    if (!ok) {
+        CloseHandle(rd);
+        return -1;
+    }
+    std::string buf;
+    char chunk[4096];
+    DWORD n;
+    while (ReadFile(rd, chunk, sizeof chunk, &n, nullptr) && n) {
+        buf.append(chunk, n);
+        for (size_t nl; (nl = buf.find_first_of("\r\n")) != std::string::npos; buf.erase(0, nl + 1))
+            if (nl) onLine(buf.substr(0, nl));
+    }
+    if (!buf.empty()) onLine(buf);
+    CloseHandle(rd);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return static_cast<int>(code);
+}
+
 bool spotifyRunning(const Spotify &) { return !spotifyPids().empty(); }
 
 bool closeSpotify(const Spotify &s, int timeoutMs) {
@@ -214,6 +250,37 @@ int runAndWait(const std::vector<std::string> &argv, std::string *out) {
         while ((n = read(fds[0], buf, sizeof buf)) > 0) out->append(buf, static_cast<size_t>(n));
         close(fds[0]);
     }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+int runStreaming(const std::vector<std::string> &argv, const std::function<void(const std::string &)> &onLine) {
+    int fds[2];
+    if (pipe(fds) != 0) return -1;
+    auto args = cArgv(argv);
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        dup2(fds[1], 1);
+        dup2(fds[1], 2);
+        close(fds[0]);
+        close(fds[1]);
+        execvp(args[0], args.data());
+        _exit(127);
+    }
+    close(fds[1]);
+    std::string buf;
+    char chunk[4096];
+    ssize_t n;
+    while ((n = read(fds[0], chunk, sizeof chunk)) > 0) {
+        buf.append(chunk, static_cast<size_t>(n));
+        for (size_t nl; (nl = buf.find_first_of("\r\n")) != std::string::npos; buf.erase(0, nl + 1))
+            if (nl) onLine(buf.substr(0, nl));
+    }
+    if (!buf.empty()) onLine(buf);
+    close(fds[0]);
     int status = 0;
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
     }

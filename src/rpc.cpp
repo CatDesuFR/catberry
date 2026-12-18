@@ -1,5 +1,7 @@
 #include "rpc.h"
 
+#include "media.h"
+
 #include <map>
 #include <mutex>
 
@@ -20,6 +22,7 @@ void registerRpc(const std::string &name, RpcFn fn) {
 
 void registerBuiltinRpc() {
     registerRpc("ping", [](const json &, RpcContext &) -> json { return "pong"; });
+    registerMediaRpc();
 }
 
 json dispatchRpc(const std::string &request, RpcContext &ctx) {
