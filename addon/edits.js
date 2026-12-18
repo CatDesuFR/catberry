@@ -102,6 +102,16 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         target.classList.remove('sao-hidden-cover');
         if (target.nextElementSibling?.matches('.sao-cover')) target.nextElementSibling.remove();
     };
+    const placeholderBox = svg => {
+        const r = svg.getBoundingClientRect();
+        if (!r.width) return null;
+        for (let e = svg.parentElement; e && e !== document.body; e = e.parentElement) {
+            if (e.matches('button')) return null;
+            const b = e.getBoundingClientRect();
+            if (b.width > r.width * 1.5 && b.height > r.height * 1.5) return e;
+        }
+        return null;
+    };
     // A row's cover: its image, or the placeholder Spotify draws for songs without art.
     const rowCover = row => {
         const cell = row.querySelector('[aria-colindex="2"]') || row;
@@ -154,14 +164,27 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
                 if (mine) overlayCover(img, edit.cover);
                 else if (img.classList.contains('sao-hidden-cover')) removeCover(img);
             }
-            // Songs without art: the cover button holds a music-note placeholder.
-            for (const btn of area.querySelectorAll('[data-testid="cover-art-button"]')) {
-                if (btn.querySelector('img:not(.sao-cover)')) continue;
-                const ph = [...btn.querySelectorAll('div')].find(d => d.querySelector(':scope > svg') && !d.matches('.sao-cover'));
-                if (!ph) continue;
-                if (edit?.cover) overlayCover(ph, edit.cover);
-                else if (ph.classList.contains('sao-hidden-cover')) removeCover(ph);
-            }
+        }
+        // Songs without art: Spotify draws a music-note placeholder. Its cover box
+        // is the first ancestor clearly bigger than the icon. Used in the player
+        // bar, and for big ones (now-playing sidebar, fullscreen) when the current
+        // song has no art of its own, so they can only be the current song's.
+        const noArt = current && !current.imageIds.size;
+        for (const svg of document.querySelectorAll('svg[data-testid="track"]')) {
+            if (svg.closest('[data-testid="tracklist-row"], .sao-themes-page')) continue;
+            const box = placeholderBox(svg);
+            if (!box) continue;
+            const inBar = !!box.closest('[data-testid="now-playing-bar"]');
+            const big = box.getBoundingClientRect().width >= 100;
+            if (edit?.cover && (inBar || (big && noArt))) overlayCover(box, edit.cover);
+            else if (box.classList.contains('sao-hidden-cover')) removeCover(box);
+        }
+        // Hidden placeholders measure 0, so they are only found here: undo them
+        // when the edit is gone or its cover changed (the next pass re-adds it).
+        for (const box of document.querySelectorAll('.sao-hidden-cover')) {
+            if (box.matches('img') || box.closest('[data-testid="tracklist-row"]') || !box.querySelector('svg[data-testid="track"]')) continue;
+            const ov = box.nextElementSibling?.matches('.sao-cover') ? box.nextElementSibling : null;
+            if (!edit?.cover || !noArt && !box.closest('[data-testid="now-playing-bar"]') || ov?.dataset.cover !== edit.cover) removeCover(box);
         }
         syncVideos();
     };
