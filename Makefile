@@ -6,7 +6,7 @@ PREFIX ?= $(HOME)/.local
 
 PROGRAM = catberry-spotifyao
 VERSION := $(shell sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
-DEFS = -DSPOTIFYAO_VERSION='"$(VERSION)"' -Ithird_party
+DEFS = -DSPOTIFYAO_VERSION='"$(VERSION)"' -isystem third_party
 SRCS = $(wildcard src/*.cpp)
 LIB_SRCS = $(filter-out src/main.cpp,$(SRCS))
 HEADERS = $(wildcard src/*.h)

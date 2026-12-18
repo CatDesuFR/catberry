@@ -5,6 +5,7 @@ int g_checks = 0, g_failures = 0;
 
 int main() {
     testMain();
+    testStore();
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;
 }
