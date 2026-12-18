@@ -63,6 +63,15 @@ if [ "$PROGRAM" = catberry-ac ] || [ "$PROGRAM" = catberry-mtools ]; then
         { echo "$PROGRAM gui did not open and close cleanly" >&2; exit 1; }
 fi
 
+# spotifyao: there is no Spotify in the container, so setup must say so and fail.
+if [ "$PROGRAM" = catberry-spotifyao ]; then
+    for dep in yt-dlp ffmpeg ffprobe catberry; do
+        command -v "$dep" >/dev/null || { echo "$dep missing after install" >&2; exit 1; }
+    done
+    setup=$(HOME=$(mktemp -d) "$PROGRAM" setup 2>&1) && { echo "setup succeeded without Spotify" >&2; exit 1; }
+    grep -q "Spotify isn't installed" <<<"$setup" || { echo "setup without Spotify said: $setup" >&2; exit 1; }
+fi
+
 out=$(QT_QPA_PLATFORM=offscreen "$PROGRAM" -v 2>&1)
 echo "$out"
 grep -q "$VERSION" <<<"$out" || { echo "$PROGRAM -v does not print $VERSION" >&2; exit 1; }

@@ -41,7 +41,8 @@ bool isVerb(const std::string &w) { return w == "install" || w == "uninstall" ||
 
 } // namespace
 
-bool isToolName(const std::string &name) { return name == "ac" || name == "mtools" || name == "roofce" || name == "cbmm" || name == "vskm" || name == "scan"; }
+bool isToolName(const std::string &name) { return name == "ac" || name == "mtools" || name == "roofce" || name == "cbmm" || name == "vskm" || name == "scan" ||
+                                                  name == "spotifyao"; }
 
 Command parseCommand(int argc, char **argv) {
     std::vector<std::string> a(argv + 1, argv + argc);

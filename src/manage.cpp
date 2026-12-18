@@ -28,6 +28,36 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// spotifyao's imported songs live in the user's Music folder; they are never deleted.
+std::string spotifyaoMusic() {
+#ifdef _WIN32
+    const char *home = std::getenv("USERPROFILE");
+    return std::string(home ? home : ".") + "\\Music\\spotifyao";
+#else
+    const char *home = std::getenv("HOME");
+    return std::string(home ? home : ".") + "/Music/spotifyao";
+#endif
+}
+
+// After installing spotifyao: point Spotify's shortcuts at it.
+int setUpSpotifyao() {
+    std::string path = findTool("catberry-spotifyao");
+    if (path.empty()) {
+        std::fprintf(stderr, "catberry: catberry-spotifyao was installed but can't be found.\n");
+        return 1;
+    }
+    int code = runProgram({path, "setup"});
+    if (code == 0) std::printf("Open Spotify the usual way; spotifyao starts with it.\n");
+    return code;
+}
+
+// Before removing spotifyao: give Spotify its own shortcuts back.
+void removeSpotifyao() {
+    std::string path = findTool("catberry-spotifyao");
+    if (!path.empty()) runProgram({path, "remove"});
+    std::printf("Your imported songs are still in %s.\n", spotifyaoMusic().c_str());
+}
+
 // Where the releases are read from. CATBERRY_RELEASES points at a copy
 // (releases.json and <tag>/<file>), used by the tests.
 std::string releaseListUrl() {
@@ -308,8 +338,9 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
         return 0;
     }
 
-    // ac, mtools, cbmm and vskm are packaged to need the launcher's package.
-    if ((name == "ac" || name == "mtools" || name == "cbmm" || name == "vskm") && !installedAsPackage(sys.family, "catberry")) {
+    // ac, mtools, cbmm, vskm and spotifyao are packaged to need the launcher's package.
+    if ((name == "ac" || name == "mtools" || name == "cbmm" || name == "vskm" || name == "spotifyao") &&
+        !installedAsPackage(sys.family, "catberry")) {
         const Tool *launcher = toolByName("catberry");
         std::vector<std::string> launcherVersions;
         if (!publishedVersions("catberry", tmp, launcherVersions)) return 1;
@@ -325,6 +356,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
         std::printf("If the wallpaper is running, restart it: catberry roofce stop; catberry roofce start\n");
     if (name == "cbmm") std::printf("Put it into Geometry Dash with: catberry cbmm load\n");
     if (name == "vskm") std::printf("List the plugins with: catberry vskm -list\n");
+    if (name == "spotifyao") return setUpSpotifyao();
     return 0;
 }
 
@@ -358,6 +390,7 @@ std::vector<std::string> personalFiles(const std::string &tool) {
     if (tool == "roofce")
         all = {cfg + "/roofce.conf", dataHome() + "/catberry/roofce", cacheHome() + "/catberry/roofce",
                dataHome() + "/fonts/catberry"};
+    if (tool == "spotifyao") all = {dataHome() + "/catberry/spotifyao"};
     std::vector<std::string> found;
     for (const std::string &p : all)
         if (exists(p)) found.push_back(p);
@@ -468,6 +501,10 @@ void offerUnloadMod(const std::string &name) {
         if (!path.empty()) runProgram({path, "unload", "all"});
         return;
     }
+    if (name == "spotifyao") {
+        removeSpotifyao();
+        return;
+    }
     if (name != "cbmm") return;
     std::string path = findTool("catberry-cbmm");
     if (!path.empty() && askYesNo("Also remove the mod from Geometry Dash?")) runProgram({path, "unload"});
@@ -496,10 +533,10 @@ int uninstallTool(const std::string &name) {
         return code;
     }
 
-    // The launcher: ac, mtools, cbmm and vskm cannot run without it; roofce can.
+    // The launcher: ac, mtools, cbmm, vskm and spotifyao cannot run without it; roofce can.
     std::vector<const Tool *> chosen;
     std::vector<std::string> needing;
-    for (const char *dep : {"ac", "mtools", "cbmm", "vskm"})
+    for (const char *dep : {"ac", "mtools", "cbmm", "vskm", "spotifyao"})
         if (isInstalled(sys.family, *toolByName(dep))) needing.push_back(dep);
     if (!needing.empty()) {
         std::string who = needing.size() == 1 ? needing[0] + " needs" : "the tools need";
@@ -580,6 +617,10 @@ std::vector<std::string> personalFiles(const std::string &tool) {
     const std::string cfg = configDir();
     if (tool == "ac") all = {cfg + "\\ac.conf"};
     if (tool == "mtools") all = {cfg + "\\mtools.conf", cfg + "\\macros", cfg + "\\configs"};
+    if (tool == "spotifyao") {
+        const char *local = std::getenv("LOCALAPPDATA");
+        if (local && *local) all = {std::string(local) + "\\catberry\\spotifyao"};
+    }
     std::vector<std::string> found;
     std::error_code ec;
     for (const std::string &p : all)
@@ -664,6 +705,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
     }
     addToPath();
     std::printf("%s %s installed.\n", tool->name, version.c_str());
+    if (name == "spotifyao") return setUpSpotifyao();
     return 0;
 }
 
@@ -673,6 +715,10 @@ void offerUnloadMod(const std::string &name) {
     if (name == "vskm") {
         std::string path = findTool("catberry-vskm");
         if (!path.empty()) runProgram({path, "unload", "all"});
+        return;
+    }
+    if (name == "spotifyao") {
+        removeSpotifyao();
         return;
     }
     if (name != "cbmm") return;
@@ -695,7 +741,7 @@ int uninstallTool(const std::string &name) {
     }
 
     std::vector<std::string> needing;
-    for (const char *dep : {"ac", "mtools", "cbmm", "vskm", "scan"})
+    for (const char *dep : {"ac", "mtools", "cbmm", "vskm", "scan", "spotifyao"})
         if (fs::exists(exePath(*toolByName(dep)), ec)) needing.push_back(dep);
     if (!needing.empty()) {
         std::string who = needing.size() == 1 ? needing[0] + " needs" : "the tools need";

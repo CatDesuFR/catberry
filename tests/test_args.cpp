@@ -43,6 +43,10 @@ void testArgs() {
     CHECK(c.kind == Command::Install && c.tool == "scan" && c.version == "latest");
     c = parse({"install", "cbmm"});
     CHECK(c.kind == Command::Install && c.tool == "cbmm" && c.version == "latest");
+    c = parse({"install", "spotifyao"});
+    CHECK(c.kind == Command::Install && c.tool == "spotifyao" && c.version == "latest");
+    c = parse({"spotifyao", "uninstall"});
+    CHECK(c.kind == Command::Uninstall && c.tool == "spotifyao");
     c = parse({"roofce", "gui"});
     CHECK(c.kind == Command::RunTool && c.tool == "roofce" && c.toolArgStart == 2);
     c = parse({"roofce"});
