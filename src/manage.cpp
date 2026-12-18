@@ -551,6 +551,7 @@ int uninstallTool(const std::string &name) {
 
     std::vector<std::string> files;
     for (const Tool *t : chosen) {
+        if (std::string(t->name) == "spotifyao") removeSpotifyao(); // give Spotify its shortcuts back first
         removeCopies(sys, *t, code);
         std::printf("%s uninstalled.\n", t->name);
         for (const std::string &f : personalFiles(t->name)) files.push_back(f);
@@ -752,6 +753,7 @@ int uninstallTool(const std::string &name) {
     }
     std::vector<std::string> files;
     for (const std::string &dep : needing) {
+        if (dep == "spotifyao") removeSpotifyao(); // give Spotify its shortcuts back first
         removeExe(*toolByName(dep), code);
         std::printf("%s uninstalled.\n", dep.c_str());
         for (const std::string &f : personalFiles(dep)) files.push_back(f);
