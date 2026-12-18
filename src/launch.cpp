@@ -1,5 +1,7 @@
 #include "launch.h"
 
+#include "dialogs.h"
+
 #include "addon_bundle.h"
 #include "cdp.h"
 #include "covers.h"
@@ -206,6 +208,11 @@ int runLaunch(const std::vector<std::string> &args) {
     Cdp cdp;
     if (!connectWhenReady(cdp, st.port, 60000)) {
         removeLock(paths);
+        std::string hint = st.spotify ? launchFailureHint(st.spotify->kind) : "";
+        if (!hint.empty()) {
+            logf("%s", hint.c_str());
+            showMessage("spotifyao", hint);
+        }
         return 1;
     }
     try {

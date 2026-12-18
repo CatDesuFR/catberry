@@ -21,3 +21,6 @@ struct FindEnv {
 FindEnv realFindEnv();
 std::optional<Spotify> findSpotify(const FindEnv &env);
 const char *kindName(SpotifyKind kind);
+// What to tell the user when Spotify never opens its debugging port; empty if
+// there is nothing more useful than "reopen Spotify".
+std::string launchFailureHint(SpotifyKind kind);

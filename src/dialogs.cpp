@@ -2,6 +2,7 @@
 
 #include "proc.h"
 
+#include <cstdio>
 #include <sstream>
 #include <stdexcept>
 
@@ -60,6 +61,18 @@ std::vector<std::string> pickFiles(const std::string &kind) {
     CoUninitialize();
     return out;
 }
+namespace {
+std::wstring wide(const std::string &s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
+    return w;
+}
+} // namespace
+
+void showMessage(const std::string &title, const std::string &text) {
+    MessageBoxW(nullptr, wide(text).c_str(), wide(title).c_str(), MB_OK | MB_ICONWARNING);
+}
 #else
 #include "media.h"
 #include "paths.h"
@@ -93,5 +106,13 @@ std::vector<std::string> pickFiles(const std::string &kind) {
     for (std::string line; std::getline(in, line);)
         if (!line.empty() && line[0] == '/') paths.push_back(line);
     return paths;
+}
+
+void showMessage(const std::string &title, const std::string &text) {
+    std::fprintf(stderr, "%s: %s\n", title.c_str(), text.c_str());
+    Paths p = defaultPaths();
+    std::string sink;
+    if (auto z = findTool("zenity", p)) runAndWait({*z, "--warning", "--title=" + title, "--text=" + text}, &sink);
+    else if (auto k = findTool("kdialog", p)) runAndWait({*k, "--title", title, "--sorry", text}, &sink);
 }
 #endif

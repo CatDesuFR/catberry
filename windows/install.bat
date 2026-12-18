@@ -28,7 +28,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
 
 echo.
 echo Installed %EXE% to %DEST%
-echo Now run:  catberry install spotifyao  (or catberry-spotifyao setup), then open Spotify as usual.
-echo (This needs the catberry launcher too: install catberry-windows.zip if you have not.)
+"%DEST%\%EXE%" setup
+echo Open Spotify as usual; spotifyao starts with it.
 echo.
 pause

@@ -24,3 +24,4 @@ void testShortcuts();
 void testMedia();
 void testCovers();
 void testEdits();
+void testLaunchHint();

@@ -42,3 +42,10 @@ void testFind() {
     CHECK(!findSpotify(fakeEnv({})));
 #endif
 }
+
+void testLaunchHint() {
+    CHECK(launchFailureHint(SpotifyKind::WinStore) ==
+          "spotifyao can't work with the Microsoft Store version of Spotify. Uninstall it, install Spotify from "
+          "spotify.com/download, then run: catberry install spotifyao --reinstall");
+    CHECK(launchFailureHint(SpotifyKind::FlatpakSystem).empty());
+}

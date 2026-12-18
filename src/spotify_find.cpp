@@ -56,3 +56,9 @@ std::optional<Spotify> findSpotify(const FindEnv &env) {
 #endif
     return std::nullopt;
 }
+
+std::string launchFailureHint(SpotifyKind kind) {
+    if (kind != SpotifyKind::WinStore) return "";
+    return "spotifyao can't work with the Microsoft Store version of Spotify. Uninstall it, install Spotify from "
+           "spotify.com/download, then run: catberry install spotifyao --reinstall";
+}
