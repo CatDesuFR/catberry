@@ -266,3 +266,20 @@ std::string titled(const std::string &text) {
     }
     return out;
 }
+
+std::string questionText(const std::string &output, size_t answeredAt) {
+    size_t nl = output.find_last_of('\n');
+    size_t start = nl == std::string::npos ? 0 : nl + 1;
+    if (answeredAt != std::string::npos && answeredAt <= output.size() && answeredAt > start) start = answeredAt;
+    std::string q = output.substr(start);
+    while (!q.empty() && (q.back() == ' ' || q.back() == '\r' || q.back() == ':')) q.pop_back();
+    for (const char *tail : {"[y/N]", "[Y/n]"}) {
+        std::string t = tail;
+        if (q.size() >= t.size() && q.compare(q.size() - t.size(), t.size(), t) == 0) {
+            q.erase(q.size() - t.size());
+            break;
+        }
+    }
+    while (!q.empty() && q.back() == ' ') q.pop_back();
+    return q;
+}

@@ -9,6 +9,7 @@
 #include <GL/gl.h>
 
 #include <climits>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -41,6 +42,10 @@ std::string platformExeDir() {
 }
 
 int main() {
+    // Before any thread: commands inherit it (pkexec instead of sudo), and a
+    // command that ended before reading its answer doesn't take the window down.
+    setenv("CATBERRY_GUI", "1", 1);
+    signal(SIGPIPE, SIG_IGN);
     glfwSetErrorCallback([](int, const char *msg) { std::fprintf(stderr, "catberry-gui: %s\n", msg); });
     if (!glfwInit()) {
         std::fprintf(stderr, "catberry-gui: no display to open a window on.\n");

@@ -656,20 +656,15 @@ void drawLog() {
 
 // A question from the running command (keep settings? proceed?).
 void drawPrompt() {
-    if (!g_run.running()) return;
-    std::string out = g_run.output();
+    bool running = g_run.running();
+    std::string out = running ? g_run.output() : std::string();
     Prompt p = detectPrompt(out);
-    bool waiting = p != Prompt::None && (g_answeredAt == std::string::npos || out.size() > g_answeredAt);
+    bool waiting = running && p != Prompt::None && (g_answeredAt == std::string::npos || out.size() > g_answeredAt);
     if (waiting && !ImGui::IsPopupOpen("Question")) ImGui::OpenPopup("Question");
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
     ImGui::SetNextWindowSizeConstraints({S(380), 0}, {S(640), FLT_MAX});
     if (ImGui::BeginPopupModal("Question", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-        size_t nl = out.find_last_of('\n');
-        std::string q = nl == std::string::npos ? out : out.substr(nl + 1);
-        for (const char *tail : {"[y/N]", "[Y/n]"}) {
-            auto pos = q.rfind(tail);
-            if (pos != std::string::npos) q = q.substr(0, pos);
-        }
+        std::string q = questionText(out, g_answeredAt);
         ImGui::PushTextWrapPos(S(600));
         ImGui::TextUnformatted(q.c_str());
         ImGui::PopTextWrapPos();
@@ -683,7 +678,12 @@ void drawPrompt() {
         if (yesDefault ? accentButton("Yes") : plainButton("Yes")) answer("y\n");
         ImGui::SameLine();
         if (!yesDefault ? accentButton("No") : plainButton("No")) answer("n\n");
-        if (!waiting || !g_run.running()) ImGui::CloseCurrentPopup();
+        ImGui::SameLine(0, S(24));
+        if (SmallButtonT("Stop the command")) {
+            g_run.stop();
+            ImGui::CloseCurrentPopup();
+        }
+        if (!waiting) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
 }
@@ -765,6 +765,7 @@ void appInit(float scale) {
 
 void appShutdown() {
     g_run.stop();
+    cancelCaptures();  // a download in progress ends now instead of after its timeout
     g_quit = true;
     g_jobsCv.notify_all();
     if (g_worker.joinable()) g_worker.join();

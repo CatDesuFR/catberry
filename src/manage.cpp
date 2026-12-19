@@ -596,8 +596,10 @@ bool askYesNo(const std::string &question) {
 }
 
 // Adds the install folder to the user PATH, the same way install.bat does.
+// -InputFormat None: PowerShell doesn't wait on our input when it's a pipe
+// (run from the catberry window).
 void addToPath() {
-    runProgram({"powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+    runProgram({"powershell", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command",
                 "$dir = Join-Path $env:LOCALAPPDATA 'Programs\\catberry';"
                 "$path = [Environment]::GetEnvironmentVariable('Path', 'User');"
                 "$parts = @($path -split ';' | Where-Object { $_ -ne '' });"
@@ -606,11 +608,40 @@ void addToPath() {
 }
 
 void removeFromPath() {
-    runProgram({"powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+    runProgram({"powershell", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command",
                 "$dir = Join-Path $env:LOCALAPPDATA 'Programs\\catberry';"
                 "$path = [Environment]::GetEnvironmentVariable('Path', 'User');"
                 "$parts = @($path -split ';' | Where-Object { $_ -ne '' -and $_ -ne $dir });"
                 "[Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User')"});
+}
+
+std::string startMenuShortcut() {
+    const char *appdata = std::getenv("APPDATA");
+    return std::string(appdata ? appdata : "") + "\\Microsoft\\Windows\\Start Menu\\Programs\\Catberry.lnk";
+}
+
+// The window (catberry-gui.exe) comes in the launcher's zip: put it next to
+// catberry.exe and in the Start menu. It may be open (it's what is running
+// this update): a running exe can only be renamed, so the old one is moved
+// aside and deleted on the next start.
+void installGui(const std::string &unpacked) {
+    const std::string fresh = unpacked + "\\catberry-gui.exe", dest = installDir() + "\\catberry-gui.exe",
+                      old = installDir() + "\\catberry-gui.old.exe";
+    std::error_code ec;
+    if (!fs::exists(fresh, ec)) return;
+    fs::remove(old, ec);
+    if (fs::exists(dest, ec)) fs::rename(dest, old, ec);
+    fs::copy_file(fresh, dest, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        std::fprintf(stderr, "catberry: could not copy the window (catberry-gui.exe): %s\n", ec.message().c_str());
+        return;
+    }
+    runProgram({"powershell", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command",
+                "$exe = Join-Path $env:LOCALAPPDATA 'Programs\\catberry\\catberry-gui.exe';"
+                "$lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Catberry.lnk';"
+                "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk);"
+                "$s.TargetPath = $exe; $s.WorkingDirectory = Split-Path $exe;"
+                "$s.Description = 'Install, update and open the catberry tools'; $s.Save()"});
 }
 
 std::vector<std::string> personalFiles(const std::string &tool) {
@@ -704,6 +735,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
         std::fprintf(stderr, "catberry: could not copy %s to %s: %s\n", fresh.c_str(), dest.c_str(), ec.message().c_str());
         return 1;
     }
+    if (name == "catberry") installGui(tmp.path() + "\\catberry-windows");
     addToPath();
     std::printf("%s %s installed.\n", tool->name, version.c_str());
     if (name == "spotifyao") return setUpSpotifyao();
@@ -767,9 +799,18 @@ int uninstallTool(const std::string &name) {
         fs::rename(dest, old, ec);
         movedAside = !ec;
     }
+    // The window, which may be what is running this: moved aside like this exe.
+    const std::string gui = installDir() + "\\catberry-gui.exe", guiOld = installDir() + "\\catberry-gui.old.exe";
+    fs::remove(startMenuShortcut(), ec);
+    if (fs::exists(gui, ec)) {
+        fs::remove(guiOld, ec);
+        fs::rename(gui, guiOld, ec);
+        if (!ec) fs::remove(guiOld, ec);  // gone now unless it is open
+    }
     bool othersLeft = false;
     for (const auto &entry : fs::directory_iterator(installDir(), ec))
-        if (entry.path().filename() != "catberry.old.exe") othersLeft = true;
+        if (entry.path().filename() != "catberry.old.exe" && entry.path().filename() != "catberry-gui.old.exe")
+            othersLeft = true;
     if (!othersLeft) removeFromPath();
     std::printf("catberry uninstalled.\n");
     if (offerPersonalFiles(files)) std::printf("Your settings and files were kept.\n");
@@ -778,8 +819,8 @@ int uninstallTool(const std::string &name) {
     // Tries once a second for up to a minute, until this exe has exited.
     if (movedAside) {
         std::string line = "cmd.exe /c for /l %i in (1,1,60) do @(if exist \"" + old +
-                           "\" (ping -n 2 127.0.0.1 >nul & del /f /q \"" + old + "\" 2>nul)) & rmdir \"" +
-                           installDir() + "\" 2>nul";
+                           "\" (ping -n 2 127.0.0.1 >nul & del /f /q \"" + old + "\" \"" + guiOld +
+                           "\" 2>nul)) & rmdir \"" + installDir() + "\" 2>nul";
         STARTUPINFOA startup{};
         startup.cb = sizeof startup;
         PROCESS_INFORMATION info{};
@@ -894,6 +935,7 @@ void removeOldLauncher() {
     // Left behind when the launcher replaced itself.
     std::error_code ec;
     fs::remove(installDir() + "\\catberry.old.exe", ec);
+    fs::remove(installDir() + "\\catberry-gui.old.exe", ec);
 }
 #else
 void removeOldLauncher() {}

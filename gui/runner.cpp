@@ -1,5 +1,7 @@
 #include "runner.h"
 
+#include "logic.h"
+
 #include <chrono>
 
 #ifdef _WIN32
@@ -8,30 +10,55 @@
 #else
 #include <cerrno>
 #include <csignal>
+#include <cstring>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
+
+namespace {
+std::atomic<bool> g_cancelCaptures{false};
+}
+
+void cancelCaptures() { g_cancelCaptures = true; }
+
+bool capture(const std::vector<std::string> &argv, std::string &out) {
+    Runner r;
+    if (g_cancelCaptures || !r.start(argv)) {
+        out = r.output();
+        return false;
+    }
+    while (r.running()) {
+        if (g_cancelCaptures) r.stop();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    out = r.output();
+    return r.exitCode() == 0 && !g_cancelCaptures;
+}
 
 Runner::~Runner() {
     stop();
     if (reader_.joinable()) reader_.join();
 }
 
-bool capture(const std::vector<std::string> &argv, std::string &out) {
-    Runner r;
-    if (!r.start(argv)) {
-        out = r.output();
-        return false;
-    }
-    while (r.running()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    out = r.output();
-    return r.exitCode() == 0;
-}
-
 std::string Runner::output() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return output_;
+}
+
+void Runner::stop() {
+    if (!running_) return;
+    stopping_ = true;
+    if (detectPrompt(output()) != Prompt::None) write("n\n");
+    closeInput();
+    std::lock_guard<std::mutex> lock(mutex_);
+#ifdef _WIN32
+    if (job_) TerminateJobObject(job_, 1);
+    else if (process_) TerminateProcess(process_, 1);
+#else
+    if (pid_ > 0) kill(-pid_, SIGTERM);
+#endif
 }
 
 #ifdef _WIN32
@@ -94,72 +121,87 @@ bool Runner::start(const std::vector<std::string> &argv) {
     PROCESS_INFORMATION pi{};
     std::wstring line = commandLine(argv);
     SetEnvironmentVariableW(L"CATBERRY_GUI", L"1");
-    // A job that ends with this window: closing it also stops what the command started.
-    static HANDLE job = [] {
-        HANDLE j = CreateJobObjectW(nullptr, nullptr);
+    // Its own job: Stop (and closing the window) ends what it started too.
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (job) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (j) SetInformationJobObject(j, JobObjectExtendedLimitInformation, &info, sizeof info);
-        return j;
-    }();
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info);
+    }
     BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
                              nullptr, &si, &pi);
-    if (ok) {
-        if (job) AssignProcessToJobObject(job, pi.hProcess);
-        ResumeThread(pi.hThread);
-    }
     CloseHandle(outWrite);
     CloseHandle(inRead);
     if (!ok) {
         CloseHandle(outRead);
         CloseHandle(inWrite);
+        if (job) CloseHandle(job);
         std::lock_guard<std::mutex> lock(mutex_);
         output_ = "Couldn't start " + argv[0] + "\n";
         exitCode_ = 1;
         return false;
     }
+    if (job) AssignProcessToJobObject(job, pi.hProcess);
+    ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
-    process_ = pi.hProcess;
-    in_ = inWrite;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         output_.clear();
+        process_ = pi.hProcess;
+        in_ = inWrite;
+        out_ = outRead;
+        job_ = job;
     }
     exitCode_ = 0;
+    stopping_ = false;
     running_ = true;
-    reader_ = std::thread([this, outRead] {
-        char buf[4096];
-        DWORD n;
-        while (ReadFile(outRead, buf, sizeof buf, &n, nullptr) && n > 0) {
-            std::lock_guard<std::mutex> lock(mutex_);
-            for (DWORD k = 0; k < n; k++)
-                if (buf[k] != '\r') output_ += buf[k];
-        }
-        CloseHandle(outRead);
-        finish();
-    });
+    reader_ = std::thread([this] { readLoop(); });
     return true;
 }
 
-void Runner::finish() {
+void Runner::readLoop() {
+    char buf[4096];
+    bool exited = false;
+    while (true) {
+        DWORD avail = 0;
+        bool pipeOpen = PeekNamedPipe(out_, nullptr, 0, nullptr, &avail, nullptr);
+        if (avail > 0) {
+            DWORD n = 0;
+            if (ReadFile(out_, buf, avail < sizeof buf ? avail : DWORD(sizeof buf), &n, nullptr) && n > 0) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                for (DWORD k = 0; k < n; k++)
+                    if (buf[k] != '\r') output_ += buf[k];
+            }
+            continue;
+        }
+        // Done when the pipe is closed, or the command has ended and nothing
+        // more is waiting (what it left running may hold the pipe for hours).
+        if (!pipeOpen || exited) break;
+        exited = WaitForSingleObject(process_, 50) == WAIT_OBJECT_0;
+    }
     WaitForSingleObject(process_, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(process_, &code);
     exitCode_ = int(code);
+    closeInput();
+    std::lock_guard<std::mutex> lock(mutex_);
     CloseHandle(process_);
-    process_ = nullptr;
-    if (in_) CloseHandle(in_);
-    in_ = nullptr;
+    CloseHandle(out_);
+    if (job_) CloseHandle(job_);  // ends what it left running in the job
+    process_ = out_ = job_ = nullptr;
     running_ = false;
 }
 
-void Runner::write(const std::string &text) {
-    DWORD n;
-    if (running_ && in_) WriteFile(in_, text.data(), DWORD(text.size()), &n, nullptr);
+void Runner::closeInput() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (in_) CloseHandle(in_);
+    in_ = nullptr;
 }
 
-void Runner::stop() {
-    if (running_ && process_) TerminateProcess(process_, 1);
+void Runner::write(const std::string &text) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    DWORD n;
+    if (in_) WriteFile(in_, text.data(), DWORD(text.size()), &n, nullptr);
 }
 
 bool startDetached(const std::vector<std::string> &argv) {
@@ -168,7 +210,10 @@ bool startDetached(const std::vector<std::string> &argv) {
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
     std::wstring line = commandLine(argv);
-    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
+    // Away from any job, so it outlives the window.
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr, &si, &pi) &&
+        !CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
                         nullptr, &si, &pi))
         return false;
     CloseHandle(pi.hThread);
@@ -182,12 +227,35 @@ void openUrl(const std::string &url) {
 
 #else
 
+namespace {
+// Everything exec needs, made before fork: after it, in a program with other
+// threads, only async-signal-safe calls are allowed.
+struct Args {
+    std::vector<std::string> strings;
+    std::vector<char *> ptrs;
+    explicit Args(const std::vector<std::string> &argv) : strings(argv) {
+        for (auto &s : strings) ptrs.push_back(s.data());
+        ptrs.push_back(nullptr);
+    }
+};
+
+[[noreturn]] void childFailed(const char *program) {
+    const char *msg = "Couldn't start ";
+    ssize_t r = ::write(1, msg, strlen(msg));
+    r = ::write(1, program, strlen(program));
+    r = ::write(1, "\n", 1);
+    (void)r;
+    _exit(127);
+}
+} // namespace
+
 bool Runner::start(const std::vector<std::string> &argv) {
     if (running_ || argv.empty()) return false;
     if (reader_.joinable()) reader_.join();
+    Args args(argv);
     int out[2], in[2];
-    if (pipe(out) != 0) return false;
-    if (pipe(in) != 0) {
+    if (pipe2(out, O_CLOEXEC) != 0) return false;
+    if (pipe2(in, O_CLOEXEC) != 0) {
         close(out[0]);
         close(out[1]);
         return false;
@@ -199,85 +267,94 @@ bool Runner::start(const std::vector<std::string> &argv) {
     }
     if (pid == 0) {
         setpgid(0, 0);  // its own group, so stop() reaches what it started (sudo, pkexec, the package manager)
-        dup2(in[0], 0);
+        signal(SIGPIPE, SIG_DFL);
+        dup2(in[0], 0);  // dup2 clears close-on-exec on 0, 1, 2
         dup2(out[1], 1);
         dup2(out[1], 2);
-        close(out[0]); close(out[1]); close(in[0]); close(in[1]);
-        setenv("CATBERRY_GUI", "1", 1);
-        std::vector<char *> args;
-        for (const auto &a : argv) args.push_back(const_cast<char *>(a.c_str()));
-        args.push_back(nullptr);
-        execvp(args[0], args.data());
-        dprintf(1, "Couldn't start %s\n", args[0]);
-        _exit(127);
+        execvp(args.ptrs[0], args.ptrs.data());
+        childFailed(args.ptrs[0]);
     }
     setpgid(pid, pid);  // also here: stop() may come before the child got to it
     close(out[1]);
     close(in[0]);
-    fcntl(in[1], F_SETFD, FD_CLOEXEC);
-    fcntl(out[0], F_SETFD, FD_CLOEXEC);
-    pid_ = pid;
-    in_ = in[1];
     {
         std::lock_guard<std::mutex> lock(mutex_);
         output_.clear();
+        pid_ = pid;
+        in_ = in[1];
+        out_ = out[0];
     }
     exitCode_ = 0;
+    stopping_ = false;
     running_ = true;
-    int fd = out[0];
-    reader_ = std::thread([this, fd] {
-        char buf[4096];
-        ssize_t n;
-        while ((n = read(fd, buf, sizeof buf)) > 0 || (n < 0 && errno == EINTR)) {
-            if (n <= 0) continue;
-            std::lock_guard<std::mutex> lock(mutex_);
-            output_.append(buf, size_t(n));
-        }
-        close(fd);
-        finish();
-    });
+    reader_ = std::thread([this] { readLoop(); });
     return true;
 }
 
-void Runner::finish() {
+void Runner::readLoop() {
+    char buf[4096];
     int status = 0;
-    while (waitpid(pid_, &status, 0) < 0 && errno == EINTR) {}
+    bool exited = false;
+    while (true) {
+        pollfd p{out_, POLLIN, 0};
+        int ready = poll(&p, 1, 50);
+        if (ready > 0) {
+            ssize_t n = read(out_, buf, sizeof buf);
+            if (n > 0) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                output_.append(buf, size_t(n));
+                continue;
+            }
+            if (n == 0 || errno != EINTR) break;  // closed
+            continue;
+        }
+        // Done once the command has ended and nothing more is waiting: what
+        // it left running (a restarted Vesktop) may hold the pipe for hours.
+        if (exited) break;
+        exited = waitpid(pid_, &status, WNOHANG) == pid_;
+    }
+    if (!exited)
+        while (waitpid(pid_, &status, 0) < 0 && errno == EINTR) {}
     exitCode_ = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    closeInput();
+    std::lock_guard<std::mutex> lock(mutex_);
+    close(out_);
+    out_ = -1;
     pid_ = -1;
-    if (in_ >= 0) close(in_);
-    in_ = -1;
     running_ = false;
 }
 
+void Runner::closeInput() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (in_ >= 0) close(in_);
+    in_ = -1;
+}
+
 void Runner::write(const std::string &text) {
-    if (running_ && in_ >= 0) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (in_ >= 0) {
         ssize_t n = ::write(in_, text.data(), text.size());
         (void)n;
     }
 }
 
-void Runner::stop() {
-    if (running_ && pid_ > 0) kill(-pid_, SIGTERM);
-}
-
 bool startDetached(const std::vector<std::string> &argv) {
     if (argv.empty()) return false;
+    Args args(argv);
     pid_t pid = fork();
     if (pid < 0) return false;
     if (pid == 0) {
         // Double fork: the program isn't our child, so it never becomes a zombie.
         if (fork() != 0) _exit(0);
         setsid();
+        signal(SIGPIPE, SIG_DFL);
         int null = open("/dev/null", O_RDWR);
         if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
-        std::vector<char *> args;
-        for (const auto &a : argv) args.push_back(const_cast<char *>(a.c_str()));
-        args.push_back(nullptr);
-        execvp(args[0], args.data());
+        execvp(args.ptrs[0], args.ptrs.data());
         _exit(127);
     }
     int status;
-    waitpid(pid, &status, 0);
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     return true;
 }
 

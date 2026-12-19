@@ -170,6 +170,15 @@ int printVersions() {
 
 int main(int argc, char **argv) {
     removeOldLauncher();
+    // From the window, output goes to a pipe: send each line as it's written,
+    // so it shows up in order with what the package manager prints.
+    if (const char *gui = std::getenv("CATBERRY_GUI"); gui && std::string(gui) == "1") {
+#ifdef _WIN32
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
+        std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
+    }
     Command command = parseCommand(argc, argv);
 #ifndef _WIN32
     if (command.tool == "scan" && command.kind != Command::ListVersions && command.kind != Command::Help) {

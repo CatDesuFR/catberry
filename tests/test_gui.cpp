@@ -1,6 +1,8 @@
 #include "../gui/logic.h"
 #include "../gui/runner.h"
 
+#include <atomic>
+#include <csignal>
 #include <chrono>
 #include <thread>
 #include "test.h"
@@ -17,12 +19,23 @@ bool hasAction(const std::vector<ToolAction> &actions, const std::string &label,
 } // namespace
 
 void testGui() {
+#ifndef _WIN32
+    signal(SIGPIPE, SIG_IGN);  // as the window does
+#endif
     // Questions from the launcher, read from output that has no newline yet.
     CHECK(detectPrompt("Remove ac's settings too? [y/N] ") == Prompt::YesNoDefaultNo);
     CHECK(detectPrompt("done\nInstall the update? [Y/n] ") == Prompt::YesNoDefaultYes);
     CHECK(detectPrompt("Keep? [y/N] \n") == Prompt::None);  // already answered
     CHECK(detectPrompt("done\n") == Prompt::None);
     CHECK(detectPrompt("") == Prompt::None);
+
+    CHECK(questionText("Downloading...\nKeep settings? [y/N] ", std::string::npos) == "Keep settings?");
+    CHECK(questionText("Is this ok [y/N]: ", std::string::npos) == "Is this ok");
+    // pacman: no newline after an answer; only what came after it is the question.
+    std::string two = ":: Proceed? [Y/n] y:: Remove old? [y/N] ";
+    CHECK(questionText(two, std::string(":: Proceed? [Y/n] y").size()) == ":: Remove old?");
+    CHECK(questionText("a [y/N] b [Y/n] ", std::string::npos) == "a [y/N] b");
+    CHECK(questionText("Ready? [Y/n] ", 999) == "Ready?");  // answer mark past the end: ignored
 
     CHECK(titled("check for updates") == "Check For Updates");
     CHECK(titled("installed 1.1.12") == "Installed 1.1.12");
@@ -64,6 +77,32 @@ void testGui() {
     CHECK(run.start({"sleep", "30"}));
     run.stop();
     CHECK(waitFor([&] { return !run.running(); }));
+
+    // Something it started (in its own session) still holds the output: done
+    // once the command itself has ended.
+    CHECK(run.start({"sh", "-c", "setsid sleep 30 & echo hi"}));
+    CHECK(waitFor([&] { return !run.running(); }));
+    CHECK(run.output().find("hi") != std::string::npos);
+
+    // Stop at a question, in a command that can't be signalled (pacman as root
+    // under pkexec): it is answered No and its input closed.
+    CHECK(run.start({"sh", "-c", "trap '' TERM; printf 'Proceed? [Y/n] '; read a; echo got:$a"}));
+    CHECK(waitFor([&] { return detectPrompt(run.output()) != Prompt::None; }));
+    run.stop();
+    CHECK(waitFor([&] { return !run.running(); }));
+    CHECK(run.output().find("got:n") != std::string::npos);
+
+    // A capture is stopped by cancelCaptures() (closing the window).
+    std::atomic<bool> captured{false};
+    std::thread t([&] {
+        std::string out;
+        capture({"sleep", "30"}, out);
+        captured = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    cancelCaptures();
+    CHECK(waitFor([&] { return captured.load(); }));
+    t.join();
 #endif
 
     CHECK(!toolOnPlatform("scan", false));

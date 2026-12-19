@@ -55,3 +55,8 @@ std::vector<std::string> publishedVersions(const std::vector<GuiRelease> &releas
 // capital; the rest is kept ("GitHub", "CS2"). Words start after a space, '(',
 // '-' or '/', never after an apostrophe ("Don't").
 std::string titled(const std::string &text);
+
+// The question the command is waiting on, for the dialog: the unfinished last
+// line (or what came after `answeredAt`, the output length when the previous
+// question was answered, if that is later) without its "[y/N]" / "[Y/n]".
+std::string questionText(const std::string &output, size_t answeredAt);
