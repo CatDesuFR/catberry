@@ -1,24 +1,38 @@
 package io.github.catdesufr.catberry.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.catdesufr.catberry.install.GeodeFolder
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Dashboard("Dashboard", Icons.Filled.Dashboard),
@@ -27,9 +41,32 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun CatberryApp() = CatberryTheme {
+fun CatberryApp(state: AppState = viewModel()) = CatberryTheme {
     var tab by rememberSaveable { mutableStateOf(Tab.Dashboard) }
+    val busy by state.busy.collectAsState()
+    val message by state.message.collectAsState()
+    // Recompose when releases or the mod change (screens read derived values).
+    state.releases.collectAsState().value
+    state.mod.collectAsState().value
+    val snackbar = remember { SnackbarHostState() }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.data?.let { state.folderPicked(it) }
+    }
+
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(it)
+            state.consumeMessage()
+        }
+    }
+    // Geode may have been installed, or the mod changed, while we were away.
+    LifecycleResumeEffect(Unit) {
+        state.refreshMod()
+        onPauseOrDispose { }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
                 Tab.entries.forEach { t ->
@@ -43,8 +80,18 @@ fun CatberryApp() = CatberryTheme {
             }
         },
     ) { inner ->
-        Box(Modifier.fillMaxSize().padding(inner)) {
-            Text(tab.label)
+        Column(Modifier.fillMaxSize().padding(inner)) {
+            busy?.let {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            Box(Modifier.fillMaxSize()) {
+                when (tab) {
+                    Tab.Dashboard -> DashboardScreen(state)
+                    Tab.Tools -> ToolsScreen(state) { picker.launch(GeodeFolder.pickIntent()) }
+                    Tab.Creators -> CreatorsScreen(state)
+                }
+            }
         }
     }
 }
