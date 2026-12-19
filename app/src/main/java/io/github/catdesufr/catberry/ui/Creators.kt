@@ -45,6 +45,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,6 +65,7 @@ import io.github.catdesufr.catberry.data.Creator
 @Composable
 fun CreatorsScreen(state: AppState) {
     val creators by state.creators.collectAsState()
+    val failed by state.creatorsFailed.collectAsState()
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = creators.firstOrNull { it.name == open }
     if (selected != null) {
@@ -70,7 +76,9 @@ fun CreatorsScreen(state: AppState) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { OfflineBanner(state) }
         item { Text("Creators", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        if (creators.isEmpty()) item { Text("Loading profiles...", color = Color.Gray) }
+        if (creators.isEmpty()) item {
+            Text(if (failed) "Couldn't reach GitHub. Tap Check for updates on the Dashboard to try again." else "Loading profiles...", color = Color.Gray)
+        }
         items(creators, key = { it.name }) { c -> CreatorCard(c) { open = c.name } }
     }
 }
@@ -159,6 +167,7 @@ private fun VideoWallpaper(url: String) {
             prepare()
         }
     }
+    PauseInBackground(player, resume = true)
     DisposableEffect(player) { onDispose { player.release() } }
     AndroidView(
         factory = {
@@ -178,14 +187,24 @@ private fun SongButton(url: String, title: String) {
     val ctx = LocalContext.current
     var playing by remember { mutableStateOf(false) }
     val player = remember(url) {
-        ExoPlayer.Builder(ctx).build().apply {
+        ExoPlayer.Builder(ctx)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            .build().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = Player.REPEAT_MODE_ALL
             playWhenReady = false
             prepare()
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    PauseInBackground(player, resume = false)
+    // Audio focus loss (a call, another app) pauses the player: keep the button in step.
+    DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying && !player.playWhenReady) playing = false }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l); player.release() }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         FilledIconButton(onClick = {
             playing = !playing
@@ -197,5 +216,22 @@ private fun SongButton(url: String, title: String) {
             Spacer(Modifier.width(10.dp))
             Text(title, color = Color.White)
         }
+    }
+}
+
+/** Pauses [player] when the app leaves the screen; [resume] restarts it on return (the muted wallpaper). */
+@Composable
+private fun PauseInBackground(player: Player, resume: Boolean) {
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, player) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_STOP -> player.pause()
+                Lifecycle.Event.ON_START -> if (resume) player.play()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
     }
 }

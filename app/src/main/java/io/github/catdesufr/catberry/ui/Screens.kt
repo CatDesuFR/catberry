@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -80,8 +81,8 @@ fun DashboardScreen(state: AppState) {
     val mod by state.mod.collectAsState()
     val releases by state.releases.collectAsState()
     val busy by state.busy.collectAsState()
-    val cbmm = state.newestCbmm()
-    val app = state.newestApp()
+    val cbmm = remember(releases) { state.newestCbmm() }
+    val app = remember(releases) { state.newestApp() }
     LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("catberry", style = MaterialTheme.typography.headlineMedium, color = Berry, fontWeight = FontWeight.Bold)
@@ -100,8 +101,8 @@ fun DashboardScreen(state: AppState) {
         }
         item {
             Section("Updates") {
-                UpdateRow("cbmm", mod.installed, cbmm?.let { versionOf(it.tag) }, state.cbmmUpdate()) { state.installCbmm() }
-                UpdateRow("catberry app", state.appVersion, app?.let { versionOf(it.tag) }, state.appUpdate()) { state.updateApp(ctx) }
+                UpdateRow("cbmm", mod.installed, cbmm?.let { versionOf(it.tag) }, state.cbmmUpdate(), busy == null) { state.installCbmm() }
+                UpdateRow("catberry app", state.appVersion, app?.let { versionOf(it.tag) }, state.appUpdate(), busy == null) { state.updateApp(ctx) }
                 Button(onClick = { state.refresh(force = true) }, enabled = busy == null) { Text("Check for updates") }
             }
         }
@@ -127,7 +128,7 @@ private fun StatusRow(label: String, value: String, good: Boolean) {
 }
 
 @Composable
-private fun UpdateRow(name: String, have: String?, latest: String?, update: Boolean, onUpdate: () -> Unit) {
+private fun UpdateRow(name: String, have: String?, latest: String?, update: Boolean, enabled: Boolean, onUpdate: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name)
@@ -141,7 +142,7 @@ private fun UpdateRow(name: String, have: String?, latest: String?, update: Bool
                 color = Color.Gray, style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (update) Button(onClick = onUpdate) { Text("Update") }
+        if (update) Button(onClick = onUpdate, enabled = enabled) { Text("Update") }
     }
 }
 
@@ -163,7 +164,9 @@ fun ToolsScreen(state: AppState, pickFolder: () -> Unit) {
     val ctx = LocalContext.current
     val mod by state.mod.collectAsState()
     val busy by state.busy.collectAsState()
-    val cbmm = state.newestCbmm()
+    // Read so this screen redraws when releases arrive (newestCbmm/cbmmUpdate derive from them).
+    val releases by state.releases.collectAsState()
+    val cbmm = remember(releases) { state.newestCbmm() }
     LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { OfflineBanner(state) }
         item {

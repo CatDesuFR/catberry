@@ -45,9 +45,6 @@ fun CatberryApp(state: AppState = viewModel()) = CatberryTheme {
     var tab by rememberSaveable { mutableStateOf(Tab.Dashboard) }
     val busy by state.busy.collectAsState()
     val message by state.message.collectAsState()
-    // Recompose when releases or the mod change (screens read derived values).
-    state.releases.collectAsState().value
-    state.mod.collectAsState().value
     val snackbar = remember { SnackbarHostState() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.data?.let { state.folderPicked(it) }

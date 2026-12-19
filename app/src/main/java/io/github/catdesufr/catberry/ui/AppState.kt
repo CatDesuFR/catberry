@@ -64,8 +64,9 @@ class AppState(app: Application) : AndroidViewModel(app) {
     val busy: StateFlow<String?> = _busy
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
-    private val _checkedOnce = MutableStateFlow(false)
-    val checkedOnce: StateFlow<Boolean> = _checkedOnce
+    /** The creators list couldn't be fetched (and nothing is cached). */
+    private val _creatorsFailed = MutableStateFlow(false)
+    val creatorsFailed: StateFlow<Boolean> = _creatorsFailed
 
     private var tree: Uri? = null
 
@@ -100,6 +101,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     /** Releases from GitHub: at most once an hour unless [force] (the Check for updates button). */
     fun refresh(force: Boolean) = viewModelScope.launch {
+        if (force && _creatorsFailed.value) loadCreators()
         val p = ctx.store.data.first()
         val last = p[K_CHECKED] ?: 0L
         if (!force && System.currentTimeMillis() - last < HOUR_MS && _releases.value.isNotEmpty()) return@launch
@@ -119,7 +121,6 @@ class AppState(app: Application) : AndroidViewModel(app) {
             _offline.value = true
             if (force) _message.value = "Couldn't reach GitHub"
         } finally {
-            _checkedOnce.value = true
             if (force) _busy.value = null
             refreshMod()
         }
@@ -130,10 +131,12 @@ class AppState(app: Application) : AndroidViewModel(app) {
             val text = Downloader.text(CREATORS_URL)
             parseCreators(text).onSuccess { list ->
                 _creators.value = list
+                _creatorsFailed.value = false
                 ctx.store.edit { it[K_CREATORS] = text }
-            }
+            }.onFailure { if (_creators.value.isEmpty()) _creatorsFailed.value = true }
         } catch (_: Exception) {
             // Cached profiles (if any) stay on screen.
+            if (_creators.value.isEmpty()) _creatorsFailed.value = true
         }
     }
 
