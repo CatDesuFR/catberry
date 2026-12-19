@@ -370,7 +370,7 @@ void offlineBanner(bool offline) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.45f, 0.22f, 0.10f, 0.55f});
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(10));
     ImGui::BeginChild("offline", {0, 0}, ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
-    ImGui::TextColored(ImVec4{1.f, 0.75f, 0.6f, 1.f}, titled("Couldn't reach GitHub. Showing what was saved last time.").c_str());
+    ImGui::TextColored(ImVec4{1.f, 0.75f, 0.6f, 1.f}, "%s", titled("Couldn't reach GitHub. Showing what was saved last time.").c_str());
     ImGui::EndChild();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
