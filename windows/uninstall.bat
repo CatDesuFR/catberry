@@ -6,6 +6,8 @@ set "EXE=catberry.exe"
 set "DEST=%LOCALAPPDATA%\Programs\catberry"
 
 if exist "%DEST%\%EXE%" del /f /q "%DEST%\%EXE%"
+if exist "%DEST%\catberry-gui.exe" del /f /q "%DEST%\catberry-gui.exe"
+if exist "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Catberry.lnk" del /f /q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Catberry.lnk"
 
 dir /b "%DEST%\*.exe" >nul 2>&1
 if errorlevel 1 (

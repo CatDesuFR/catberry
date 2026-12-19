@@ -88,11 +88,28 @@ bool captureOutputQuiet(const std::vector<std::string> &argv) {
 }
 
 bool isRoot() { return false; }
+
+bool startGui() {
+    wchar_t self[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring path(self, n);
+    path = path.substr(0, path.find_last_of(L"\\/") + 1) + L"catberry-gui.exe";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(path.c_str(), nullptr, nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi))
+        return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
 std::vector<std::string> withSudo(std::vector<std::string> argv) { return argv; }
 
 #else
 
 #include <cerrno>
+#include <cstdlib>
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -161,8 +178,35 @@ bool captureOutputQuiet(const std::vector<std::string> &argv) {
 bool isRoot() { return geteuid() == 0; }
 
 std::vector<std::string> withSudo(std::vector<std::string> argv) {
-    if (!isRoot()) argv.insert(argv.begin(), "sudo");
+    if (isRoot()) return argv;
+    const char *gui = std::getenv("CATBERRY_GUI");
+    argv.insert(argv.begin(), gui && std::string(gui) == "1" ? "pkexec" : "sudo");
     return argv;
+}
+
+bool startGui() {
+    std::string program = "catberry-gui";
+    char self[4096];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+    if (n > 0) {
+        std::string dir(self, size_t(n));
+        dir = dir.substr(0, dir.find_last_of('/') + 1);
+        if (access((dir + program).c_str(), X_OK) == 0) program = dir + program;
+    }
+    // Is it there at all? (execvp in the grandchild can't report back.)
+    if (program.find('/') == std::string::npos && !captureOutputQuiet({"sh", "-c", "command -v catberry-gui"})) return false;
+    pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        if (fork() != 0) _exit(0);  // the window isn't our child: the terminal can close
+        setsid();
+        int null = open("/dev/null", O_RDWR);
+        if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
+        execlp(program.c_str(), program.c_str(), (char *)nullptr);
+        _exit(127);
+    }
+    waitFor(pid);
+    return true;
 }
 
 #endif

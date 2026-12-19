@@ -7,9 +7,10 @@ pkgdesc='catberry launcher: runs the catberry autoclicker, macro tools and wallp
 arch=('x86_64')
 url='https://github.com/CatDesuFR/catberry'
 license=('custom')
-depends=('gcc-libs' 'glibc')
-makedepends=('gcc' 'make')
-optdepends=('catberry-ac: the autoclicker (catberry ac)'
+depends=('gcc-libs' 'glibc' 'glfw' 'libglvnd')
+makedepends=('gcc' 'make' 'pkgconf')
+optdepends=('polkit: installing and updating from the Catberry window (pkexec)'
+            'catberry-ac: the autoclicker (catberry ac)'
             'catberry-roofce: the wallpaper manager (catberry roofce)'
             'catberry-mtools: the macro recorder and hotkey macros (catberry mtools, -config)')
 install=catberry.install
@@ -19,14 +20,17 @@ source=()
 build() {
     rm -rf "$srcdir/$pkgname"
     mkdir -p "$srcdir/$pkgname"
-    cp -r "$startdir/../../src" "$startdir/../../Makefile" "$srcdir/$pkgname/"
+    cp -r "$startdir/../../src" "$startdir/../../gui" "$startdir/../../third_party" "$startdir/../../Makefile" "$srcdir/$pkgname/"
     cd "$srcdir/$pkgname"
-    make CXXFLAGS="$CXXFLAGS -Wall -Wextra" catberry
+    make CXXFLAGS="$CXXFLAGS -Wall -Wextra" catberry catberry-gui
 }
 
 package() {
     cd "$srcdir/$pkgname"
     install -Dm755 catberry "$pkgdir/usr/bin/catberry"
+    install -Dm755 catberry-gui "$pkgdir/usr/bin/catberry-gui"
+    install -Dm644 "$startdir/../catberry.desktop" "$pkgdir/usr/share/applications/catberry.desktop"
+    install -Dm644 "$startdir/../catberry.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/catberry.svg"
     # Shared by the tools: lets them create their virtual mouse/keyboard.
     install -Dm644 "$startdir/70-catberry-uinput.rules" "$pkgdir/usr/lib/udev/rules.d/70-catberry-uinput.rules"
     install -Dm644 "$startdir/../../README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"

@@ -6,7 +6,7 @@
 #include <string>
 
 struct Command {
-    enum Kind { Help, Versions_, RunTool, Install, Uninstall, ListVersions, Update, Unknown } kind = Unknown;
+    enum Kind { Help, Versions_, Gui, RunTool, Install, Uninstall, ListVersions, Update, Unknown } kind = Unknown;
     std::string tool;    // ac, mtools, roofce or catberry ("" for update: everything)
     std::string version; // Install only: a version or "latest"
     bool reinstall = false;

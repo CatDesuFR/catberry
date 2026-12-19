@@ -51,6 +51,8 @@ Command parseCommand(int argc, char **argv) {
     const std::string &first = a[0];
     if (first == "-help" || first == "-h" || first == "--help") {
         c.kind = Command::Help;
+    } else if (first == "-gui" || first == "--gui" || first == "gui") {
+        c.kind = Command::Gui;
     } else if (first == "-v" || first == "--version") {
         c.kind = Command::Versions_;
     } else if (first == "update" && a.size() == 1) {

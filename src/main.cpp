@@ -12,6 +12,7 @@
 
 #include "args.h"
 #include "manage.h"
+#include "process.h"
 #include "tools.h"
 
 #ifdef _WIN32
@@ -33,6 +34,7 @@ void usage(FILE *out) {
                  "usage:\n"
                  "  catberry -help                  show this help\n"
                  "  catberry -v                     print the versions of catberry and its tools\n"
+                 "  catberry -gui                   open the catberry window: install, update and open the tools\n"
                  "\n"
                  "  catberry install TOOL [VERSION] install a tool, or another version of it (default: latest)\n"
                  "                                  TOOL is ac, mtools, roofce, cbmm, vskm, scan, spotifyao or\n"
@@ -181,6 +183,14 @@ int main(int argc, char **argv) {
         return 0;
     case Command::Versions_:
         return printVersions();
+    case Command::Gui:
+        if (startGui()) return 0;
+        std::fprintf(stderr, "catberry-gui isn't installed. It comes with the catberry package"
+#ifdef _WIN32
+                             " (catberry-windows.zip: run install.bat again)"
+#endif
+                             ".\n");
+        return 1;
     case Command::Install:
         return installTool(command.tool, command.version, command.reinstall);
     case Command::Uninstall:

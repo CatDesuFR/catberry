@@ -6,7 +6,7 @@ Release:        %{pkgrel}%{?dist}
 Summary:        catberry launcher: runs the catberry autoclicker, macro tools and wallpaper manager
 License:        LicenseRef-custom
 URL:            https://github.com/CatDesuFR/catberry
-BuildRequires:  gcc-c++ make
+BuildRequires:  gcc-c++ make pkgconf-pkg-config glfw-devel mesa-libGL-devel
 Suggests:       catberry-ac catberry-mtools catberry-roofce
 
 %description
@@ -27,5 +27,8 @@ udevadm control --reload-rules >/dev/null 2>&1 || :
 
 %files
 /usr/bin/catberry
+/usr/bin/catberry-gui
+/usr/share/applications/catberry.desktop
+/usr/share/icons/hicolor/scalable/apps/catberry.svg
 /usr/lib/udev/rules.d/70-catberry-uinput.rules
 %doc /usr/share/doc/catberry/README.md

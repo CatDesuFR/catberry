@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "../src/fetch.h"
 #include "../src/process.h"
 #include "test.h"
@@ -43,4 +44,13 @@ void testFetch() {
     CHECK(runProgram({"false"}) == 1);
     CHECK(runProgram({"no-such-program-xyz"}) == 127);
     CHECK(withSudo({"pacman", "-U", "x"}).size() == (isRoot() ? 3u : 4u));
+#ifndef _WIN32
+    // From the window (no terminal to type a password in): pkexec asks instead.
+    if (!isRoot()) {
+        setenv("CATBERRY_GUI", "1", 1);
+        CHECK(withSudo({"pacman", "-U", "x"})[0] == "pkexec");
+        unsetenv("CATBERRY_GUI");
+        CHECK(withSudo({"pacman", "-U", "x"})[0] == "sudo");
+    }
+#endif
 }

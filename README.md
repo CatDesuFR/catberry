@@ -130,9 +130,26 @@ The PC tools (spotifyao, vskm, ac, mtools, roofce, scan) are PC only.
 
 ## Use
 
+### The window
+
+Search for **Catberry** in the app menu or the taskbar search (Windows: the
+Start menu), or run `catberry -gui`. It has three tabs:
+
+- **Dashboard**: what's installed, updates (one click updates everything) and
+  the latest releases.
+- **Tools**: install, update, remove and open each tool; load or unload cbmm,
+  turn vskm plugins on and off, and run the scan checks (Windows).
+- **Creators**: the people behind catberry.
+
+Every button runs the same `catberry` command you'd type, and shows its output.
+On Linux, installing asks for your password in a system dialog (pkexec).
+
+### Commands
+
 ```
 catberry -help                  show the help
 catberry -v                     print the versions of catberry and its tools
+catberry -gui                   open the window
 
 catberry ac gui                 open the autoclicker
 catberry mtools gui             open the macro recorder

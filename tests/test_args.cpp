@@ -12,6 +12,10 @@ Command parse(std::vector<const char *> words) {
 } // namespace
 
 void testArgs() {
+    CHECK(parse({"-gui"}).kind == Command::Gui);
+    CHECK(parse({"--gui"}).kind == Command::Gui);
+    CHECK(parse({"gui"}).kind == Command::Gui);
+    CHECK(parse({"ac", "gui"}).kind == Command::RunTool);  // a tool's own window, not ours
     Command c = parse({"install", "roofce"});
     CHECK(c.kind == Command::Install && c.tool == "roofce" && c.version == "latest" && !c.reinstall);
     c = parse({"roofce", "install", "1.2.1"});

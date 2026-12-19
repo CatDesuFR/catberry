@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Catberry
+GenericName=Tool Launcher
+Comment=Install, update and open the catberry tools
+Exec=catberry-gui
+Icon=catberry
+Terminal=false
+Categories=Utility;
+Keywords=autoclicker;macro;mod;launcher;
+StartupWMClass=catberry

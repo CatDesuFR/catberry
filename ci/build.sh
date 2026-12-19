@@ -27,6 +27,7 @@ arch)
     case "$TOOL" in
     ac | mtools) extra="cmake qt6-base" ;;
     roofce) extra="cmake qt6-base qt6-multimedia layer-shell-qt" ;;
+    catberry) extra="glfw libglvnd" ;;
     *) extra="" ;;
     esac
     pacman -Syu --noconfirm --needed base-devel $extra
@@ -53,6 +54,7 @@ debian13 | ubuntu26.04)
     case "$TOOL" in
     ac | mtools) extra="cmake qt6-base-dev" ;;
     roofce) extra="cmake qt6-base-dev qt6-multimedia-dev liblayershellqtinterface-dev" ;;
+    catberry) extra="pkg-config libglfw3-dev libgl-dev" ;;
     *) extra="" ;;
     esac
     apt_install --no-install-recommends build-essential dpkg-dev $extra
@@ -61,7 +63,7 @@ debian13 | ubuntu26.04)
     packaging/stage.sh "$PWD/root"
     # Library dependencies, in this distro's package names.
     mkdir -p shlibs/debian && echo "Source: $PROGRAM" >shlibs/debian/control
-    shlibs=$(cd shlibs && dpkg-shlibdeps -O "../root/usr/bin/$PROGRAM" | sed 's/^shlibs:Depends=//')
+    shlibs=$(cd shlibs && dpkg-shlibdeps -O ../root/usr/bin/* | sed 's/^shlibs:Depends=//')
     mkdir -p root/DEBIAN
     sed -e "/^#/d" -e "s/@VERSION@/$debver/" -e "s/@SHLIBS@/$shlibs/" packaging/debian/control >root/DEBIAN/control
     if [ -f packaging/debian/postinst ]; then install -m755 packaging/debian/postinst root/DEBIAN/postinst; fi

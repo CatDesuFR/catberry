@@ -94,7 +94,20 @@ bool Runner::start(const std::vector<std::string> &argv) {
     PROCESS_INFORMATION pi{};
     std::wstring line = commandLine(argv);
     SetEnvironmentVariableW(L"CATBERRY_GUI", L"1");
-    BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    // A job that ends with this window: closing it also stops what the command started.
+    static HANDLE job = [] {
+        HANDLE j = CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (j) SetInformationJobObject(j, JobObjectExtendedLimitInformation, &info, sizeof info);
+        return j;
+    }();
+    BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
+                             nullptr, &si, &pi);
+    if (ok) {
+        if (job) AssignProcessToJobObject(job, pi.hProcess);
+        ResumeThread(pi.hThread);
+    }
     CloseHandle(outWrite);
     CloseHandle(inRead);
     if (!ok) {
