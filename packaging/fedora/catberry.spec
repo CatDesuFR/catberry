@@ -6,7 +6,7 @@ Release:        %{pkgrel}%{?dist}
 Summary:        catberry launcher: runs the catberry autoclicker, macro tools and wallpaper manager
 License:        LicenseRef-custom
 URL:            https://github.com/CatDesuFR/catberry
-BuildRequires:  gcc-c++ make pkgconf-pkg-config glfw-devel mesa-libGL-devel
+BuildRequires:  gcc-c++ make pkgconf-pkg-config glfw-devel mesa-libGL-devel libX11-devel libXrandr-devel wayland-devel
 Suggests:       catberry-ac catberry-mtools catberry-roofce
 
 %description

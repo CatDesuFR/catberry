@@ -8,7 +8,7 @@ arch=('x86_64')
 url='https://github.com/CatDesuFR/catberry'
 license=('custom')
 depends=('gcc-libs' 'glibc' 'glfw' 'libglvnd')
-makedepends=('gcc' 'make' 'pkgconf')
+makedepends=('gcc' 'make' 'pkgconf' 'libxrandr' 'wayland')
 optdepends=('polkit: installing and updating from the Catberry window (pkexec)'
             'catberry-ac: the autoclicker (catberry ac)'
             'catberry-roofce: the wallpaper manager (catberry roofce)'

@@ -453,7 +453,7 @@ void drawDashboard() {
             count++;
         }
         if (!count) {
-            ImGui::TextColored(kMuted, titled("None yet.").c_str());
+            ImGui::TextColored(kMuted, "%s", titled("None yet.").c_str());
             ImGui::SameLine();
             if (SmallButtonT("Open Tools")) g_tab = Tab::Tools;
         }
@@ -572,7 +572,7 @@ void drawCreators() {
     ImGui::Spacing();
     offlineBanner(offline);
     if (creators.empty()) {
-        ImGui::TextColored(kMuted, titled(failed ? "Couldn't reach GitHub. Try Check for updates on the Dashboard." : "Loading profiles...").c_str());
+        ImGui::TextColored(kMuted, "%s", titled(failed ? "Couldn't reach GitHub. Try Check for updates on the Dashboard." : "Loading profiles...").c_str());
         return;
     }
     for (const auto &c : creators) {
@@ -633,7 +633,7 @@ void drawLog() {
     ImGui::TextColored(kBerry, "%s", g_running.c_str());
     ImGui::SameLine();
     if (running) {
-        ImGui::TextColored(kMuted, titled("running...").c_str());
+        ImGui::TextColored(kMuted, "%s", titled("running...").c_str());
         ImGui::SameLine();
         if (SmallButtonT("Stop")) g_run.stop();
     } else {
