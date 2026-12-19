@@ -1,4 +1,8 @@
 #include "../gui/logic.h"
+#include "../gui/runner.h"
+
+#include <chrono>
+#include <thread>
 #include "test.h"
 
 #include <fstream>
@@ -19,6 +23,48 @@ void testGui() {
     CHECK(detectPrompt("Keep? [y/N] \n") == Prompt::None);  // already answered
     CHECK(detectPrompt("done\n") == Prompt::None);
     CHECK(detectPrompt("") == Prompt::None);
+
+    CHECK(titled("check for updates") == "Check For Updates");
+    CHECK(titled("installed 1.1.12") == "Installed 1.1.12");
+    CHECK(titled("ac") == "Ac");
+    CHECK(titled("don't stop: GitHub, CS2 (eac)") == "Don't Stop: GitHub, CS2 (Eac)");
+    CHECK(titled("macro recorder, quick-click") == "Macro Recorder, Quick-Click");
+    CHECK(titled("") == "");
+    CHECK(detectPrompt("Is this ok [y/N]: ") == Prompt::YesNoDefaultNo);  // dnf
+    CHECK(detectPrompt(":: Proceed with installation? [Y/n] ") == Prompt::YesNoDefaultYes);  // pacman
+
+    auto installed = parseVersionsOutput("catberry 1.3.9\n  ac      2.0.1\n  mtools  not installed\n  cbmm    1.1.12\n  vskm    ?\n");
+    CHECK(installed["catberry"] == "1.3.9" && installed["ac"] == "2.0.1" && installed["cbmm"] == "1.1.12");
+    CHECK(installed.count("mtools") == 0);
+    CHECK(installed["vskm"] == "?");
+
+    std::vector<GuiRelease> releases;
+    CHECK(parseReleaseList(R"([{"tag_name":"cbmm-v1.1.12","name":"cbmm 1.1.12","published_at":"2026-12-19T14:00:00Z","html_url":"https://x/c","assets":[{"name":"a"}]},{"tag_name":"catberry-v1.3.9","name":null,"published_at":"2026-12-01T00:00:00Z","html_url":"https://x/l"}])", releases));
+    CHECK(releases.size() == 2 && releases[0].tag == "cbmm-v1.1.12" && releases[0].date == "2026-12-19");
+    CHECK(releases[1].name == "catberry-v1.3.9" && releases[1].url == "https://x/l");
+    CHECK((publishedVersions(releases, "cbmm") == std::vector<std::string>{"1.1.12"}));
+    CHECK(publishedVersions(releases, "ac").empty());
+    CHECK(!parseReleaseList("{}", releases));
+
+#ifndef _WIN32
+    // The runner: output arrives before a newline, an answer goes to the question.
+    Runner run;
+    CHECK(run.start({"sh", "-c", "printf 'Remove it? [y/N] '; read a; echo got $a; exit 3"}));
+    auto waitFor = [&](auto done) {
+        for (int i = 0; i < 300 && !done(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return done();
+    };
+    CHECK(waitFor([&] { return detectPrompt(run.output()) == Prompt::YesNoDefaultNo; }));
+    run.write("y\n");
+    CHECK(waitFor([&] { return !run.running(); }));
+    CHECK(run.output().find("got y") != std::string::npos);
+    CHECK(run.exitCode() == 3);
+    CHECK(!run.start({"/nonexistent/program"}) || (waitFor([&] { return !run.running(); }) && run.exitCode() != 0));
+    // Stopping a long command.
+    CHECK(run.start({"sleep", "30"}));
+    run.stop();
+    CHECK(waitFor([&] { return !run.running(); }));
+#endif
 
     CHECK(!toolOnPlatform("scan", false));
     CHECK(toolOnPlatform("scan", true));

@@ -9,7 +9,7 @@
 Prompt detectPrompt(const std::string &output) {
     size_t nl = output.find_last_of('\n');
     std::string last = nl == std::string::npos ? output : output.substr(nl + 1);
-    while (!last.empty() && (last.back() == ' ' || last.back() == '\r')) last.pop_back();
+    while (!last.empty() && (last.back() == ' ' || last.back() == '\r' || last.back() == ':')) last.pop_back();
     auto ends = [&](const char *s) {
         std::string t = s;
         return last.size() >= t.size() && last.compare(last.size() - t.size(), t.size(), t) == 0;
@@ -213,4 +213,56 @@ bool parseCreators(const std::string &json, std::vector<GuiCreator> &out) {
     }
     out = std::move(list);
     return true;
+}
+
+std::map<std::string, std::string> parseVersionsOutput(const std::string &text) {
+    std::map<std::string, std::string> out;
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        std::istringstream words(line);
+        std::string name, version, more;
+        if (!(words >> name >> version)) continue;
+        if (version == "not" && words >> more && more == "installed") continue;
+        out[name] = version;
+    }
+    return out;
+}
+
+bool parseReleaseList(const std::string &json, std::vector<GuiRelease> &out) {
+    Json root;
+    Reader r{json};
+    if (!r.value(root) || root.kind != Json::Array) return false;
+    std::vector<GuiRelease> list;
+    for (const auto &e : root.items) {
+        if (e.kind != Json::Object) continue;
+        GuiRelease rel;
+        rel.tag = text(e, "tag_name");
+        if (rel.tag.empty()) continue;
+        rel.name = text(e, "name");
+        if (rel.name.empty()) rel.name = rel.tag;
+        rel.date = text(e, "published_at").substr(0, 10);
+        rel.url = text(e, "html_url");
+        list.push_back(std::move(rel));
+    }
+    out = std::move(list);
+    return true;
+}
+
+std::vector<std::string> publishedVersions(const std::vector<GuiRelease> &releases, const std::string &tool) {
+    std::vector<std::string> out;
+    std::string prefix = tool + "-v";
+    for (const auto &r : releases)
+        if (r.tag.compare(0, prefix.size(), prefix) == 0) out.push_back(r.tag.substr(prefix.size()));
+    return out;
+}
+
+std::string titled(const std::string &text) {
+    std::string out = text;
+    bool start = true;
+    for (char &c : out) {
+        if (start && c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+        start = c == ' ' || c == '(' || c == '-' || c == '/' || c == '\n';
+    }
+    return out;
 }

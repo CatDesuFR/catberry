@@ -2,6 +2,7 @@
 // command is asking, version rows, the creators list. Unit-tested.
 #pragma once
 
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,3 +39,19 @@ struct GuiCreator {
 // creators/creators.json. False (and `out` untouched) if it isn't valid or an
 // entry has no name.
 bool parseCreators(const std::string &json, std::vector<GuiCreator> &out);
+
+// `catberry -v`: tool name -> version ("?" when unknown); not-installed tools are left out.
+std::map<std::string, std::string> parseVersionsOutput(const std::string &text);
+
+struct GuiRelease {
+    std::string tag, name, date, url;  // date: YYYY-MM-DD
+};
+// GitHub's releases list (newest first, as GitHub sends it). False if it isn't one.
+bool parseReleaseList(const std::string &json, std::vector<GuiRelease> &out);
+// The versions released for one tool ("cbmm-v1.1.12" -> "1.1.12").
+std::vector<std::string> publishedVersions(const std::vector<GuiRelease> &releases, const std::string &tool);
+
+// Title Case for the window's labels: the first letter of each word is made a
+// capital; the rest is kept ("GitHub", "CS2"). Words start after a space, '(',
+// '-' or '/', never after an apostrophe ("Don't").
+std::string titled(const std::string &text);
