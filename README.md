@@ -113,6 +113,21 @@ sudo usermod -aG input $USER
 
 Not needed on Windows.
 
+## Android
+
+**catberry for Android** installs and updates Catberry's Mod Menu (cbmm) in
+Geometry Dash **2.2074** on your phone, through the
+[Geode launcher](https://geode-sdk.org/install) (64-bit phones). It also
+checks for updates and shows the catberry creators.
+
+Get `catberry-android.apk` from the newest
+[`android-v*` release](https://github.com/CatDesuFR/catberry/releases) and
+open it on the phone (allow installing apps from your browser or file
+manager when Android asks). In the app, open **Tools**, tap **Choose Geode's
+folder**, pick `Android/media/com.geode.launcher`, then **Install** cbmm.
+
+The PC tools (spotifyao, vskm, ac, mtools, roofce, scan) are PC only.
+
 ## Use
 
 ```

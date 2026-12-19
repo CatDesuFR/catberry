@@ -1,0 +1,14 @@
+[
+  {
+    "name": "CatDesu",
+    "handle": "CatDesuFR",
+    "bio": "Studying CPP, Memory Injection and Software Engineering",
+    "avatar": "https://github.com/CatDesuFR.png",
+    "wallpaper": "https://raw.githubusercontent.com/CatDesuFR/catberry/main/creators/catdesu-wallpaper.jpg",
+    "song": "https://raw.githubusercontent.com/CatDesuFR/catberry/main/creators/catdesu-song.mp3",
+    "songTitle": "Waiting · Leverfall",
+    "links": [
+      {"label": "GitHub", "url": "https://github.com/CatDesuFR"}
+    ]
+  }
+]
