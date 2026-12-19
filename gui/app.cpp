@@ -423,8 +423,8 @@ void drawDashboard() {
             auto row = versionRow(installed[t.name], publishedVersions(releases, t.name));
             if (row.updatable) outdated.push_back(std::string(t.title) + " " + row.installed + " -> " + row.newest);
         }
-        if (releases.empty()) ImGui::TextColored(kMuted, titled("No release list yet.").c_str());
-        else if (outdated.empty()) ImGui::TextColored(kLeaf, titled("Everything is up to date.").c_str());
+        if (releases.empty()) ImGui::TextColored(kMuted, "%s", titled("No release list yet.").c_str());
+        else if (outdated.empty()) ImGui::TextColored(kLeaf, "%s", titled("Everything is up to date.").c_str());
         else
             for (const auto &line : outdated) ImGui::BulletText("%s", titled(line).c_str());
         ImGui::Spacing();
