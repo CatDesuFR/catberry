@@ -1,0 +1,40 @@
+// The parts of the catberry window that don't draw: what to run, what a
+// command is asking, version rows, the creators list. Unit-tested.
+#pragma once
+
+#include <string>
+#include <utility>
+#include <vector>
+
+// A yes/no question the launcher printed and is waiting on.
+enum class Prompt { None, YesNoDefaultNo, YesNoDefaultYes };
+// `output` is everything printed so far; only an unfinished last line counts.
+Prompt detectPrompt(const std::string &output);
+
+// A button on a tool's card: runs `catberry ARGS...`. Detached ones (opening a
+// tool's own window) are started and left running; the others show their
+// output in the log.
+struct ToolAction {
+    std::string label;
+    std::vector<std::string> args;
+    bool detached = false;
+};
+// `vskmList` is the output of `catberry vskm -list` (only used for vskm).
+std::vector<ToolAction> toolActions(const std::string &tool, bool windows, const std::string &vskmList);
+
+// Whether a tool gets a card on this system (the launcher itself doesn't).
+bool toolOnPlatform(const std::string &tool, bool windows);
+
+struct VersionRow {
+    std::string installed, newest;
+    bool updatable = false;  // installed and older than the newest
+};
+VersionRow versionRow(const std::string &installed, const std::vector<std::string> &published);
+
+struct GuiCreator {
+    std::string name, handle, bio, avatar, wallpaper, song, songTitle;
+    std::vector<std::pair<std::string, std::string>> links;  // label, url
+};
+// creators/creators.json. False (and `out` untouched) if it isn't valid or an
+// entry has no name.
+bool parseCreators(const std::string &json, std::vector<GuiCreator> &out);

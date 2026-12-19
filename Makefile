@@ -17,8 +17,8 @@ $(PROGRAM): $(SRCS) $(HEADERS)
 	$(CXX) $(CXXFLAGS) -std=c++17 $(SRCS) -o $@
 
 # Unit tests of the launcher's logic: make test
-test: $(LIB_SRCS) $(TEST_SRCS) $(HEADERS) tests/test.h
-	$(CXX) $(CXXFLAGS) -std=c++17 $(LIB_SRCS) $(TEST_SRCS) -o tests/run-tests
+test: $(LIB_SRCS) $(TEST_SRCS) $(HEADERS) tests/test.h gui/logic.cpp gui/logic.h
+	$(CXX) $(CXXFLAGS) -std=c++17 $(LIB_SRCS) gui/logic.cpp $(TEST_SRCS) -o tests/run-tests
 	cd tests && ./run-tests
 
 install: $(PROGRAM)

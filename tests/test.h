@@ -20,3 +20,4 @@ void testReleases();
 void testSystem();
 void testArgs();
 void testFetch();
+void testGui();
