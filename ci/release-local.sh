@@ -101,7 +101,10 @@ image_of() {
     arch) echo docker.io/library/archlinux:latest ;;
     fedora) echo registry.fedoraproject.org/fedora:latest ;;
     debian13) echo docker.io/library/debian:13 ;;
-    ubuntu26.04 | windows) echo docker.io/library/ubuntu:26.04 ;;
+    ubuntu26.04) echo docker.io/library/ubuntu:26.04 ;;
+    # localhost/cb-mingw: Ubuntu 26.04 with MinGW already installed, used when
+    # present (the Ubuntu archive has served a broken mingw package).
+    windows) if podman image exists localhost/cb-mingw; then echo localhost/cb-mingw; else echo docker.io/library/ubuntu:26.04; fi ;;
     esac
 }
 
