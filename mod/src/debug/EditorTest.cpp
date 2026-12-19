@@ -11,6 +11,7 @@
 
 using namespace geode::prelude;
 
+namespace cmm::editorkeys { bool enter(bool repeat); }
 namespace cmm::jumpkeys {
     bool handle(int key, bool down, bool repeat);
     std::vector<std::pair<int, int>> extra();
@@ -126,23 +127,31 @@ namespace {
             switch (step++) {
                 case 0:  // Enter: play, pause, play, stop
                     setHack("editorenterplaytest", true);
-                    ui->keyDown(KEY_Enter, 0.0);
+                    cmm::editorkeys::enter(false);
                     log::info("EDITORTEST Enter 1: {}", mode(ed));
                     wait = 0.3f;
                     break;
                 case 1:
-                    ui->keyDown(KEY_Enter, 0.0);
+                    cmm::editorkeys::enter(false);
                     log::info("EDITORTEST Enter 2: {}", mode(ed));
                     wait = 0.3f;
                     break;
                 case 2:
-                    ui->keyDown(KEY_Enter, 0.0);
+                    cmm::editorkeys::enter(false);
                     log::info("EDITORTEST Enter 3: {}", mode(ed));
                     wait = 0.3f;
                     break;
                 case 3:
+                    cmm::editorkeys::enter(true);  // a held Enter's repeat: nothing
+                    log::info("EDITORTEST Enter repeat: {}", mode(ed));
                     ui->onStopPlaytest(nullptr);
                     log::info("EDITORTEST stopped: {}", mode(ed));
+                    setHack("showhitboxes", true);
+                    ed->updateEditor(0.016f);
+                    log::info("EDITORTEST hitboxes while editing: enabled {}, node visible {}, segments {}",
+                        ed->m_isDebugDrawEnabled, ed->m_debugDrawNode && ed->m_debugDrawNode->isVisible(),
+                        ed->m_debugDrawNode ? ed->m_debugDrawNode->getChildrenCount() : 0);
+                    shot("selftest-editor-editing-hitboxes.png");
                     // Noclip off: the spike should end the playtest.
                     setHack("noclip", false);
                     setHack("showhitboxes", false);

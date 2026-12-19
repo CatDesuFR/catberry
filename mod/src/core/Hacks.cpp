@@ -38,7 +38,6 @@ namespace cmm {
     constexpr std::string_view kAndroidHidden[] = {
         "vsync",                // Android GD has no VSync switch
         "sliderlimit",          // 2.2074's scale control has no ScaleButtonType
-        "editorenterplaytest",  // needs a keyboard
         "pausezoom",            // zooms with the mouse wheel
     };
 

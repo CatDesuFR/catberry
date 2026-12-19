@@ -11,6 +11,7 @@ namespace cmm::predict { void drawOverlay(); }
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <imgui-cocos.hpp>
+#include "Touch.hpp"
 #include <algorithm>
 #include <cctype>
 
@@ -203,6 +204,13 @@ namespace cmm::gui {
             if (ImGui::ArrowButton("##opts", ImGuiDir_Right)) ImGui::OpenPopup("options");
             if (ImGui::BeginPopup("options")) {
                 ImGui::TextColored(accent(), "%s", hack.name.c_str());
+                if (mobileLayout()) {
+                    // No hover on a phone: the description lives here.
+                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 18.f);
+                    ImGui::TextUnformatted(hack.desc.c_str());
+                    ImGui::TextColored(pcColor(hack.pc), "%s", pcName(hack.pc));
+                    ImGui::PopTextWrapPos();
+                }
                 ImGui::Separator();
                 ImGui::PushItemWidth(ImGui::GetFontSize() * 10.f);
                 if (hack.options) {
@@ -299,38 +307,40 @@ namespace cmm::gui {
             ImGui::End();
         }
 
-        void drawCBFWindow(int column) {
-            if (beginTabWindow(tabName(Tab::CBF), column)) {
-                if (auto hack = find("cbf")) drawHack(*hack);
-                if (auto hack = find("prediction")) drawHack(*hack);
-                if (auto hack = find("framecounter")) drawHack(*hack);
-                ImGui::TextUnformatted("Stage (F8 cycles)");
-                for (int i = 0; i < cbf::stageCount(); i++) {
-                    static char const* kShort[] = {"Off", "2 ticks", "4 ticks", "8 ticks", "16 ticks (wave 8)", "32 ticks", "64 ticks", "96 ticks", "128 ticks"};
-                    if (ImGui::RadioButton(kShort[std::clamp(i, 0, 8)], cbf::stage() == i)) cbf::setStage(i);
-                }
-                ImGui::Separator();
-                ImGui::TextUnformatted("Replay to follow");
-                ImGui::PushItemWidth(-1);
-                auto const& current = cbf::replayName();
-                if (ImGui::BeginCombo("##cbfreplay", current.empty() ? "(none)" : current.c_str())) {
-                    if (ImGui::Selectable("(none)", current.empty())) cbf::setReplay("");
-                    for (auto const& name : replay::macroNames()) {
-                        if (ImGui::Selectable(name.c_str(), name == current)) cbf::setReplay(name);
-                    }
-                    ImGui::EndCombo();
-                }
-                ImGui::PopItemWidth();
-                if (current.empty()) ImGui::TextDisabled("Record one in the Replay Bot window.");
-                else ImGui::TextDisabled("%d clicks", cbf::replayClicks());
-                if (ImGui::Button("Reload replay", {-1, 0})) cbf::reloadReplay();
-                optBool("Write CBF-LOGS.txt", "cbf.logfile", true);
-                ImGui::TextDisabled("Saved clicks: %d this session", cbf::savedThisSession());
-                if (ImGui::Button("Open logs folder", {-1, 0})) {
-                    utils::file::openFolder(Mod::get()->getSaveDir());
-                }
-                ImGui::TextDisabled("Turns the cheat indicator red.");
+        void drawCBFContents() {
+            if (auto hack = find("cbf")) drawHack(*hack);
+            if (auto hack = find("prediction")) drawHack(*hack);
+            if (auto hack = find("framecounter")) drawHack(*hack);
+            ImGui::TextUnformatted("Stage (F8 cycles)");
+            for (int i = 0; i < cbf::stageCount(); i++) {
+                static char const* kShort[] = {"Off", "2 ticks", "4 ticks", "8 ticks", "16 ticks (wave 8)", "32 ticks", "64 ticks", "96 ticks", "128 ticks"};
+                if (ImGui::RadioButton(kShort[std::clamp(i, 0, 8)], cbf::stage() == i)) cbf::setStage(i);
             }
+            ImGui::Separator();
+            ImGui::TextUnformatted("Replay to follow");
+            ImGui::PushItemWidth(-1);
+            auto const& current = cbf::replayName();
+            if (ImGui::BeginCombo("##cbfreplay", current.empty() ? "(none)" : current.c_str())) {
+                if (ImGui::Selectable("(none)", current.empty())) cbf::setReplay("");
+                for (auto const& name : replay::macroNames()) {
+                    if (ImGui::Selectable(name.c_str(), name == current)) cbf::setReplay(name);
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopItemWidth();
+            if (current.empty()) ImGui::TextDisabled("Record one in the Replay Bot window.");
+            else ImGui::TextDisabled("%d clicks", cbf::replayClicks());
+            if (ImGui::Button("Reload replay", {-1, 0})) cbf::reloadReplay();
+            optBool("Write CBF-LOGS.txt", "cbf.logfile", true);
+            ImGui::TextDisabled("Saved clicks: %d this session", cbf::savedThisSession());
+            if (ImGui::Button("Open logs folder", {-1, 0})) {
+                utils::file::openFolder(Mod::get()->getSaveDir());
+            }
+            ImGui::TextDisabled("Turns the cheat indicator red.");
+        }
+
+        void drawCBFWindow(int column) {
+            if (beginTabWindow(tabName(Tab::CBF), column)) drawCBFContents();
             ImGui::End();
         }
 
@@ -438,38 +448,56 @@ namespace cmm::gui {
             if (!keep) save<bool>("console.open", false);
         }
 
+        void drawSettingsContents() {
+
+            auto pc = indicator::attempt();
+            ImGui::TextColored(pcColor(pc), "Indicator: %s",
+                pc == PC::NotAllowed ? "red" : "green");
+
+#if !CMM_ANDROID
+            // The key that opens and closes this menu.
+            ImGui::Text("Menu key: %s", keyName(val<int>("menu.key", KEY_Tab)).c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton(s_bindTarget == "__menu" ? "Press a key..." : "Change")) s_bindTarget = "__menu";
+#endif
+
+            optBool("Mobile layout", "menu.mobile", CMM_ANDROID);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("One panel: categories on the left, hacks in two columns.");
+#if CMM_ANDROID
+            ImGui::TextUnformatted("cbmm button size");
+            ImGui::PushItemWidth(-1);
+            optFloat("##btnscale", "touch.btn.scale", 1.f, 0.6f, 2.5f, "%.2fx");
+            ImGui::PopItemWidth();
+            optBool("Hide cbmm button while playing", "touch.btn.hideingame", false);
+            ImGui::TextDisabled("It shows again when you pause.");
+#endif
+            auto& console = val<bool>("console.open", false);
+            if (ImGui::Checkbox("Console", &console)) save<bool>("console.open", console);
+
+            optBool("Pointercrate dots", "menu.pcdots", true);
+            optBool("Animations", "menu.anim", true);
+
+            ImGui::TextUnformatted("UI scale");
+            ImGui::PushItemWidth(-1);
+            if (optFloat("##scale", "menu.scale", kDefaultScale, 0.6f, 2.5f, "%.2fx")) applyTheme();
+            ImGui::PopItemWidth();
+
+            if (!mobileLayout()) {
+                if (ImGui::Button("Reset window layout", {-1, 0})) {
+                    s_resetNext = true;
+                }
+            }
+#if !CMM_ANDROID
+            ImGui::TextDisabled("Tab: open/close menu");
+#endif
+        }
+
         void drawMenuWindow(int column) {
             if (beginTabWindow(tabName(Tab::Menu), column)) {
                 ImGui::PushItemWidth(-1);
                 ImGui::InputTextWithHint("##search", "Search hacks...", s_search, sizeof(s_search));
                 ImGui::PopItemWidth();
-
-                auto pc = indicator::attempt();
-                ImGui::TextColored(pcColor(pc), "Indicator: %s",
-                    pc == PC::NotAllowed ? "red" : "green");
-
-#if !CMM_ANDROID
-                // The key that opens and closes this menu.
-                ImGui::Text("Menu key: %s", keyName(val<int>("menu.key", KEY_Tab)).c_str());
-                ImGui::SameLine();
-                if (ImGui::SmallButton(s_bindTarget == "__menu" ? "Press a key..." : "Change")) s_bindTarget = "__menu";
-#endif
-
-                auto& console = val<bool>("console.open", false);
-                if (ImGui::Checkbox("Console", &console)) save<bool>("console.open", console);
-
-                optBool("Pointercrate dots", "menu.pcdots", true);
-                optBool("Animations", "menu.anim", true);
-
-                ImGui::TextUnformatted("UI scale");
-                ImGui::PushItemWidth(-1);
-                if (optFloat("##scale", "menu.scale", kDefaultScale, 0.6f, 2.5f, "%.2fx")) applyTheme();
-                ImGui::PopItemWidth();
-
-                if (ImGui::Button("Reset window layout", {-1, 0})) {
-                    s_resetNext = true;
-                }
-                ImGui::TextDisabled("Tab: open/close menu");
+                drawSettingsContents();
             }
             ImGui::End();
         }
@@ -748,9 +776,136 @@ namespace cmm::gui {
         ImGui::End();
     }
 
+    // Phone layout (QOLMod style): one centred panel, categories down the left,
+    // the selected category's hacks in two columns on the right.
+    namespace {
+        int s_phoneTab = 1;  // index into phoneTabs(); 1 = Global
+
+        void drawHackGrid(Tab tab, bool favourites) {
+            if (!ImGui::BeginTable("grid", 2, ImGuiTableFlags_SizingStretchSame)) return;
+            for (auto& hack : all()) {
+                bool want = favourites ? isFavourite(hack) : (s_search[0] ? true : hack.tab == tab);
+                if (!want || !matchesSearch(hack)) continue;
+                ImGui::TableNextColumn();
+                drawHack(hack);
+            }
+            ImGui::EndTable();
+        }
+
+        struct PhoneTab { char const* name; Tab tab; int kind; };  // kind: 0 hacks, 1 favourites, 2 CBF, 3 bot, 4 settings
+        std::vector<PhoneTab> const& phoneTabs() {
+            static std::vector<PhoneTab> const tabs = {
+                {"Favourites", Tab::Global, 1}, {"Global", Tab::Global, 0}, {"Player", Tab::Player, 0},
+                {"Level", Tab::Level, 0}, {"Bypass", Tab::Bypass, 0}, {"CBF", Tab::CBF, 2},
+                {"Labels", Tab::Labels, 0}, {"Creator", Tab::Creator, 0}, {"Shortcuts", Tab::Shortcuts, 0},
+                {"Replay Bot", Tab::Bot, 3}, {"Performance", Tab::Performance, 0}, {"Settings", Tab::Menu, 4},
+            };
+            return tabs;
+        }
+
+        void drawPhonePanel(float t) {
+            auto& io = ImGui::GetIO();
+            float s = uiScale();
+            float ease = 1.f - std::pow(1.f - t, 3.f);
+            ImVec2 size{io.DisplaySize.x * 0.86f, io.DisplaySize.y * 0.86f};
+            ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f + (1.f - ease) * 30.f * s},
+                ImGuiCond_Always, {0.5f, 0.5f});
+            ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ease);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.f * s);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.f * s);
+            constexpr auto flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
+                | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+                | ImGuiWindowFlags_NoSavedSettings;
+            if (ImGui::Begin("Catberry's Mod Menu##phone", nullptr, flags)) {
+                // Header: name, version, indicator, close.
+                auto pc = indicator::attempt();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(accent(), "Catberry's Mod Menu");
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", Mod::get()->getVersion().toVString().c_str());
+                ImGui::SameLine();
+                ImGui::TextColored(pcColor(pc), pc == PC::NotAllowed ? "  cheat indicator: red" : "  cheat indicator: green");
+                float closeW = ImGui::GetFrameHeight() * 1.6f;
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - closeW);
+                if (ImGui::Button("X", {closeW, 0})) toggle();
+                ImGui::Separator();
+
+                auto const& tabs = phoneTabs();
+                bool anyFav = false;
+                for (auto const& hack : all()) anyFav |= isFavourite(hack);
+                if (!anyFav && s_phoneTab == 0) s_phoneTab = 1;
+
+                // Left: search + categories.
+                float side = std::max(size.x * 0.22f, ImGui::CalcTextSize("Performance").x + ImGui::GetStyle().FramePadding.x * 4.f);
+                ImGui::BeginChild("tabs", {side, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollWithMouse);
+                smoothScroll();
+                ImGui::PushItemWidth(-1);
+                ImGui::InputTextWithHint("##search", "Search...", s_search, sizeof(s_search));
+                ImGui::PopItemWidth();
+                ImGui::Spacing();
+                float rowH = ImGui::GetFrameHeight() * 1.35f;
+                for (int i = 0; i < static_cast<int>(tabs.size()); i++) {
+                    if (tabs[i].kind == 1 && !anyFav) continue;
+                    bool sel = s_phoneTab == i && !s_search[0];
+                    if (sel) ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+                    if (ImGui::Selectable(tabs[i].name, sel, 0, {0, rowH})) {
+                        s_phoneTab = i;
+                        s_search[0] = 0;
+                    }
+                    if (sel) ImGui::PopStyleColor();
+                }
+                ImGui::EndChild();
+                ImGui::SameLine();
+
+                // Right: the hacks.
+                ImGui::BeginChild("content", {0, 0}, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollWithMouse);
+                smoothScroll();
+                if (s_search[0]) {
+                    ImGui::TextDisabled("Results for \"%s\"", s_search);
+                    drawHackGrid(Tab::Global, false);
+                } else {
+                    auto const& tab = tabs[std::clamp(s_phoneTab, 0, static_cast<int>(tabs.size()) - 1)];
+                    switch (tab.kind) {
+                        case 0: drawHackGrid(tab.tab, false); break;
+                        case 1: drawHackGrid(tab.tab, true); break;
+                        case 2: drawCBFContents(); break;
+                        case 3: replay::drawWindowContents(); break;
+                        case 4: drawSettingsContents(); break;
+                    }
+                }
+                ImGui::EndChild();
+            }
+            ImGui::End();
+            ImGui::PopStyleVar(3);
+        }
+
+        // The cbmm button drawn again on top of the menu, so it can close it.
+        void drawButtonOnTop(float t) {
+            CCPoint c;
+            float r;
+            if (!touch::menuButton(c, r)) return;
+            auto fc = ImGuiCocos::cocosToFrame(c);
+            auto fe = ImGuiCocos::cocosToFrame({c.x + r, c.y});
+            float fr = std::abs(fe.x - fc.x);
+            auto* dl = ImGui::GetForegroundDrawList();
+            int a = static_cast<int>(255 * t);
+            dl->AddCircleFilled({fc.x, fc.y}, fr, IM_COL32(31, 26, 46, a * 85 / 100), 40);
+            dl->AddCircle({fc.x, fc.y}, fr, IM_COL32(191, 140, 255, a), 40, std::max(2.f, fr * 0.09f));
+            char const* text = "cbmm";
+            float size = fr * 0.62f;
+            auto ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, text);
+            dl->AddText(ImGui::GetFont(), size, {fc.x - ts.x * 0.5f, fc.y - ts.y * 0.5f}, IM_COL32(255, 255, 255, a), text);
+        }
+    }
+
+    bool mobileLayout() {
+        return val<bool>("menu.mobile", CMM_ANDROID);
+    }
+
     void draw() {
         auto& io = ImGui::GetIO();
-        io.MouseDrawCursor = s_open;
+        io.MouseDrawCursor = s_open && !CMM_ANDROID;
         if (s_open) drawBindPopup();
 
         bool animate = val<bool>("menu.anim", true);
@@ -763,6 +918,10 @@ namespace cmm::gui {
         if (s_anim > 0.f) {
             s_resetLayout = s_resetNext;
             s_resetNext = false;
+            if (mobileLayout()) {
+                drawPhonePanel(s_anim);
+                drawButtonOnTop(s_anim);
+            } else {
             int col = 0;
             drawMenuWindow(col++);
             if (drawFavouritesWindow(col)) col++;
@@ -777,6 +936,7 @@ namespace cmm::gui {
             drawBotWindow(col++);
             drawTab(Tab::Performance, col++);
             animateWindows(s_anim);
+            }
         }
         drawConsole();
         fw::drawOverlay();

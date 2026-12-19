@@ -29,6 +29,8 @@ namespace cmm::touch {
 namespace cmm::touch {
     // Where the last touch was (the mouse position on Windows).
     cocos2d::CCPoint lastTouchPos();
+    // The phone's round cbmm button, in cocos coordinates (Android; false elsewhere).
+    bool menuButton(cocos2d::CCPoint& center, float& radius);
 }
 #endif
 #endif

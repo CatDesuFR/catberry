@@ -26,7 +26,9 @@ namespace cmm {
                 optFloat("Speed", "speedhack.value", 1.f, 0.1f, 4.f, "%.2fx");
                 optBool("Speedhack music (the song plays at this speed too)", "speedhack.audio", true);
             },
-            [] { return val<float>("speedhack.value", 1.f) != 1.f; }});
+            // Red only when it slows the game down (that's what helps); 1x and faster
+            // stay green. Compared at the slider's 2 decimals so "1.00x" is really 1.
+            [] { return std::lround(val<float>("speedhack.value", 1.f) * 100.f) < 100; }});
         add({"audiospeed", "Audio Speed", "Changes the speed (pitch) of all game audio.", Global, OK,
             false, [] { optFloat("Speed", "audiospeed.value", 1.f, 0.1f, 4.f, "%.2fx"); }});
         add({"fpsbypass", "FPS Bypass", "Caps the frame rate at the value you pick. Set it to your monitor's refresh rate or higher, or it will LOWER your FPS.", Global, OK,

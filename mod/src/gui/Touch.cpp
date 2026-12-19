@@ -26,6 +26,12 @@ namespace cmm::touch {
     }
 }
 
+#if !CMM_ANDROID
+namespace cmm::touch {
+    bool menuButton(CCPoint&, float&) { return false; }
+}
+#endif
+
 #if CMM_ANDROID
 namespace cmm::touch {
     namespace {
@@ -56,6 +62,9 @@ namespace cmm::touch {
 
     // Kept across scenes: the menu button everywhere, and the StartPos and
     // frame step buttons while a level is open and those hacks are on.
+    class Overlay;
+    namespace { Overlay* s_overlay = nullptr; }
+
     class Overlay : public CCLayer {
         CCNode* m_menuBtn = nullptr;
         CCNode* m_prev = nullptr;
@@ -106,8 +115,20 @@ namespace cmm::touch {
             CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(this, kPriority, true);
         }
 
+        static float btnScale() { return std::clamp(val<float>("touch.btn.scale", 1.f), 0.6f, 2.5f); }
+        static float btnRadius() { return kRadius * btnScale(); }
+
         void update(float) override {
             auto pl = PlayLayer::get();
+            // Hidden while a level is being played (shown when paused), if asked.
+            bool hide = pl && !pl->m_isPaused && val<bool>("touch.btn.hideingame", false);
+            m_menuBtn->setVisible(!hide);
+            if (m_menuBtn->getScale() != btnScale()) {
+                m_menuBtn->setScale(btnScale());
+                auto win = CCDirector::sharedDirector()->getWinSize();
+                auto c = clampButton(v(m_menuBtn->getPosition()), {win.width, win.height}, btnRadius());
+                m_menuBtn->setPosition({c.x, c.y});
+            }
             bool sp = pl && on("startposswitcher");
             m_prev->setVisible(sp);
             m_next->setVisible(sp);
@@ -122,7 +143,7 @@ namespace cmm::touch {
             auto p = touch->getLocation();
             m_down = p;
             m_dragging = false;
-            if (hit(m_menuBtn, p, kRadius)) {
+            if (hit(m_menuBtn, p, btnRadius())) {
                 m_held = Held::Menu;
                 m_grab = m_menuBtn->getPosition() - p;
             } else if (hit(m_prev, p, kLevelR)) m_held = Held::Prev;
@@ -138,7 +159,7 @@ namespace cmm::touch {
             if (!m_dragging && !isTap(v(m_down), v(p), kSlop)) m_dragging = true;
             if (!m_dragging) return;
             auto win = CCDirector::sharedDirector()->getWinSize();
-            auto c = clampButton(v(p + m_grab), {win.width, win.height}, kRadius);
+            auto c = clampButton(v(p + m_grab), {win.width, win.height}, btnRadius());
             m_menuBtn->setPosition({c.x, c.y});
         }
 
@@ -163,13 +184,24 @@ namespace cmm::touch {
         void ccTouchCancelled(CCTouch*, CCEvent*) override { m_held = Held::None; }
 
     public:
+        bool button(CCPoint& c, float& r) const {
+            if (!m_menuBtn->isVisible()) return false;
+            c = m_menuBtn->getPosition();
+            r = btnRadius();
+            return true;
+        }
+
         static Overlay* create() {
             auto ret = new Overlay();
-            if (ret->init()) { ret->autorelease(); return ret; }
+            if (ret->init()) { ret->autorelease(); s_overlay = ret; return ret; }
             delete ret;
             return nullptr;
         }
     };
+}
+
+namespace cmm::touch {
+    bool menuButton(CCPoint& c, float& r) { return s_overlay && s_overlay->button(c, r); }
 }
 
 // Added once the game has loaded, then kept on every scene.
@@ -201,12 +233,25 @@ class $modify(CMMTouchDispatcher, CCTouchDispatcher) {
         if (touch) cmm::touch::s_last = touch->getLocation();
         if (touch && type == CCTOUCHBEGAN && cmm::gui::isOpen() && ImGuiCocos::get().isInitialized()) {
             auto f = ImGuiCocos::cocosToFrame(touch->getLocation());
+            // The cbmm button is drawn above the menu: it gets the tap (to close it).
+            CCPoint bc;
+            float br;
+            auto loc = touch->getLocation();
+            if (cmm::touch::menuButton(bc, br) && cmm::touch::insideCircle({loc.x, loc.y}, {bc.x, bc.y}, br + 6.f)) {
+                CCTouchDispatcher::touches(touches, event, type);
+                return;
+            }
             if (cmm::gui::menuContains(f.x, f.y)) {
                 auto& io = ImGui::GetIO();
                 io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
                 io.AddMousePosEvent(f.x, f.y);
                 io.AddMouseButtonEvent(0, true);
                 return;  // the menu's, not the game's
+            }
+            // A tap outside the panel closes the menu (QOLMod style) and stays out of the game.
+            if (cmm::gui::mobileLayout()) {
+                cmm::gui::toggle();
+                return;
             }
         }
         CCTouchDispatcher::touches(touches, event, type);

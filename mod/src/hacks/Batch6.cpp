@@ -91,18 +91,24 @@ class $modify(CMMScaleControl, GJScaleControl) {
 // ---------------------------------------------------------------------------
 namespace cmm::visual { void noclipFlash(); }
 
-class $modify(CMMEditorUI, EditorUI) {
-#if !CMM_GEODE4  // no keyboard on Android
-    // Enter: start the playtest, pause it, carry on (the playtest button).
-    void keyDown(enumKeyCodes key, double timestamp) {
-        if (key == KEY_Enter && cmm::on("editorenterplaytest")) {
-            this->onPlaytest(nullptr);
-            return;
+// Enter Plays the Playtest: handled in the keyboard hook (main.cpp), where key
+// repeat is known. Start the playtest, pause it, carry on; never stop it.
+namespace cmm::editorkeys {
+    bool enter(bool repeat) {
+        if (!cmm::on("editorenterplaytest")) return false;
+        auto ed = LevelEditorLayer::get();
+        if (!ed || !ed->m_editorUI) return false;
+        // Not while the editor's pause menu (or another popup) is up.
+        auto scene = CCDirector::get()->getRunningScene();
+        if (scene) {
+            for (auto* child : CCArrayExt<CCNode*>(scene->getChildren())) {
+                if (typeinfo_cast<EditorPauseLayer*>(child) || typeinfo_cast<FLAlertLayer*>(child)) return false;
+            }
         }
-        EditorUI::keyDown(key, timestamp);
+        if (!repeat) ed->m_editorUI->onPlaytest(nullptr);  // the playtest button: play / pause / resume
+        return true;  // repeats are eaten so a held Enter doesn't flicker
     }
-#endif
-};
+}
 
 class $modify(CMMEditorLayer, LevelEditorLayer) {
     // Noclip in playtests: the editor's own way of taking a hit.
@@ -114,18 +120,43 @@ class $modify(CMMEditorLayer, LevelEditorLayer) {
         LevelEditorLayer::playerTookDamage(player);
     }
 
-    // Show Hitboxes in playtests too.
+    // Show Hitboxes in the editor: in playtests and while editing.
+    struct Fields { bool drawing = false; };
 #if CMM_GD_2091
     bool shouldDrawDebugHitboxes() {
-        if (cmm::on("showhitboxes") && m_playbackMode != PlaybackMode::Not) return true;
+        if (cmm::on("showhitboxes")) return true;
         return LevelEditorLayer::shouldDrawDebugHitboxes();
     }
 #else
     void updateDebugDraw() {
-        if (cmm::on("showhitboxes") && m_playbackMode != PlaybackMode::Not) m_isDebugDrawEnabled = true;
+        if (cmm::on("showhitboxes")) m_isDebugDrawEnabled = true;
         LevelEditorLayer::updateDebugDraw();
     }
 #endif
+    // GD only redraws hitboxes while the playtest runs: keep them drawn (and
+    // following edits) while editing, and clear them when the hack goes off.
+    void updateEditor(float dt) {
+        LevelEditorLayer::updateEditor(dt);
+        auto f = m_fields.self();
+        if (m_playbackMode != PlaybackMode::Not) {
+            // GD draws them in the playtest; just undo our own hiding from before.
+            if (cmm::on("showhitboxes") && m_debugDrawNode) m_debugDrawNode->setVisible(true);
+            return;
+        }
+        if (cmm::on("showhitboxes")) {
+            f->drawing = true;
+            m_isDebugDrawEnabled = true;
+            this->updateDebugDraw();
+            if (m_debugDrawNode) m_debugDrawNode->setVisible(true);
+        } else if (f->drawing) {
+            f->drawing = false;
+            m_isDebugDrawEnabled = false;
+            if (m_debugDrawNode) {
+                m_debugDrawNode->clear();
+                m_debugDrawNode->setVisible(false);
+            }
+        }
+    }
 };
 
 // ---------------------------------------------------------------------------

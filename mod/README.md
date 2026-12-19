@@ -25,11 +25,16 @@ launcher (Geode 4.10.2, 64-bit phones). Install it with the catberry Android
 app, or put `catdesu.cats-mod-menu-android.geode` from the cbmm release into
 Geode's mods folder as `catdesu.cats-mod-menu.geode`.
 
-- Tap the round **cbmm** button to open the menu; drag it to move it.
+- Tap the round **cbmm** button to open the menu; drag it to move it. It
+  stays on top of the menu, so tapping it again closes it (so does a tap
+  outside the menu). Settings has its size and "Hide cbmm button while playing".
+- The menu is one panel: categories and search on the left, hacks in two
+  columns on the right; a hack's arrow shows its description and options.
+  ("Mobile layout" in Settings gives PC the same panel.)
 - While StartPos Switcher is on, ◀ ▶ at the bottom of the level switch start
   positions; while frame stepping is on, ⏭ steps a frame.
-- Not on Android: Vertical Sync, Slider Limit Bypass, Enter to playtest and
-  Pause Zoom (2.2074 or a phone can't do them), and keybinds (no keyboard).
+- Not on Android: Vertical Sync, Slider Limit Bypass and Pause Zoom (2.2074 or
+  a phone can't do them), and keybinds.
 
 Build it with `scripts/build-android.sh` (podman; see the script).
 

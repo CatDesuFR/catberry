@@ -13,6 +13,8 @@ namespace cmm::more { void requestFrameStep(); }
 
 using namespace geode::prelude;
 
+namespace cmm::editorkeys { bool enter(bool repeat); }
+
 $on_mod(Loaded) {
     cmm::registerHacks();
     cmm::loadHacks();
@@ -21,8 +23,9 @@ $on_mod(Loaded) {
         .setup([] { cmm::gui::setup(); })
         .draw([] { cmm::gui::draw(); });
 
-    cmm::log::info("Catberry's Mod Menu {} loaded with {} hacks. Press Tab to open.",
-        Mod::get()->getVersion().toVString(), cmm::all().size());
+    cmm::log::info("Catberry's Mod Menu {} loaded with {} hacks. {}",
+        Mod::get()->getVersion().toVString(), cmm::all().size(),
+        CMM_ANDROID ? "Tap the round cbmm button to open." : "Press Tab to open.");
 }
 
 namespace cmm::jumpkeys { bool handle(int key, bool down, bool repeat); }
@@ -33,6 +36,7 @@ class $modify(CMMKeyboard, CCKeyboardDispatcher) {
         if (isKeyDown) cmm::stats::heldKeys.insert(static_cast<int>(key));
         else cmm::stats::heldKeys.erase(static_cast<int>(key));
 
+        if (isKeyDown && isKeyRepeat && !typing && key == KEY_Enter && cmm::editorkeys::enter(true)) return true;
         if (isKeyDown && !isKeyRepeat && !typing) {
             if (cmm::gui::isOpen() && cmm::gui::captureBindKey(static_cast<int>(key))) return true;
             // Per-hack keybinds (set by right-clicking a hack in the menu).
@@ -47,6 +51,7 @@ class $modify(CMMKeyboard, CCKeyboardDispatcher) {
                 cmm::gui::toggle();
                 return true;
             }
+            if (key == KEY_Enter && cmm::editorkeys::enter(false)) return true;
             if (key == KEY_F8 && cmm::on("cbf")) {
                 cmm::cbf::cycleStage();
                 return true;
