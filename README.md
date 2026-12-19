@@ -9,7 +9,7 @@
 | `catberry ac` | [`ac`](https://github.com/CatDesuFR/catberry/tree/ac) | 2.0.1 | Autoclicker: clicks, scrolls or presses a key at a set rate |
 | `catberry mtools` | [`mtools`](https://github.com/CatDesuFR/catberry/tree/mtools) | 2.1.3 | Macro recorder, hotkey macros (`catberry -config`) and quick click |
 | `catberry roofce` | [`roof-carton-engine`](https://github.com/CatDesuFR/catberry/tree/roof-carton-engine) | 1.2.8 | Roof Carton Engine: live wallpapers, clock and music widgets (Linux, Wayland) |
-| `catberry cbmm` | [`cbmm`](https://github.com/CatDesuFR/catberry/tree/cbmm) | 1.1.11 | Catberry's Mod Menu for Geometry Dash (Geode): `catberry cbmm load` puts it into the game |
+| `catberry cbmm` | [`cbmm`](https://github.com/CatDesuFR/catberry/tree/cbmm) | 1.1.12 | Catberry's Mod Menu for Geometry Dash (Geode): `catberry cbmm load` puts it into the game |
 | `catberry vskm` | [`vskm`](https://github.com/CatDesuFR/catberry/tree/vskm) | 1.0.3 | Vencord plugins for Vesktop: `catberry vskm load NAME` (Linux) |
 | — | [`spotifyao`](https://github.com/CatDesuFR/catberry/tree/spotifyao) | 1.1.2 | Spotify add-ons: import songs and SoundCloud links into playlists, local-only songs and edits, CSS themes; no commands, it starts with Spotify |
 | `catberry scan` | [`scan`](https://github.com/CatDesuFR/catberry/tree/scan) | 1.0.2 | PC check for cheats (Roblox, CS2, Easy Anti-Cheat games) with a signed report: `catberry scan roblox` (Windows) |
@@ -120,8 +120,8 @@ Geometry Dash **2.2074** on your phone, through the
 [Geode launcher](https://geode-sdk.org/install) (64-bit phones). It also
 checks for updates and shows the catberry creators.
 
-Get `catberry-android.apk` from the newest
-[`android-v*` release](https://github.com/CatDesuFR/catberry/releases) and
+Get `catberry-android.apk` from the
+[`android-v1.0.0` release](https://github.com/CatDesuFR/catberry/releases/tag/android-v1.0.0) and
 open it on the phone (allow installing apps from your browser or file
 manager when Android asks). In the app, open **Tools**, tap **Choose Geode's
 folder**, pick `Android/media/com.geode.launcher`, then **Install** cbmm.
@@ -164,7 +164,7 @@ catberry 1.3.9
   ac      2.0.1
   mtools  2.1.3
   roofce  1.2.8
-  cbmm    1.1.11
+  cbmm    1.1.12
   vskm    1.0.3
   scan    1.0.2      (Windows only)
   spotifyao 1.1.2
