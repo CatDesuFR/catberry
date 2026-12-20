@@ -19,7 +19,7 @@ $(PROGRAM): $(SRCS) $(HEADERS)
 # The window (catberry -gui): Dear ImGui; GLFW + OpenGL on Linux, Win32 + D3D11 on Windows.
 IMGUI = third_party/imgui
 IMGUI_SRCS = $(IMGUI)/imgui.cpp $(IMGUI)/imgui_draw.cpp $(IMGUI)/imgui_tables.cpp $(IMGUI)/imgui_widgets.cpp
-GUI_SRCS = gui/app.cpp gui/logic.cpp gui/runner.cpp src/version.cpp
+GUI_SRCS = gui/app.cpp gui/audio.cpp gui/logic.cpp gui/runner.cpp src/version.cpp
 GUI_HEADERS = $(wildcard gui/*.h)
 GUI_FLAGS = -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends
 GUI_PROGRAM = catberry-gui
@@ -29,7 +29,7 @@ all: $(PROGRAM) $(GUI_PROGRAM)
 $(GUI_PROGRAM): $(GUI_SRCS) gui/platform_glfw.cpp $(GUI_HEADERS)
 	$(CXX) $(CXXFLAGS) $(GUI_FLAGS) $(GUI_SRCS) gui/platform_glfw.cpp $(IMGUI_SRCS) \
 		$(IMGUI)/backends/imgui_impl_glfw.cpp $(IMGUI)/backends/imgui_impl_opengl3.cpp \
-		$$(pkg-config --cflags --libs glfw3 gl) -pthread -o $@
+		$$(pkg-config --cflags --libs glfw3 gl) -pthread -ldl -lm -o $@
 
 # Unit tests of the launcher's logic: make test
 test: $(LIB_SRCS) $(TEST_SRCS) $(HEADERS) tests/test.h gui/logic.cpp gui/logic.h gui/runner.cpp gui/runner.h

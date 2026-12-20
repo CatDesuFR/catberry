@@ -13,6 +13,8 @@ void appFrame();
 // Whether something is changing on screen (a command or a download running):
 // the platform then redraws often instead of waiting for input.
 bool appBusy();
+// The window was minimized or brought back (the creator's song pauses).
+void appSetMinimized(bool minimized);
 // Stop the running command and background work before the window closes.
 void appShutdown();
 

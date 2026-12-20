@@ -188,6 +188,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             g_resizeW = g_resizeH = 0;
             createTarget();
         }
+        appSetMinimized(IsIconic(hwnd) != FALSE);
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
