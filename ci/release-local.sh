@@ -2,7 +2,7 @@
 # Builds, tests and publishes one version of one catberry tool as a GitHub
 # Release, using podman containers on this PC. Same steps as
 # .github/workflows/release.yml (which needs GitHub Actions):
-#   ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android> [--no-publish]
+#   ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]
 # REF=<git ref> builds that ref instead of origin/<branch> (trial builds of
 # unpushed work; use with --no-publish).
 # scan signs its reports with a key kept out of the source code, in
@@ -12,7 +12,7 @@
 # android (the Android app, branch android) takes its version from VERSION and
 # ships catberry-android.apk, signed with ~/.config/catberry/android-key.jks.
 set -euo pipefail
-tool=${1:?usage: ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android> [--no-publish]}
+tool=${1:?usage: ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]}
 publish=yes
 [ "${2:-}" = --no-publish ] && publish=no
 
@@ -26,6 +26,7 @@ vskm) branch=vskm program=catberry-vskm ;;
 scan) branch=scan program=catberry-scan ;;
 spotifyao) branch=spotifyao program=catberry-spotifyao ;;
 android) branch=android program=catberry-android ;;
+ac-android|mtools-android) branch=android program=catberry-${tool%-android} ;;
 *) echo "unknown tool $tool" >&2; exit 2 ;;
 esac
 
@@ -39,26 +40,32 @@ else
     git fetch -q origin "$branch"
     sha=$(git rev-parse "origin/$branch")
 fi
-# The Android app: one signed APK, no distro packages.
-if [ "$tool" = android ]; then
-    version=$(git show "$sha:VERSION" | tr -d '[:space:]')
-    tag="android-v$version"
-    [ -n "$version" ] || { echo "no VERSION on branch android" >&2; exit 1; }
+# The Android apps (branch android): one signed APK each, no distro packages.
+# android = the catberry app (VERSION); ac-android / mtools-android = the ac and
+# mtools apps (ac/VERSION, mtools/VERSION), installed and updated by the app.
+case "$tool" in android|ac-android|mtools-android)
+    case "$tool" in
+        android) module=app vfile=VERSION apk=catberry-android.apk title="catberry for Android" ;;
+        *) module=${tool%-android} vfile=$module/VERSION apk=catberry-$module.apk title="$module for Android" ;;
+    esac
+    version=$(git show "$sha:$vfile" | tr -d '[:space:]')
+    tag="$tool-v$version"
+    [ -n "$version" ] || { echo "no $vfile on branch android" >&2; exit 1; }
     if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then echo "$tag is already released" >&2; exit 1; fi
-    echo "== android $version from $branch ($sha)"
+    echo "== $tool $version from $branch ($sha)"
     work=${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/catberry-release.XXXXXX")}
     mkdir -p "$work/files" "$work/src"
     git archive "$sha" | tar -x -C "$work/src"
-    (cd "$work/src" && ci/build-apk.sh release)
-    cp "$work/src/out/catberry-android.apk" "$work/files/"
-    podman run --rm -v "$work/files:/f:ro" localhost/catberry-apk apksigner verify /f/catberry-android.apk
+    (cd "$work/src" && ci/build-apk.sh release "$module")
+    cp "$work/src/out/$apk" "$work/files/"
+    podman run --rm -v "$work/files:/f:ro" localhost/catberry-apk apksigner verify "/f/$apk"
     (cd "$work/files" && sha256sum -- * >SHA256SUMS && cat SHA256SUMS)
     if [ "$publish" = no ]; then echo "== not published (--no-publish); files in $work/files"; exit 0; fi
     echo "== publish $tag"
     (cd "$work/files" && gh release create "$tag" -R "$repo" --target "$sha" \
-        --title "catberry for Android $version" --notes "catberry for Android $version" --latest=false -- *)
+        --title "$title $version" --notes "$title $version" --latest=false -- *)
     exit 0
-fi
+esac
 pkgbuild=$(git show "$sha:packaging/arch/PKGBUILD")
 version=$(sed -n 's/^pkgver=//p' <<<"$pkgbuild")
 rel=$(sed -n 's/^pkgrel=//p' <<<"$pkgbuild")
