@@ -88,6 +88,7 @@ void inject(Cdp &cdp) {
     cdp.call("Runtime.enable");
     cdp.call("Page.enable");
     cdp.call("Runtime.addBinding", {{"name", "__spotifyaoCall"}});
+    cdp.call("Runtime.addBinding", {{"name", "__spotifyaoReload"}});  // Ctrl+R
     cdp.call("Page.addScriptToEvaluateOnNewDocument", {{"source", kAddonBundle}});
     cdp.call("Fetch.enable", {{"patterns", json::array({{{"urlPattern", "https://xpui.app.spotify.com/spotifyao/*"},
                                                           {"requestStage", "Request"}}})}});
@@ -133,6 +134,9 @@ void serve(Cdp &cdp, Store &store) {
         if (method == "Runtime.bindingCalled" && params.value("name", "") == "__spotifyaoCall") {
             std::string payload = params.value("payload", "");
             std::thread([&cdp, &store, payload] { handleCall(cdp, store, payload); }).detach();
+        } else if (method == "Runtime.bindingCalled" && params.value("name", "") == "__spotifyaoReload") {
+            logf("Ctrl+R: reloading Spotify");
+            cdp.send("Page.reload", json::object());
         } else if (method == "Fetch.requestPaused") {
             serveCover(cdp, store.paths(), params);
         }

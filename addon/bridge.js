@@ -64,11 +64,14 @@ const SAO = (globalThis.__spotifyaoLib ??= {});
         else document.addEventListener('DOMContentLoaded', addStyle, { once: true });
     }
 
-    // Ctrl+R reloads Spotify's whole window (spotifyao comes back with it).
+    // Ctrl+R reloads Spotify's whole window, like Discord's (spotifyao comes
+    // back with it). Spotify ignores the page reloading itself, so the helper
+    // reloads it from outside, the way DevTools does.
     if (typeof window.addEventListener === 'function') window.addEventListener('keydown', e => {
         if (!SAO.isReloadKey?.(e)) return;
         e.preventDefault();
         e.stopPropagation();
-        location.reload();
+        if (typeof window.__spotifyaoReload === 'function') window.__spotifyaoReload('');
+        else location.reload();
     }, true);
 }
