@@ -24,6 +24,8 @@ import io.github.catdesufr.catberry.install.InstallResult
 import io.github.catdesufr.catberry.install.ModInstaller
 import io.github.catdesufr.catberry.install.SafModsDir
 import io.github.catdesufr.catberry.install.SelfUpdater
+import io.github.catdesufr.catberry.install.SongError
+import io.github.catdesufr.catberry.install.SongSaver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +87,43 @@ class AppState(app: Application) : AndroidViewModel(app) {
     }
 
     fun consumeMessage() { _message.value = null }
+    fun say(text: String) { _message.value = text }
+
+    // ------------------------------------------------------------ spotifyao
+
+    /** Songs saved this session, newest first (shown under the spotifyao section). */
+    private val _saved = MutableStateFlow<List<String>>(emptyList())
+    val saved: StateFlow<List<String>> = _saved
+
+    private fun songJob(work: suspend ((String) -> Unit) -> List<String>) = viewModelScope.launch {
+        if (_busy.value != null) {
+            _message.value = "Wait for the current task to finish."
+            return@launch
+        }
+        _busy.value = "Starting..."
+        try {
+            val names = work { _busy.value = it }
+            _saved.value = names.reversed() + _saved.value
+            _message.value = if (names.size == 1) "Saved ${names[0]} to Music/${SongSaver.FOLDER}" else "Saved ${names.size} songs to Music/${SongSaver.FOLDER}"
+        } catch (e: SongError) {
+            _message.value = e.message
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            _message.value = "Couldn't save the song: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            _busy.value = null
+        }
+    }
+
+    fun saveSoundCloud(link: String) = songJob { progress -> listOf(SongSaver.fromSoundCloud(ctx, link, progress)) }
+
+    fun saveFiles(uris: List<Uri>) = songJob { progress ->
+        val names = mutableListOf<String>()
+        uris.forEachIndexed { i, u ->
+            names += SongSaver.fromFile(ctx, u) { p -> progress(if (uris.size > 1) "(${i + 1}/${uris.size}) $p" else p) }
+        }
+        names
+    }
 
     /** The newest cbmm release that has an Android build. */
     fun newestCbmm(): Release? =

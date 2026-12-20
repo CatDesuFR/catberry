@@ -26,6 +26,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -151,7 +157,6 @@ private fun UpdateRow(name: String, have: String?, latest: String?, update: Bool
 private data class PcTool(val id: String, val name: String, val what: String)
 
 private val pcTools = listOf(
-    PcTool("spotifyao", "spotifyao", "Spotify add-ons: import songs, SoundCloud links, local edits, themes."),
     PcTool("vskm", "vskm", "Vencord plugins for Vesktop."),
     PcTool("ac", "ac", "Autoclicker: clicks, scrolls or presses a key at the rate you choose."),
     PcTool("mtools", "mtools", "Macro recorder, background hotkey macros and quick click."),
@@ -197,6 +202,7 @@ fun ToolsScreen(state: AppState, pickFolder: () -> Unit) {
                 }
             }
         }
+        item { SpotifyaoSection(state, busy == null) }
         items(pcTools, key = { it.id }) { t ->
             Card(
                 Modifier.fillMaxWidth().clickable { ctx.open("https://github.com/$REPO/tree/${t.id}#readme") },
@@ -214,5 +220,53 @@ fun ToolsScreen(state: AppState, pickFolder: () -> Unit) {
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+/** spotifyao on the phone: SoundCloud songs and audio files become MP3s Spotify can play. */
+@Composable
+private fun SpotifyaoSection(state: AppState, idle: Boolean) {
+    val ctx = LocalContext.current
+    val saved by state.saved.collectAsState()
+    var link by rememberSaveable { mutableStateOf("") }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) state.saveFiles(uris)
+    }
+    // Android 9 and older: writing to Music needs the storage permission.
+    val needsPermission = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) pending?.invoke() else state.say("catberry needs storage access to save songs to Music.")
+        pending = null
+    }
+    fun withStorage(action: () -> Unit) {
+        val granted = !needsPermission || androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx, android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) action() else {
+            pending = action
+            permission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+    Section("spotifyao  ·  Songs For Spotify") {
+        Text("Save SoundCloud songs and your own audio files as MP3s (with title, artist and cover) in Music/${io.github.catdesufr.catberry.install.SongSaver.FOLDER}.",
+            style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(
+            value = link,
+            onValueChange = { link = it },
+            label = { Text("SoundCloud link") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { withStorage { state.saveSoundCloud(link.trim()); link = "" } }, enabled = idle && link.isNotBlank()) { Text("Save Song") }
+            OutlinedButton(onClick = { withStorage { files.launch(arrayOf("audio/*")) } }, enabled = idle) { Text("Add Audio Files") }
+        }
+        Text("Tip: in the SoundCloud app, tap Share on a song and pick catberry.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "To play them in Spotify: Settings → turn on \"Show audio files from this device\". They appear in Your Library → Local Files; add them to playlists from there.",
+            color = Color.Gray, style = MaterialTheme.typography.bodySmall,
+        )
+        saved.take(5).forEach { Text("✓ $it", style = MaterialTheme.typography.bodySmall) }
     }
 }
