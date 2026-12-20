@@ -1,12 +1,19 @@
 #!/bin/sh
-# Builds the catberry Android app in podman: ci/build-apk.sh [debug|release|test]
-#   debug    out/catberry-android.apk (debug-signed)
+# Builds the catberry Android apps in podman: ci/build-apk.sh [debug|release|test] [app|ac|mtools]
+#   app (default) out/catberry-android.apk; ac out/catberry-ac.apk; mtools out/catberry-mtools.apk
+#   debug    debug-signed
 #   release  out/catberry-android.apk signed with ~/.config/catberry/android-key.jks
 #            (made on first use; back it up: losing it means users must
 #            uninstall the app to update it)
 #   test     the JVM unit tests
 set -eu
 mode=${1:-debug}
+module=${2:-app}
+case "$module" in
+    app) out=catberry-android.apk ;;
+    ac|mtools) out=catberry-$module.apk ;;
+    *) echo "usage: $0 [debug|release|test] [app|ac|mtools]" >&2; exit 2 ;;
+esac
 here=$(cd "$(dirname "$0")/.." && pwd)
 cache="$HOME/.cache/catberry-apk"
 mkdir -p "$cache/gradle" "$here/out"
@@ -39,13 +46,13 @@ if [ "$mode" = release ]; then
 fi
 
 case "$mode" in
-    debug) task=assembleDebug; apk=app/build/outputs/apk/debug/app-debug.apk ;;
-    release) task=assembleRelease; apk=app/build/outputs/apk/release/app-release.apk ;;
-    test) task=testDebugUnitTest; apk="" ;;
-    *) echo "usage: $0 [debug|release|test]" >&2; exit 2 ;;
+    debug) task=":$module:assembleDebug"; apk=$module/build/outputs/apk/debug/$module-debug.apk ;;
+    release) task=":$module:assembleRelease"; apk=$module/build/outputs/apk/release/$module-release.apk ;;
+    test) task=testDebugUnitTest; apk="" ;;  # every module's tests
+    *) echo "usage: $0 [debug|release|test] [app|ac|mtools]" >&2; exit 2 ;;
 esac
 
 # shellcheck disable=SC2086
 podman run --rm -v "$here:/src" -v "$cache/gradle:/root/.gradle" $keyargs -w /src localhost/catberry-apk \
     gradle --no-daemon -q "$task"
-[ -z "$apk" ] || { cp "$here/$apk" "$here/out/catberry-android.apk"; echo "Built out/catberry-android.apk ($mode)"; }
+[ -z "$apk" ] || { cp "$here/$apk" "$here/out/$out"; echo "Built out/$out ($mode)"; }

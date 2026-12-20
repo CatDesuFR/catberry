@@ -68,6 +68,7 @@ fun CatberryApp(state: AppState = viewModel()) = CatberryTheme {
     // Geode may have been installed, or the mod changed, while we were away.
     LifecycleResumeEffect(Unit) {
         state.refreshMod()
+        state.recheckInstalled()
         onPauseOrDispose { }
     }
 

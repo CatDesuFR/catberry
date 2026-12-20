@@ -158,8 +158,6 @@ private data class PcTool(val id: String, val name: String, val what: String)
 
 private val pcTools = listOf(
     PcTool("vskm", "vskm", "Vencord plugins for Vesktop."),
-    PcTool("ac", "ac", "Autoclicker: clicks, scrolls or presses a key at the rate you choose."),
-    PcTool("mtools", "mtools", "Macro recorder, background hotkey macros and quick click."),
     PcTool("roof-carton-engine", "roofce", "Wallpaper manager for Linux on Wayland: live videos and more."),
     PcTool("scan", "scan", "PC check for cheats (Windows)."),
 )
@@ -203,6 +201,7 @@ fun ToolsScreen(state: AppState, pickFolder: () -> Unit) {
             }
         }
         item { SpotifyaoSection(state, busy == null) }
+        items(io.github.catdesufr.catberry.install.PHONE_TOOLS, key = { it.id }) { app -> PhoneToolCard(state, app, busy == null) }
         items(pcTools, key = { it.id }) { t ->
             Card(
                 Modifier.fillMaxWidth().clickable { ctx.open("https://github.com/$REPO/tree/${t.id}#readme") },
@@ -268,5 +267,32 @@ private fun SpotifyaoSection(state: AppState, idle: Boolean) {
             color = Color.Gray, style = MaterialTheme.typography.bodySmall,
         )
         saved.take(5).forEach { Text("✓ $it", style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** ac and mtools: separate apps catberry installs, updates and opens. */
+@Composable
+private fun PhoneToolCard(state: AppState, app: io.github.catdesufr.catberry.install.PhoneApp, idle: Boolean) {
+    val ctx = LocalContext.current
+    val releases by state.releases.collectAsState()
+    val tick by state.installedTick.collectAsState()
+    val newest = remember(releases) { state.newestOf(app)?.let { versionOf(it.tag) } }
+    val have = remember(tick) { io.github.catdesufr.catberry.install.SelfUpdater.installedVersion(ctx, app.pkg) }
+    val update = have != null && newest != null && io.github.catdesufr.catberry.data.compareVersions(newest, have) > 0
+    Section("${app.name}  ·  ${if (app.id == "ac") "Autoclicker" else "Macros"}") {
+        Text(app.what + " Also on PC.", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Installed: ${have ?: "no"}   ·   Newest: ${newest ?: "none yet"}",
+            color = Color.Gray, style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                have == null -> Button(onClick = { state.installApk(ctx, app) }, enabled = idle && newest != null) { Text("Install") }
+                update -> Button(onClick = { state.installApk(ctx, app) }, enabled = idle) { Text("Update") }
+            }
+            if (have != null) OutlinedButton(onClick = {
+                ctx.packageManager.getLaunchIntentForPackage(app.pkg)?.let { ctx.startActivity(it) }
+            }) { Text("Open") }
+        }
     }
 }

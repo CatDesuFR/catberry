@@ -226,11 +226,21 @@ class AppState(app: Application) : AndroidViewModel(app) {
         refreshMod()
     }
 
-    fun updateApp(activity: Context) = viewModelScope.launch {
-        val release = newestApp() ?: return@launch
-        _busy.value = "Downloading catberry ${versionOf(release.tag)}..."
+    fun updateApp(activity: Context) = installApk(activity, io.github.catdesufr.catberry.install.SELF)
+
+    /** The newest release of a phone app (ac-android-v..., mtools-android-v...). */
+    fun newestOf(app: io.github.catdesufr.catberry.install.PhoneApp): Release? = newest(_releases.value, app.tagPrefix)
+
+    /** Bumped after returning to the app, so installed versions are read again. */
+    private val _installedTick = MutableStateFlow(0)
+    val installedTick: StateFlow<Int> = _installedTick
+    fun recheckInstalled() { _installedTick.value++ }
+
+    fun installApk(activity: Context, app: io.github.catdesufr.catberry.install.PhoneApp) = viewModelScope.launch {
+        val release = newestOf(app) ?: run { _message.value = "No release of ${app.name} for Android yet"; return@launch }
+        _busy.value = "Downloading ${app.name} ${versionOf(release.tag)}..."
         val result = try {
-            SelfUpdater.update(activity, release, sums(release))
+            SelfUpdater.update(activity, release, sums(release), app.asset)
         } catch (e: Exception) {
             SelfUpdater.Result.Failed("Couldn't reach GitHub")
         }

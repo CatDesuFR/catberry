@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "catberry"
-include(":app")
+include(":app", ":touch", ":ac", ":mtools")

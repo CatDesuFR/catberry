@@ -14,6 +14,7 @@ Get the APK from the newest `android-v*` release.
 
 ```
 ci/build-apk.sh debug     # out/catberry-android.apk
+ci/build-apk.sh debug ac  # out/catberry-ac.apk (mtools: out/catberry-mtools.apk)
 ci/build-apk.sh test      # unit tests
 ci/build-apk.sh release   # signed with ~/.config/catberry/android-key.jks
 ```
