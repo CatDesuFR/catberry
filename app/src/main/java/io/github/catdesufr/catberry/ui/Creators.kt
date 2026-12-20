@@ -22,8 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +35,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,15 +70,20 @@ fun CreatorsScreen(state: AppState) {
     val creators by state.creators.collectAsState()
     val failed by state.creatorsFailed.collectAsState()
     var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var muted by rememberSaveable { mutableStateOf(false) }
     val selected = creators.firstOrNull { it.name == open }
+    // The open profile's song, else the first creator's: one plays while this tab is open.
+    val songOf = selected?.takeIf { it.song != null } ?: creators.firstOrNull { it.song != null }
+    songOf?.song?.let { CreatorSong(it, muted) }
     if (selected != null) {
         BackHandler { open = null }
-        ProfileScreen(selected) { open = null }
+        ProfileScreen(selected, muted, onMute = { muted = !muted }) { open = null }
         return
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { OfflineBanner(state) }
         item { Text("Creators", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        songOf?.let { c -> item { SongRow(c.songTitle, muted) { muted = !muted } } }
         if (creators.isEmpty()) item {
             Text(if (failed) "Couldn't reach GitHub. Tap Check for updates on the Dashboard to try again." else "Loading profiles...", color = Color.Gray)
         }
@@ -101,8 +109,9 @@ private fun CreatorCard(c: Creator, onClick: () -> Unit) {
 }
 
 /** guns.lol style: the wallpaper fills the screen, a glassy card in the middle. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileScreen(c: Creator, onBack: () -> Unit) {
+fun ProfileScreen(c: Creator, muted: Boolean, onMute: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     Box(Modifier.fillMaxSize()) {
         Wallpaper(c.wallpaper, video = true)
@@ -121,10 +130,10 @@ fun ProfileScreen(c: Creator, onBack: () -> Unit) {
             Text(c.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
             if (c.handle.isNotEmpty()) Text("@${c.handle}", color = Color(0xFFCCC2E8))
             if (c.bio.isNotEmpty()) Text(c.bio, color = Color(0xFFE6E0F5), textAlign = TextAlign.Center)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 c.links.forEach { l -> OutlinedButton(onClick = { ctx.open(l.url) }) { Text(l.label, color = Color.White) } }
             }
-            c.song?.let { SongButton(it, c.songTitle) }
+            if (c.song != null) SongRow(c.songTitle, muted, onMute)
         }
     }
 }
@@ -181,41 +190,39 @@ private fun VideoWallpaper(url: String) {
     )
 }
 
-/** Plays only when tapped; stops when the profile closes. */
+/**
+ * The creator's song: plays by itself and loops while the Creators tab is on
+ * screen; stops when the tab closes (this leaves composition) and pauses while
+ * the app is in the background.
+ */
 @Composable
-private fun SongButton(url: String, title: String) {
+private fun CreatorSong(url: String, muted: Boolean) {
     val ctx = LocalContext.current
-    var playing by remember { mutableStateOf(false) }
     val player = remember(url) {
         ExoPlayer.Builder(ctx)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .build().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = Player.REPEAT_MODE_ALL
-            playWhenReady = false
+            playWhenReady = true
             prepare()
         }
     }
-    PauseInBackground(player, resume = false)
-    // Audio focus loss (a call, another app) pauses the player: keep the button in step.
-    DisposableEffect(player) {
-        val l = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying && !player.playWhenReady) playing = false }
-        }
-        player.addListener(l)
-        onDispose { player.removeListener(l); player.release() }
-    }
+    LaunchedEffect(player, muted) { player.volume = if (muted) 0f else 1f }
+    PauseInBackground(player, resume = true)
+    DisposableEffect(player) { onDispose { player.release() } }
+}
+
+/** Mute switch and the song's title. */
+@Composable
+private fun SongRow(title: String, muted: Boolean, onMute: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FilledIconButton(onClick = {
-            playing = !playing
-            if (playing) player.play() else player.pause()
-        }) {
-            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play")
+        FilledIconButton(onClick = onMute) {
+            Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = if (muted) "Unmute" else "Mute")
         }
-        if (title.isNotEmpty()) {
-            Spacer(Modifier.width(10.dp))
-            Text(title, color = Color.White)
-        }
+        Spacer(Modifier.width(10.dp))
+        Text((if (muted) "Muted: " else "Playing: ") + title.ifEmpty { "Song" }, color = Color.White)
     }
 }
 
