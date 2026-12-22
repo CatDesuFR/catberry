@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +38,7 @@ import io.github.catdesufr.catberry.install.GeodeFolder
 enum class Tab(val label: String, val icon: ImageVector) {
     Dashboard("Dashboard", Icons.Filled.Dashboard),
     Tools("Tools", Icons.Filled.Extension),
+    Songs("spotifyao", Icons.Filled.MusicNote),
     Creators("Creators", Icons.Filled.People),
 }
 
@@ -56,6 +58,9 @@ fun CatberryApp(state: AppState = viewModel()) = CatberryTheme {
             state.consumeMessage()
         }
     }
+    // A song shared from the SoundCloud app: the spotifyao tab saves it.
+    val shared by io.github.catdesufr.catberry.spotifyao.SpotifyaoShare.shared.collectAsState()
+    LaunchedEffect(shared) { if (shared != null) tab = Tab.Songs }
     // Geode may have been installed, or the mod changed, while we were away.
     LifecycleResumeEffect(Unit) {
         state.refreshMod()
@@ -87,6 +92,7 @@ fun CatberryApp(state: AppState = viewModel()) = CatberryTheme {
                 when (tab) {
                     Tab.Dashboard -> DashboardScreen(state)
                     Tab.Tools -> ToolsScreen(state) { picker.launch(GeodeFolder.pickIntent()) }
+                    Tab.Songs -> io.github.catdesufr.catberry.spotifyao.SpotifyaoTab()
                     Tab.Creators -> CreatorsScreen(state)
                 }
             }

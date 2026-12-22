@@ -14,8 +14,6 @@ data class PhoneApp(val id: String, val name: String, val pkg: String, val tagPr
 
 val SELF = PhoneApp("app", "catberry app", "io.github.catdesufr.catberry", "android", "catberry-android.apk", "")
 val PHONE_TOOLS = listOf(
-    PhoneApp("spotifyao", "spotifyao", "io.github.catdesufr.catberry.spotifyao", "spotifyao-android", "catberry-spotifyao.apk",
-        "Saves SoundCloud songs and your audio files as MP3s Spotify can play, and edits their title, artist and cover.", "Songs For Spotify"),
     PhoneApp("ac", "ac", "io.github.catdesufr.catberry.ac", "ac-android", "catberry-ac.apk",
         "Autoclicker: taps one spot for you at the rate you choose.", "Autoclicker"),
     PhoneApp("mtools", "mtools", "io.github.catdesufr.catberry.mtools", "mtools-android", "catberry-mtools.apk",

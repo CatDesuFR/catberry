@@ -7,11 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,9 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -45,11 +38,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -78,44 +70,24 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import io.github.catdesufr.catberry.touch.CatTheme
 import io.github.catdesufr.catberry.touch.Section
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        takeShare(intent)
-        enableEdgeToEdge()
-        setContent { CatTheme { SpotifyaoApp() } }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        takeShare(intent)
-    }
-
-    private fun takeShare(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
-        intent.getStringExtra(Intent.EXTRA_TEXT)?.let { shared.value = it }
-        intent.action = null
-    }
-
-    companion object {
-        /** Text shared from another app (a SoundCloud link), waiting to be saved. */
-        val shared = MutableStateFlow<String?>(null)
-    }
+/** Text shared from another app (a SoundCloud link), waiting to be saved by the spotifyao tab. */
+object SpotifyaoShare {
+    val shared = MutableStateFlow<String?>(null)
 }
 
-private enum class Tab(val label: String) { Save("Save"), Library("Library"), About("About") }
+private enum class Page(val label: String) { Save("Save"), Library("Library"), About("About") }
 
+/** The spotifyao tab: saving songs, the library, and what it is. */
 @Composable
-private fun SpotifyaoApp() {
+fun SpotifyaoTab() {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("spotifyao", Context.MODE_PRIVATE) }
-    var tab by rememberSaveable { mutableStateOf(Tab.Save) }
+    var tab by rememberSaveable { mutableStateOf(Page.Save) }
     var busy by remember { mutableStateOf<String?>(null) }
     var noticeSeen by remember { mutableStateOf(prefs.getBoolean("notice", false)) }
     var libraryTick by remember { mutableStateOf(0) }
@@ -152,12 +124,12 @@ private fun SpotifyaoApp() {
         }
     }
 
-    val shared by MainActivity.shared.collectAsState()
+    val shared by SpotifyaoShare.shared.collectAsState()
     LaunchedEffect(shared, noticeSeen) {
         val text = shared ?: return@LaunchedEffect
         if (!noticeSeen) return@LaunchedEffect  // saved once the notice is read
-        MainActivity.shared.value = null
-        tab = Tab.Save
+        SpotifyaoShare.shared.value = null
+        tab = Page.Save
         saveLink(linkInSharedText(text) ?: text)
     }
 
@@ -170,7 +142,7 @@ private fun SpotifyaoApp() {
                     "spotifyao keeps songs on this phone only, for you to listen to. Only save songs you're allowed " +
                         "to: your own, ones the artist offers as a free download, or where personal copies are allowed " +
                         "where you live. When an artist has turned on SoundCloud's download, spotifyao uses it.\n\n" +
-                        "spotifyao isn't made by Spotify or SoundCloud.",
+                        "catberry and spotifyao aren't made by Spotify or SoundCloud.",
                 )
             },
             confirmButton = {
@@ -179,41 +151,22 @@ private fun SpotifyaoApp() {
         )
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = {
-                            Icon(
-                                when (t) {
-                                    Tab.Save -> Icons.Filled.Download
-                                    Tab.Library -> Icons.Filled.LibraryMusic
-                                    Tab.About -> Icons.Filled.Info
-                                },
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(t.label) },
-                    )
-                }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            TabRow(selectedTabIndex = tab.ordinal) {
+                Page.entries.forEach { t -> Tab(selected = tab == t, onClick = { tab = t }, text = { Text(t.label) }) }
             }
-        },
-    ) { inner ->
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(inner)) {
             busy?.let {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.White)
             }
             when (tab) {
-                Tab.Save -> SaveScreen(busy == null, saveLink, saveFiles, ::say)
-                Tab.Library -> LibraryScreen(libraryTick, ::say)
-                Tab.About -> AboutScreen()
+                Page.Save -> SaveScreen(busy == null, saveLink, saveFiles, ::say)
+                Page.Library -> LibraryScreen(libraryTick, ::say)
+                Page.About -> AboutScreen()
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -237,7 +190,6 @@ private fun SaveScreen(idle: Boolean, saveLink: (String) -> Unit, saveFiles: (Li
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("spotifyao", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
             Text("Songs for Spotify: saved as MP3s with title, artist and cover in Music/${SongSaver.FOLDER}.", color = Color.Gray)
         }
         item {
@@ -247,7 +199,7 @@ private fun SaveScreen(idle: Boolean, saveLink: (String) -> Unit, saveFiles: (Li
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 Button(onClick = { withStorage { saveLink(link.trim()); link = "" } }, enabled = idle && link.isNotBlank()) { Text("Save Song") }
-                Text("Or in the SoundCloud app: Share on a song, then spotifyao.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Text("Or in the SoundCloud app: Share on a song, then catberry.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             }
         }
         item {
@@ -332,7 +284,7 @@ private fun LibraryScreen(tick: Int, say: (String) -> Unit) {
         if (!canRead) item {
             Section("Songs From Before") {
                 Text(
-                    "To also show songs saved before spotifyao was (re)installed, it needs to see your music files.",
+                    "To also show songs saved before catberry was (re)installed, it needs to see your music files.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedButton(onClick = { askRead.launch(readPermission) }) { Text("Allow") }
@@ -450,19 +402,18 @@ private val licenses = listOf(
 @Composable
 private fun AboutScreen() {
     val ctx = LocalContext.current
-    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("spotifyao $version", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("spotifyao", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
             Text("Part of catberry, by CatDesu.", color = Color.Gray)
         }
         item {
             Section("Good To Know") {
                 Text(
-                    "spotifyao isn't made by, or connected to, Spotify or SoundCloud. Spotify is a trademark of " +
+                    "catberry and spotifyao aren't made by, or connected to, Spotify or SoundCloud. Spotify is a trademark of " +
                         "Spotify AB; SoundCloud is a trademark of SoundCloud Global Limited & Co. KG.\n\n" +
-                        "Songs stay on this phone; spotifyao uploads and shares nothing. Only save songs you're " +
+                        "Songs stay on this phone; nothing is uploaded or shared. Only save songs you're " +
                         "allowed to keep.",
                     style = MaterialTheme.typography.bodySmall,
                 )

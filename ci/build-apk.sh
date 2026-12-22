@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the catberry Android apps in podman: ci/build-apk.sh [debug|release|test] [app|ac|mtools|spotifyao]
+# Builds the catberry Android apps in podman: ci/build-apk.sh [debug|release|test] [app|ac|mtools]
 #   app (default) out/catberry-android.apk; ac out/catberry-ac.apk; mtools out/catberry-mtools.apk
 #   debug    debug-signed
 #   release  out/catberry-android.apk signed with ~/.config/catberry/android-key.jks
@@ -11,8 +11,8 @@ mode=${1:-debug}
 module=${2:-app}
 case "$module" in
     app) out=catberry-android.apk ;;
-    ac|mtools|spotifyao) out=catberry-$module.apk ;;
-    *) echo "usage: $0 [debug|release|test] [app|ac|mtools|spotifyao]" >&2; exit 2 ;;
+    ac|mtools) out=catberry-$module.apk ;;
+    *) echo "usage: $0 [debug|release|test] [app|ac|mtools]" >&2; exit 2 ;;
 esac
 here=$(cd "$(dirname "$0")/.." && pwd)
 cache="$HOME/.cache/catberry-apk"
@@ -49,7 +49,7 @@ case "$mode" in
     debug) task=":$module:assembleDebug"; apk=$module/build/outputs/apk/debug/$module-debug.apk ;;
     release) task=":$module:assembleRelease"; apk=$module/build/outputs/apk/release/$module-release.apk ;;
     test) task=testDebugUnitTest; apk="" ;;  # every module's tests
-    *) echo "usage: $0 [debug|release|test] [app|ac|mtools|spotifyao]" >&2; exit 2 ;;
+    *) echo "usage: $0 [debug|release|test] [app|ac|mtools]" >&2; exit 2 ;;
 esac
 
 # shellcheck disable=SC2086
