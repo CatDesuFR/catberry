@@ -1,4 +1,4 @@
-package io.github.catdesufr.catberry.data
+package io.github.catdesufr.catberry.spotifyao
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -60,6 +60,8 @@ data class TrackInfo(
     val authorization: String?,
     val stream: Stream?,  // null: nothing the phone can save (Opus only)
     val previewOnly: Boolean = false,  // Go+: only a 30-second preview is handed out
+    val id: Long = 0,
+    val officialDownload: Boolean = false,  // the artist allows downloading their file
 )
 
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -81,7 +83,12 @@ fun parseTrack(json: JsonObject): TrackInfo? {
     val stream = find("progressive", "audio/mpeg")?.let { Stream(it, StreamKind.Mp3File) }
         ?: find("hls", "audio/mpeg")?.let { Stream(it, StreamKind.Mp3Hls) }
         ?: find("hls", "audio/mp4")?.let { Stream(it, StreamKind.AacHls) }
-    return TrackInfo(title, artist, art, json.str("track_authorization"), stream, previewOnly = json.str("policy") == "SNIP")
+    return TrackInfo(
+        title, artist, art, json.str("track_authorization"), stream,
+        previewOnly = json.str("policy") == "SNIP",
+        id = json.str("id")?.toLongOrNull() ?: 0,
+        officialDownload = json.str("downloadable") == "true" && json.str("has_downloads_left") != "false",
+    )
 }
 
 /**

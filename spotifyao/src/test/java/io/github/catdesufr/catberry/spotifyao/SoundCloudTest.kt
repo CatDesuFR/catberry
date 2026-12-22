@@ -1,4 +1,4 @@
-package io.github.catdesufr.catberry.data
+package io.github.catdesufr.catberry.spotifyao
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -86,6 +86,16 @@ class SoundCloudTest {
             ) as JsonObject,
         )!!
         assertEquals(Stream("https://aac160", StreamKind.AacHls), t.stream)
+    }
+
+    @Test fun officialDownload() {
+        // The artist turned on downloads: the file they uploaded is used, not the stream.
+        val on = parseTrack(Json.parseToJsonElement("""{"id":123,"title":"T","downloadable":true,"has_downloads_left":true,"user":{"username":"u"},"media":{"transcodings":[]}}""") as JsonObject)!!
+        assertEquals(123L, on.id)
+        assertTrue(on.officialDownload)
+        val used = parseTrack(Json.parseToJsonElement("""{"id":5,"title":"T","downloadable":true,"has_downloads_left":false,"user":{"username":"u"}}""") as JsonObject)!!
+        assertTrue(!used.officialDownload)  // download limit reached
+        assertTrue(!parseTrack(track)!!.officialDownload)
     }
 
     @Test fun goPlusPreview() {

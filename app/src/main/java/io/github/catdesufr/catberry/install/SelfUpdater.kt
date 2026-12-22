@@ -10,14 +10,16 @@ import io.github.catdesufr.catberry.data.sha256
 import java.io.File
 
 /** A phone app catberry installs: the app itself, and the ac and mtools apps. */
-data class PhoneApp(val id: String, val name: String, val pkg: String, val tagPrefix: String, val asset: String, val what: String)
+data class PhoneApp(val id: String, val name: String, val pkg: String, val tagPrefix: String, val asset: String, val what: String, val title: String = "")
 
 val SELF = PhoneApp("app", "catberry app", "io.github.catdesufr.catberry", "android", "catberry-android.apk", "")
 val PHONE_TOOLS = listOf(
+    PhoneApp("spotifyao", "spotifyao", "io.github.catdesufr.catberry.spotifyao", "spotifyao-android", "catberry-spotifyao.apk",
+        "Saves SoundCloud songs and your audio files as MP3s Spotify can play, and edits their title, artist and cover.", "Songs For Spotify"),
     PhoneApp("ac", "ac", "io.github.catdesufr.catberry.ac", "ac-android", "catberry-ac.apk",
-        "Autoclicker: taps one spot for you at the rate you choose."),
+        "Autoclicker: taps one spot for you at the rate you choose.", "Autoclicker"),
     PhoneApp("mtools", "mtools", "io.github.catdesufr.catberry.mtools", "mtools-android", "catberry-mtools.apk",
-        "Macros: records taps and swipes, plays them once or on repeat."),
+        "Macros: records taps and swipes, plays them once or on repeat.", "Macros"),
 )
 
 /** Installs or updates an APK: download it, check it, hand it to Android's installer. */

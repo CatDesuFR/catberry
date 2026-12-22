@@ -1,4 +1,4 @@
-package io.github.catdesufr.catberry.install
+package io.github.catdesufr.catberry.spotifyao
 
 import android.content.ContentValues
 import android.content.Context
@@ -11,16 +11,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import io.github.catdesufr.catberry.data.LinkCheck
-import io.github.catdesufr.catberry.data.StreamKind
-import io.github.catdesufr.catberry.data.TrackInfo
-import io.github.catdesufr.catberry.data.assetScripts
-import io.github.catdesufr.catberry.data.checkSoundCloudLink
-import io.github.catdesufr.catberry.data.findClientId
-import io.github.catdesufr.catberry.data.hlsSegments
-import io.github.catdesufr.catberry.data.id3Tag
-import io.github.catdesufr.catberry.data.parseTrack
-import io.github.catdesufr.catberry.data.songFileName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -51,6 +41,10 @@ object SongSaver {
     const val FOLDER = "spotifyao"
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
     private var clientId: String? = null
+    private val http = okhttp3.OkHttpClient.Builder()
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 
     // ------------------------------------------------------------ SoundCloud
 
@@ -69,13 +63,28 @@ object SongSaver {
             url = (checkSoundCloudLink(final) as? LinkCheck.Ok)?.url ?: throw SongError("That short link doesn't lead to a song.")
         }
         val track = resolve(url)
-        if (track.previewOnly) throw SongError("SoundCloud only gives a 30-second preview of \"${track.title}\" (Go+), so it can't be saved.")
-        val stream = track.stream ?: throw SongError("SoundCloud doesn't offer \"${track.title}\" in a form the phone can save.")
-        val media = json(withKey(stream.url, track)).str("url") ?: throw IOException("SoundCloud gave no audio address")
-
         val cover = track.artwork?.let { runCatching { bytes(it) }.getOrNull() }
         val tmp = File.createTempFile("song", ".bin", ctx.cacheDir)
         val mp3 = File.createTempFile("song", ".mp3", ctx.cacheDir)
+        // The artist's own download first: the file they chose to share.
+        if (track.officialDownload && track.id != 0L) {
+            val official = runCatching {
+                val link = json("https://api-v2.soundcloud.com/tracks/${track.id}/download?client_id=$clientId").str("redirectUri")
+                    ?: throw IOException("no download link")
+                progress("Downloading ${track.title} (the artist's download)...")
+                download(link, tmp)
+                if (looksLikeMp3(tmp)) tmp.copyTo(mp3, overwrite = true)
+                else FileOutputStream(mp3).use { out -> transcode({ setDataSource(tmp.path) }, out) { progress("Converting to MP3... $it%") } }
+                progress("Saving...")
+                save(ctx, songFileName(track.artist, track.title), track.title, track.artist, cover, mp3)
+            }
+            tmp.delete()
+            official.getOrNull()?.let { mp3.delete(); return@withContext it }
+            // Didn't work (limit reached, odd format): fall back to the stream.
+        }
+        if (track.previewOnly) throw SongError("SoundCloud only gives a 30-second preview of \"${track.title}\" (Go+), so it can't be saved.")
+        val stream = track.stream ?: throw SongError("SoundCloud doesn't offer \"${track.title}\" in a form the phone can save.")
+        val media = json(withKey(stream.url, track)).str("url") ?: throw IOException("SoundCloud gave no audio address")
         try {
             when (stream.kind) {
                 StreamKind.Mp3File -> {
@@ -101,7 +110,7 @@ object SongSaver {
             val id = clientId ?: findKey().also { clientId = it }
             val api = "https://api-v2.soundcloud.com/resolve".toHttpUrl().newBuilder()
                 .addQueryParameter("url", url).addQueryParameter("client_id", id).build().toString()
-            val r = Downloader.client.newCall(Request.Builder().url(api).header("User-Agent", UA).build()).execute()
+            val r = http.newCall(Request.Builder().url(api).header("User-Agent", UA).build()).execute()
             r.use {
                 when {
                     it.code == 401 || it.code == 403 -> clientId = null  // the key changed: find the new one once
@@ -148,12 +157,18 @@ object SongSaver {
     }
 
     private fun get(url: String): okhttp3.Response {
-        val r = Downloader.client.newCall(Request.Builder().url(url).header("User-Agent", UA).build()).execute()
+        val r = http.newCall(Request.Builder().url(url).header("User-Agent", UA).build()).execute()
         if (!r.isSuccessful) {
             r.close()
             throw IOException("HTTP ${r.code}")
         }
         return r
+    }
+
+    /** An MP3 starts with an ID3 tag or an MPEG audio frame. */
+    private fun looksLikeMp3(f: File): Boolean = f.inputStream().use { i ->
+        val h = ByteArray(3)
+        i.read(h) == 3 && (String(h, Charsets.ISO_8859_1) == "ID3" || ((h[0].toInt() and 0xFF) == 0xFF && (h[1].toInt() and 0xE0) == 0xE0))
     }
 
     private fun bytes(url: String): ByteArray = get(url).use { it.body!!.bytes() }
@@ -296,9 +311,9 @@ object SongSaver {
             }
         }
 
-    private fun isJpeg(b: ByteArray) = b.size > 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
+    internal fun isJpeg(b: ByteArray) = b.size > 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()
 
-    private fun skipId3(input: InputStream) {
+    internal fun skipId3(input: InputStream) {
         input.mark(10)
         val h = ByteArray(10)
         if (input.read(h) == 10 && h[0] == 'I'.code.toByte() && h[1] == 'D'.code.toByte() && h[2] == '3'.code.toByte()) {

@@ -200,7 +200,6 @@ fun ToolsScreen(state: AppState, pickFolder: () -> Unit) {
                 }
             }
         }
-        item { SpotifyaoSection(state, busy == null) }
         items(io.github.catdesufr.catberry.install.PHONE_TOOLS, key = { it.id }) { app -> PhoneToolCard(state, app, busy == null) }
         items(pcTools, key = { it.id }) { t ->
             Card(
@@ -222,55 +221,7 @@ fun ToolsScreen(state: AppState, pickFolder: () -> Unit) {
     }
 }
 
-/** spotifyao on the phone: SoundCloud songs and audio files become MP3s Spotify can play. */
-@Composable
-private fun SpotifyaoSection(state: AppState, idle: Boolean) {
-    val ctx = LocalContext.current
-    val saved by state.saved.collectAsState()
-    var link by rememberSaveable { mutableStateOf("") }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) state.saveFiles(uris)
-    }
-    // Android 9 and older: writing to Music needs the storage permission.
-    val needsPermission = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) pending?.invoke() else state.say("catberry needs storage access to save songs to Music.")
-        pending = null
-    }
-    fun withStorage(action: () -> Unit) {
-        val granted = !needsPermission || androidx.core.content.ContextCompat.checkSelfPermission(
-            ctx, android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (granted) action() else {
-            pending = action
-            permission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
-    }
-    Section("spotifyao  ·  Songs For Spotify") {
-        Text("Save SoundCloud songs and your own audio files as MP3s (with title, artist and cover) in Music/${io.github.catdesufr.catberry.install.SongSaver.FOLDER}.",
-            style = MaterialTheme.typography.bodyMedium)
-        OutlinedTextField(
-            value = link,
-            onValueChange = { link = it },
-            label = { Text("SoundCloud link") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { withStorage { state.saveSoundCloud(link.trim()); link = "" } }, enabled = idle && link.isNotBlank()) { Text("Save Song") }
-            OutlinedButton(onClick = { withStorage { files.launch(arrayOf("audio/*")) } }, enabled = idle) { Text("Add Audio Files") }
-        }
-        Text("Tip: in the SoundCloud app, tap Share on a song and pick catberry.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-        Text(
-            "To play them in Spotify: Settings → turn on \"Show audio files from this device\". They appear in Your Library → Local Files; add them to playlists from there.",
-            color = Color.Gray, style = MaterialTheme.typography.bodySmall,
-        )
-        saved.take(5).forEach { Text("✓ $it", style = MaterialTheme.typography.bodySmall) }
-    }
-}
-
-/** ac and mtools: separate apps catberry installs, updates and opens. */
+/** spotifyao, ac and mtools: separate apps catberry installs, updates and opens. */
 @Composable
 private fun PhoneToolCard(state: AppState, app: io.github.catdesufr.catberry.install.PhoneApp, idle: Boolean) {
     val ctx = LocalContext.current
@@ -279,7 +230,7 @@ private fun PhoneToolCard(state: AppState, app: io.github.catdesufr.catberry.ins
     val newest = remember(releases) { state.newestOf(app)?.let { versionOf(it.tag) } }
     val have = remember(tick) { io.github.catdesufr.catberry.install.SelfUpdater.installedVersion(ctx, app.pkg) }
     val update = have != null && newest != null && io.github.catdesufr.catberry.data.compareVersions(newest, have) > 0
-    Section("${app.name}  ·  ${if (app.id == "ac") "Autoclicker" else "Macros"}") {
+    Section("${app.name}  ·  ${app.title}") {
         Text(app.what + " Also on PC.", style = MaterialTheme.typography.bodyMedium)
         Text(
             "Installed: ${have ?: "no"}   ·   Newest: ${newest ?: "none yet"}",

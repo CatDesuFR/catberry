@@ -1,4 +1,4 @@
-package io.github.catdesufr.catberry.install
+package io.github.catdesufr.catberry.spotifyao
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

@@ -56,15 +56,6 @@ fun CatberryApp(state: AppState = viewModel()) = CatberryTheme {
             state.consumeMessage()
         }
     }
-    // A song shared from the SoundCloud app: save it, and show where (Tools).
-    val shared by io.github.catdesufr.catberry.MainActivity.shared.collectAsState()
-    LaunchedEffect(shared) {
-        shared?.let { text ->
-            io.github.catdesufr.catberry.MainActivity.shared.value = null
-            tab = Tab.Tools
-            state.saveSoundCloud(io.github.catdesufr.catberry.data.linkInSharedText(text) ?: text)
-        }
-    }
     // Geode may have been installed, or the mod changed, while we were away.
     LifecycleResumeEffect(Unit) {
         state.refreshMod()

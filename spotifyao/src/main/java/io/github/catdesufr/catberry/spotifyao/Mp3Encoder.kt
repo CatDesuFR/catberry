@@ -1,4 +1,4 @@
-package io.github.catdesufr.catberry.install
+package io.github.catdesufr.catberry.spotifyao
 
 import de.sciss.jump3r.mp3.BRHist
 import de.sciss.jump3r.mp3.BitStream
