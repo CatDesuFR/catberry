@@ -2,7 +2,7 @@
 # Builds, tests and publishes one version of one catberry tool as a GitHub
 # Release, using podman containers on this PC. Same steps as
 # .github/workflows/release.yml (which needs GitHub Actions):
-#   ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]
+#   ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android|spotifyao-android> [--no-publish]
 # REF=<git ref> builds that ref instead of origin/<branch> (trial builds of
 # unpushed work; use with --no-publish).
 # scan signs its reports with a key kept out of the source code, in
@@ -12,7 +12,7 @@
 # android (the Android app, branch android) takes its version from VERSION and
 # ships catberry-android.apk, signed with ~/.config/catberry/android-key.jks.
 set -euo pipefail
-tool=${1:?usage: ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]}
+tool=${1:?usage: ci/release-local.sh <catberry|ac|mtools|roofce|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android|spotifyao-android> [--no-publish]}
 publish=yes
 [ "${2:-}" = --no-publish ] && publish=no
 
@@ -26,7 +26,7 @@ vskm) branch=vskm program=catberry-vskm ;;
 scan) branch=scan program=catberry-scan ;;
 spotifyao) branch=spotifyao program=catberry-spotifyao ;;
 android) branch=android program=catberry-android ;;
-ac-android|mtools-android) branch=android program=catberry-${tool%-android} ;;
+ac-android|mtools-android|spotifyao-android) branch=android program=catberry-${tool%-android} ;;
 *) echo "unknown tool $tool" >&2; exit 2 ;;
 esac
 
@@ -41,9 +41,9 @@ else
     sha=$(git rev-parse "origin/$branch")
 fi
 # The Android apps (branch android): one signed APK each, no distro packages.
-# android = the catberry app (VERSION); ac-android / mtools-android = the ac and
-# mtools apps (ac/VERSION, mtools/VERSION), installed and updated by the app.
-case "$tool" in android|ac-android|mtools-android)
+# android = the catberry app (VERSION); ac-android / mtools-android / spotifyao-android = the
+# phone apps (ac/VERSION, mtools/VERSION, spotifyao/VERSION), installed and updated by the app.
+case "$tool" in android|ac-android|mtools-android|spotifyao-android)
     case "$tool" in
         android) module=app vfile=VERSION apk=catberry-android.apk title="catberry for Android" ;;
         *) module=${tool%-android} vfile=$module/VERSION apk=catberry-$module.apk title="$module for Android" ;;
