@@ -1,7 +1,7 @@
 # catberry roofce — Roof Carton Engine
 
 A wallpaper manager for **Linux on Wayland** (KDE Plasma on Fedora, CachyOS,
-Garuda; also Hyprland and Sway), version **1.2.7**. Your wallpaper is drawn
+Garuda; also Hyprland and Sway), version **1.2.9**. Your wallpaper is drawn
 by roofce itself, as part of the desktop, not in a window: live videos,
 GIFs and pictures, with a Mond-style clock and a music player on top.
 
@@ -80,6 +80,9 @@ another app window is open), and start/stop.
 - **Wallpaper Engine**: if you own Wallpaper Engine on Steam, the Workshop
   wallpapers you subscribe to appear here, played straight from Steam's
   folder (no copy). Video wallpapers work; scene and web ones do not yet.
+- **ScreenPlay**: the same for ScreenPlay (free on Steam): its Workshop
+  wallpapers, from Steam's folder. Video and GIF wallpapers work; QML, web
+  and Godot ones do not yet.
 - **Online (free)**: live wallpapers from MotionBgs, Sucrose and X Live
   Wallpaper; pictures from Wallhaven, Wikimedia Commons, NASA and Bing (its
   daily pictures of the last two weeks, for your system's country), no
@@ -131,6 +134,17 @@ Popular free fonts for the clock, with suggested ones first and **Anurati**
 (the Mond font) on top. Click **Download** and a font is installed for you.
 Anurati and fonts from other sites: download them in the browser, then
 **Saved fonts → Import fonts...** (.ttf, .otf or a .zip).
+
+
+### App/Taskbar Tweaks (KDE Plasma)
+
+Tick a look for the **Taskbar** and one for **Apps**: **Transparent**
+(see-through), **Glassy** (see-through and blurred) or **Plastic** (frosted,
+milky). The taskbar look is a small Plasma theme that keeps your own theme
+and only changes what is behind the panel (its pop-ups too); the apps look is
+a KWin window rule, so text in apps is see-through as well. Blurring behind
+apps needs the [Better Blur DX](https://github.com/xarblu/kwin-effects-better-blur-dx)
+KWin add-on; roofce offers to install it. Untick to get your own look back.
 
 ## Where things are kept
 

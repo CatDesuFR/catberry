@@ -5,6 +5,8 @@
 #include "wallpaper.h"
 
 #include <QApplication>
+#include <QTimer>
+#include <QListWidget>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -76,6 +78,15 @@ int main(int argc, char **argv) {
         }
         MainWindow window;
         window.show();
+        // For checking the window's look: ROOFCE_SHOT=file.png [ROOFCE_PAGE=n] saves a picture and quits.
+        if (qEnvironmentVariableIsSet("ROOFCE_SHOT")) {
+            if (auto *nav = window.findChild<QListWidget *>("nav"))
+                nav->setCurrentRow(qEnvironmentVariableIntValue("ROOFCE_PAGE"));
+            QTimer::singleShot(1500, &window, [&window] {
+                window.grab().save(qEnvironmentVariable("ROOFCE_SHOT"));
+                QApplication::quit();
+            });
+        }
         return app.exec();
     }
     bool help = command == "-help" || command == "-h" || command == "--help";

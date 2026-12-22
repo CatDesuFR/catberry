@@ -1,5 +1,5 @@
 // The roofce window: Wallpaper (current wallpaper and its settings),
-// Library (uploads, Wallpaper Engine, online) and Upload.
+// Library (uploads, Wallpaper Engine, ScreenPlay, online) and Upload.
 #pragma once
 
 #include "fonts.h"
@@ -41,12 +41,13 @@ protected:
     void dropEvent(QDropEvent *event) override;
 
 private:
-    enum Source { Mine, WallpaperEngine, Online };
+    enum Source { Mine, WallpaperEngine, ScreenPlay, Online };
 
     QWidget *buildWallpaperPage();
     QWidget *buildLibraryPage();
     QWidget *buildUploadPage();
     QWidget *buildWidgetsPage();
+    QWidget *buildTweaksPage();
     QWidget *buildFontLibraryPage();
     QWidget *buildSavedFontsPage();
     void refreshFonts();

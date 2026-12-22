@@ -1,6 +1,6 @@
 // Wallpapers on this computer: the user's uploads and, when Wallpaper
-// Engine is owned on Steam, its Workshop wallpapers (read where Steam keeps
-// them, never copied).
+// Engine or ScreenPlay is owned on Steam, their Workshop wallpapers (read
+// where Steam keeps them, never copied).
 #pragma once
 
 #include <QList>
@@ -32,6 +32,13 @@ QString importFile(const QString &source, QString &error, bool move = false);
 bool wallpaperEngineInstalled();
 // Wallpaper Engine Workshop wallpapers the user is subscribed to.
 QList<Wallpaper> scanWallpaperEngine();
+
+// Whether ScreenPlay is installed in any Steam library.
+bool screenPlayInstalled();
+// ScreenPlay Workshop wallpapers the user is subscribed to.
+QList<Wallpaper> scanScreenPlay();
+// One ScreenPlay item: its folder's project.json (an empty id when there is none).
+Wallpaper readScreenPlayProject(const QString &dir, const QString &id);
 
 // A still frame of a video for the library, made with ffmpeg when it is
 // installed; cached. Empty when it cannot be made, or (with create false)

@@ -19,6 +19,7 @@
 namespace {
 
 const char *const kWallpaperEngineApp = "431960";
+const char *const kScreenPlayApp = "672870";
 
 const QStringList kImageTypes = {"png", "jpg", "jpeg", "webp", "bmp"};
 const QStringList kVideoTypes = {"mp4", "webm", "mkv", "mov", "avi", "m4v"};
@@ -142,6 +143,62 @@ QList<Wallpaper> scanWallpaperEngine() {
                                         : "Wallpaper Engine \"" + type + "\" wallpapers are not supported yet";
             }
             out << w;
+        }
+    }
+    return out;
+}
+
+bool screenPlayInstalled() {
+    for (const QString &lib : steamLibraries())
+        if (QFile::exists(lib + "/steamapps/appmanifest_" + kScreenPlayApp + ".acf")) return true;
+    return false;
+}
+
+Wallpaper readScreenPlayProject(const QString &dir, const QString &id) {
+    Wallpaper w;
+    QFile project(dir + "/project.json");
+    if (!project.open(QIODevice::ReadOnly)) return w;
+    QJsonObject json = QJsonDocument::fromJson(project.readAll()).object();
+    w.id = id;
+    w.title = json.value("title").toString(id);
+    for (const QJsonValue &tag : json.value("tags").toArray()) w.tags << tag.toString();
+    w.tags << json.value("description").toString();
+    // ScreenPlay shows previewThumbnail first, then preview.
+    for (const char *key : {"previewThumbnail", "preview"}) {
+        QString preview = json.value(key).toString();
+        if (!preview.isEmpty() && QFile::exists(dir + "/" + preview)) {
+            w.preview = dir + "/" + preview;
+            break;
+        }
+    }
+    QString type = json.value("type").toString();
+    QString file = json.value("file").toString();
+    if (type == "videoWallpaper" || type == "gifWallpaper") {
+        if (!file.isEmpty() && QFile::exists(dir + "/" + file)) {
+            w.file = dir + "/" + file;
+            w.kind = kindOfFile(w.file);
+            if (w.kind == Kind::Unsupported) w.note = "Its file type isn't supported";
+        } else {
+            w.note = "Its file is missing (Steam may still be downloading it)";
+        }
+    } else {
+        // qmlWallpaper, htmlWallpaper, godotWallpaper, websiteWallpaper, and widgets.
+        QString what = type;
+        what.remove("Wallpaper").remove("Widget");
+        what = what == "qml" || what == "html" ? what.toUpper() : what.isEmpty() ? QString("unknown") : what;
+        w.note = "ScreenPlay " + what + (type.endsWith("Widget") ? " widgets" : " wallpapers") + " are not supported yet";
+    }
+    if (w.kind == Kind::Unsupported) w.file.clear();
+    return w;
+}
+
+QList<Wallpaper> scanScreenPlay() {
+    QList<Wallpaper> out;
+    for (const QString &lib : steamLibraries()) {
+        QDir workshop(lib + "/steamapps/workshop/content/" + kScreenPlayApp);
+        for (const QString &id : workshop.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            Wallpaper w = readScreenPlayProject(workshop.filePath(id), id);
+            if (!w.id.isEmpty()) out << w;
         }
     }
     return out;

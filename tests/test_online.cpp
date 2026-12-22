@@ -1,11 +1,14 @@
 // Unit tests for the online sources' page readers (no network).
 #include "../src/online.h"
 #include "../src/linkimport.h"
+#include "../src/library.h"
+#include "../src/tweaks.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -140,6 +143,91 @@ int main(int argc, char **argv) {
     CHECK(odd == tmp.path() + "/out-odd.mp4");
     CHECK(QFile(odd).size() == 2000 && !QFileInfo(odd).isSymLink()); // the file, not the link
     CHECK(!QFile::exists(tmp.path() + "/out-odd.mp4.part"));
+
+    // ScreenPlay Workshop items (steamapps/workshop/content/672870/<id>/project.json).
+    {
+        QTemporaryDir sp;
+        auto item = [&](const QString &id, const QByteArray &json, const QStringList &files) {
+            QDir(sp.path()).mkpath(id);
+            QFile f(sp.path() + "/" + id + "/project.json");
+            f.open(QIODevice::WriteOnly);
+            f.write(json);
+            f.close();
+            for (const QString &name : files) {
+                QFile g(sp.path() + "/" + id + "/" + name);
+                g.open(QIODevice::WriteOnly);
+                g.write("x");
+            }
+            return sp.path() + "/" + id;
+        };
+        QString dir = item("101", R"({"title":"Rain City","type":"videoWallpaper","file":"rain.webm",
+            "previewThumbnail":"thumb.jpg","preview":"preview.jpg","tags":["city","rain"],"description":"wet"})",
+                           {"rain.webm", "thumb.jpg", "preview.jpg"});
+        Wallpaper w = readScreenPlayProject(dir, "101");
+        CHECK(w.id == "101" && w.title == "Rain City");
+        CHECK(w.kind == Kind::Video && w.file == dir + "/rain.webm");
+        CHECK(w.preview == dir + "/thumb.jpg"); // the thumbnail is preferred, like ScreenPlay
+        CHECK(w.tags.contains("rain") && w.tags.contains("wet"));
+
+        dir = item("102", R"({"title":"Cat","type":"gifWallpaper","file":"cat.gif","preview":"p.png"})", {"cat.gif", "p.png"});
+        w = readScreenPlayProject(dir, "102");
+        CHECK(w.kind == Kind::Gif && w.preview == dir + "/p.png");
+
+        dir = item("103", R"({"title":"Clock","type":"qmlWallpaper","file":"main.qml"})", {"main.qml"});
+        w = readScreenPlayProject(dir, "103");
+        CHECK(w.kind == Kind::Unsupported && w.file.isEmpty() && w.note.contains("QML"));
+
+        dir = item("104", R"({"title":"Gone","type":"videoWallpaper","file":"missing.mp4"})", {});
+        w = readScreenPlayProject(dir, "104");
+        CHECK(w.kind == Kind::Unsupported && w.note.contains("missing"));
+
+        dir = item("105", R"({"type":"videoWallpaper","file":"a.mp4"})", {"a.mp4"});
+        CHECK(readScreenPlayProject(dir, "105").title == "105"); // no title: the Workshop id
+        CHECK(readScreenPlayProject(sp.path() + "/nothing", "9").id.isEmpty()); // no project.json: skipped
+    }
+
+    // App/Taskbar tweaks: what is written for each look.
+    {
+        // One look per target: ticking one replaces the other, unticking it leaves none.
+        CHECK(toggledLook(Look::None, Look::Glassy, true) == Look::Glassy);
+        CHECK(toggledLook(Look::Transparent, Look::Plastic, true) == Look::Plastic);
+        CHECK(toggledLook(Look::Glassy, Look::Glassy, false) == Look::None);
+        CHECK(toggledLook(Look::Glassy, Look::Plastic, false) == Look::Glassy);
+
+        CHECK(taskbarThemeName(Look::Glassy) == "roofce-glassy");
+        // The taskbar themes keep the user's own theme for everything but the blur behind it.
+        QString clear = taskbarPlasmarc(Look::Transparent, "breeze-dark");
+        CHECK(clear.contains("[Settings]\nFallbackTheme=breeze-dark\n"));
+        CHECK(clear.contains("[BlurBehindEffect]\nenabled=false"));
+        CHECK(clear.contains("[ContrastEffect]\nenabled=false"));
+        QString glass = taskbarPlasmarc(Look::Glassy, "default");
+        CHECK(glass.contains("[BlurBehindEffect]\nenabled=true"));
+        QString plastic = taskbarPlasmarc(Look::Plastic, "default");
+        CHECK(plastic.contains("[BlurBehindEffect]\nenabled=true"));
+        // Frosted milky: brighter (intensity above 1) and less colourful than the glass.
+        auto value = [](const QString &rc, const QString &key) {
+            QRegularExpressionMatch m = QRegularExpression("\n" + key + "=([0-9.]+)").match(rc);
+            return m.hasMatch() ? m.captured(1).toDouble() : -1.0;
+        };
+        CHECK(value(plastic, "intensity") > 1.0);
+        CHECK(value(plastic, "saturation") < value(glass, "saturation"));
+        // A theme of roofce's own as the fallback would loop: use Plasma's default.
+        CHECK(taskbarPlasmarc(Look::Glassy, "roofce-plastic").contains("FallbackTheme=default\n"));
+
+        // Apps: a KWin rule for normal windows and dialogs, more see-through for the plastic look.
+        QMap<QString, QString> rule = appRule(Look::Glassy);
+        CHECK(rule.value("types") == "33");
+        CHECK(rule.value("opacityactiverule") == "2" && rule.value("opacityinactiverule") == "2");
+        CHECK(rule.value("opacityactive").toInt() > rule.value("opacityinactive").toInt());
+        CHECK(appRule(Look::Plastic).value("opacityactive").toInt() <= rule.value("opacityactive").toInt());
+        CHECK(appRule(Look::None).isEmpty());
+        // Blur behind apps: none for Transparent; Plastic is stronger and brighter than Glassy.
+        CHECK(appBlur(Look::Transparent).isEmpty());
+        QMap<QString, QString> gb = appBlur(Look::Glassy), pb = appBlur(Look::Plastic);
+        CHECK(gb.value("BlurNonMatching") == "true" && gb.value("BlurMatching") == "false");
+        CHECK(pb.value("BlurStrength").toInt() > gb.value("BlurStrength").toInt());
+        CHECK(pb.value("Brightness").toInt() > 100);
+    }
 
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;

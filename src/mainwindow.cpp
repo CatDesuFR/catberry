@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include "paths.h"
+#include "tweaks.h"
 #include "wallpaper.h"
 
 #include <QApplication>
@@ -8,6 +9,7 @@
 #include <QColorDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -33,6 +35,7 @@
 #include <QScrollBar>
 #include <QSlider>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QTabBar>
 #include <QThreadPool>
 #include <QTimer>
@@ -124,7 +127,7 @@ MainWindow::MainWindow() : settings_(Settings::load()) {
     nav_ = new QListWidget;
     nav_->setObjectName("nav");
     nav_->setFixedWidth(190);
-    nav_->addItems({"Wallpaper", "Library", "Upload wallpaper", "Widgets", "Font library", "Saved fonts"});
+    nav_->addItems({"Wallpaper", "Library", "Upload wallpaper", "Widgets", "Font library", "Saved fonts", "App/Taskbar tweaks"});
     FontLibrary::registerAll();
     row->addWidget(nav_);
 
@@ -135,6 +138,7 @@ MainWindow::MainWindow() : settings_(Settings::load()) {
     pages_->addWidget(buildWidgetsPage());
     pages_->addWidget(buildFontLibraryPage());
     pages_->addWidget(buildSavedFontsPage());
+    pages_->addWidget(buildTweaksPage());
     connect(&fontLib_, &FontLibrary::downloaded, this, [this](const QString &family) {
         fontNote_->setText(family + " is saved. Find it under Saved fonts.");
         fontDownload_->setEnabled(true);
@@ -414,6 +418,7 @@ QWidget *MainWindow::buildLibraryPage() {
     sources_ = new QTabBar;
     sources_->addTab("My wallpapers");
     sources_->addTab("Wallpaper Engine");
+    sources_->addTab("ScreenPlay");
     sources_->addTab("Online (free)");
     sources_->setExpanding(false);
     refreshButton_ = new QPushButton("Refresh");
@@ -588,10 +593,12 @@ QWidget *MainWindow::buildLibraryPage() {
     connect(grid_, &QListWidget::currentRowChanged, this, &MainWindow::selectionChanged);
     connect(grid_, &QListWidget::itemDoubleClicked, this, &MainWindow::applySelected);
     connect(applyButton_, &QPushButton::clicked, this, &MainWindow::applySelected);
-    connect(steamButton_, &QPushButton::clicked, this, [] {
-        // Opens Wallpaper Engine's store page in Steam, or the website.
-        if (!QDesktopServices::openUrl(QUrl("steam://store/431960")))
-            QDesktopServices::openUrl(QUrl("https://store.steampowered.com/app/431960/Wallpaper_Engine/"));
+    connect(steamButton_, &QPushButton::clicked, this, [this] {
+        // Opens the app's store page in Steam, or the website.
+        bool sp = sources_->currentIndex() == ScreenPlay;
+        QString app = sp ? "672870" : "431960";
+        if (!QDesktopServices::openUrl(QUrl("steam://store/" + app)))
+            QDesktopServices::openUrl(QUrl("https://store.steampowered.com/app/" + app + (sp ? "/ScreenPlay/" : "/Wallpaper_Engine/")));
     });
     connect(deleteButton_, &QPushButton::clicked, this, [this] {
         int row = grid_->currentRow();
@@ -631,8 +638,24 @@ void MainWindow::refreshLibrary() {
         local_ = scanUploads();
         libraryNote_->setText(local_.isEmpty() ? "No wallpapers yet. Add some on the Upload wallpaper page."
                                                : "Stored in " + paths::uploads());
+    } else if (source == ScreenPlay) {
+        local_ = scanScreenPlay();
+        bool owned = screenPlayInstalled();
+        steamButton_->setText("Get ScreenPlay on Steam");
+        steamButton_->setVisible(!owned && local_.isEmpty());
+        if (!owned && local_.isEmpty())
+            libraryNote_->setText("ScreenPlay is not installed in Steam. It's free: get it, subscribe to wallpapers "
+                                  "in its Steam Workshop and they appear here, played straight from Steam's folder "
+                                  "(no extra copy). Video and GIF wallpapers are supported; QML, web and Godot ones "
+                                  "are not yet.");
+        else if (local_.isEmpty())
+            libraryNote_->setText("No Workshop wallpapers yet. Subscribe to some in ScreenPlay's Steam Workshop; "
+                                  "Steam downloads them and they show up here.");
+        else
+            libraryNote_->setText("Your ScreenPlay Workshop subscriptions, read from Steam's folder.");
     } else {
         local_ = scanWallpaperEngine();
+        steamButton_->setText("Get Wallpaper Engine on Steam");
         bool owned = wallpaperEngineInstalled();
         steamButton_->setVisible(!owned);
         if (!owned)
@@ -1555,6 +1578,103 @@ void MainWindow::useFontForClock(const QString &family) {
         fontNote_->setText("The clock now uses " + family + ".");
         savedNote_->setText("The clock now uses " + family + ".");
     }
+}
+
+// --- App/Taskbar tweaks page ----------------------------------------------------
+
+QWidget *MainWindow::buildTweaksPage() {
+    auto *page = new QWidget;
+    auto *col = new QVBoxLayout(page);
+    col->setContentsMargins(28, 24, 28, 24);
+    col->addWidget(heading("App/Taskbar Tweaks"));
+    auto *intro = new QLabel(
+        "A see-through look for the taskbar and for app windows. One look each; untick it to get your "
+        "own look back. The taskbar look also applies to its pop-ups. Text in apps gets see-through too.");
+    intro->setObjectName("dim");
+    intro->setWordWrap(true);
+    col->addWidget(intro);
+    auto *note = new QLabel;
+    note->setObjectName("dim");
+    note->setWordWrap(true);
+
+    auto *grid = new QGridLayout;
+    grid->setHorizontalSpacing(28);
+    grid->addWidget(new QLabel("<b>Taskbar</b>"), 0, 1, Qt::AlignHCenter);
+    grid->addWidget(new QLabel("<b>Apps</b>"), 0, 2, Qt::AlignHCenter);
+    struct Row { Look look; const char *name, *about; };
+    const Row rows[] = {
+        {Look::Transparent, "Transparent", "See-through, no blur"},
+        {Look::Glassy, "Glassy", "Clear glass: see-through and blurred"},
+        {Look::Plastic, "Plastic", "Frosted, milky plastic: strong blur, brightened"},
+    };
+    QList<QCheckBox *> taskbar, apps;
+    for (int i = 0; i < 3; ++i) {
+        auto *label = new QLabel(QString("<b>%1</b><br><span style='color:gray'>%2</span>").arg(rows[i].name, rows[i].about));
+        grid->addWidget(label, i + 1, 0);
+        taskbar << new QCheckBox;
+        apps << new QCheckBox;
+        taskbar.last()->setChecked(savedLook("taskbar") == rows[i].look);
+        apps.last()->setChecked(savedLook("apps") == rows[i].look);
+        grid->addWidget(taskbar.last(), i + 1, 1, Qt::AlignHCenter);
+        grid->addWidget(apps.last(), i + 1, 2, Qt::AlignHCenter);
+    }
+    grid->setColumnStretch(3, 1);
+    col->addLayout(grid);
+    col->addWidget(note);
+    col->addStretch(1);
+
+    if (!tweaksSupported()) {
+        for (QCheckBox *box : taskbar + apps) box->setEnabled(false);
+        note->setText("Only on KDE Plasma: other desktops don't let apps change this.");
+        return page;
+    }
+
+    // Ticking one box of a column unticks the others; the look is applied straight away.
+    auto wire = [this, note, rows](QList<QCheckBox *> boxes, bool isTaskbar) {
+        for (int i = 0; i < boxes.size(); ++i) {
+            connect(boxes[i], &QCheckBox::toggled, this, [this, note, rows, boxes, i, isTaskbar](bool on) {
+                Look look = toggledLook(savedLook(isTaskbar ? "taskbar" : "apps"), rows[i].look, on);
+                for (int j = 0; j < boxes.size(); ++j) {
+                    QSignalBlocker block(boxes[j]);
+                    boxes[j]->setChecked(rows[j].look == look);
+                }
+                if (!isTaskbar && (look == Look::Glassy || look == Look::Plastic) && !betterBlurInstalled()) {
+                    QString command = betterBlurInstallCommand();
+                    QString text = "Blurring behind apps needs Better Blur DX, a KWin add-on (from the community, "
+                                   "not KDE). Without it the apps are only see-through.";
+                    if (command.isEmpty()) {
+                        QMessageBox::information(this, "Better Blur DX", text + "\n\nInstall it from "
+                                                 "github.com/xarblu/kwin-effects-better-blur-dx, then tick this again.");
+                    } else if (QMessageBox::question(this, "Better Blur DX",
+                                                     text + "\n\nInstall it now? A terminal opens and runs:\n" + command +
+                                                         "\n\nIt asks for your password. After a KDE update it may "
+                                                         "need installing again.") == QMessageBox::Yes) {
+                        QString terminal = QStandardPaths::findExecutable("konsole");
+                        if (terminal.isEmpty()) {
+                            QMessageBox::information(this, "Better Blur DX", "Run this in a terminal:\n" + command);
+                        } else {
+                            auto *install = new QProcess(this);
+                            connect(install, &QProcess::finished, this, [this, install, note, look] {
+                                install->deleteLater();
+                                QString error;
+                                if (betterBlurInstalled() && applyApps(look, error))
+                                    note->setText("Better Blur DX is installed, and the apps are blurred.");
+                                else if (!betterBlurInstalled())
+                                    note->setText("Better Blur DX was not installed. The apps are only see-through.");
+                            });
+                            install->start(terminal, {"-e", "sh", "-c", command + "; echo; read -p 'Press Enter to close' x"});
+                        }
+                    }
+                }
+                QString error;
+                bool ok = isTaskbar ? applyTaskbar(look, error) : applyApps(look, error);
+                note->setText(ok ? (look == Look::None ? "Your own look is back." : "Done.") : error);
+            });
+        }
+    };
+    wire(taskbar, true);
+    wire(apps, false);
+    return page;
 }
 
 // --- navigation -------------------------------------------------------------
