@@ -100,6 +100,7 @@ int main() {
         // Idle: wait for input. Busy (a command, a download): redraw ~30 times a second.
         if (appBusy()) glfwWaitEventsTimeout(1.0 / 30.0);
         else glfwWaitEventsTimeout(0.5);
+        appSetMinimized(glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();

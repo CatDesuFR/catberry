@@ -1,5 +1,7 @@
 #include "app.h"
 
+#include "audio.h"
+
 #include "font.h"
 #include "logic.h"
 #include "runner.h"
@@ -140,6 +142,7 @@ struct Data {
     std::string vskmList;
     std::vector<GuiCreator> creators;
     std::map<std::string, Image> images;  // by URL
+    std::map<std::string, std::string> songs;  // URL -> downloaded file
     bool offline = false, creatorsFailed = false, loadedOnce = false;
     std::string releasesChecked;  // "14:05"
 };
@@ -152,6 +155,7 @@ bool g_showLog = false;
 size_t g_answeredAt = std::string::npos;  // output length when the last question was answered
 std::string g_message;       // a line under the header after a command
 float g_scale = 1.f;
+bool g_minimized = false;
 ImFont *g_font = nullptr;
 
 // Background work: one thread, a queue of jobs.
@@ -252,7 +256,10 @@ void loadOnline(bool force) {
     parseReleaseList(readFile(rel), releases);
 
     fs::path cr = cacheDir() / "creators.json";
-    bool creatorsOk = fetch(kCreatorsUrl, cr) || fs::exists(cr);
+    // CATBERRY_GUI_CREATORS=file: a local creators.json (for checking an edit before it's on main).
+    const char *localCreators = std::getenv("CATBERRY_GUI_CREATORS");
+    if (localCreators) cr = localCreators;
+    bool creatorsOk = localCreators ? fs::exists(cr) : (fetch(kCreatorsUrl, cr) || fs::exists(cr));
     std::vector<GuiCreator> creators;
     bool parsed = creatorsOk && parseCreators(readFile(cr), creators);
 
@@ -269,6 +276,13 @@ void loadOnline(bool force) {
         g_data.loadedOnce = true;
     }
     for (const auto &c : creators) {
+        if (!c.song.empty()) {  // downloaded once, then played from the cache
+            fs::path file = cacheDir() / hashName(c.song);
+            if (fs::exists(file) || fetch(c.song, file)) {
+                std::lock_guard<std::mutex> lock(g_data.m);
+                g_data.songs[c.song] = file.string();
+            }
+        }
         loadImage(c.avatar);
         loadImage(c.wallpaper);
     }
@@ -607,15 +621,20 @@ void drawCreators() {
             ImGui::PopTextWrapPos();
         }
         ImGui::Spacing();
+        bool firstLink = true;
         for (const auto &l : c.links) {
+            if (!firstLink) flow(l.first.c_str());
+            firstLink = false;
             if (accentButton(l.first.c_str())) openUrl(l.second);
-            ImGui::SameLine();
         }
+        // The song plays by itself while this tab is open (appFrame): only a mute switch here.
         if (!c.song.empty()) {
-            std::string label = "Listen: " + (c.songTitle.empty() ? std::string("song") : c.songTitle);
-            if (plainButton(label.c_str())) openUrl(c.song);
-        } else {
-            ImGui::NewLine();
+            ImGui::Spacing();
+            bool muted = songMuted();
+            if (SmallButtonT(muted ? "Unmute" : "Mute")) songSetMuted(!muted);
+            ImGui::SameLine();
+            std::string title = c.songTitle.empty() ? std::string("Song") : c.songTitle;
+            ImGui::TextColored(ImVec4{0.8f, 0.76f, 0.91f, 1.f}, "%s %s", muted ? "Muted:" : "Playing:", title.c_str());
         }
         ImGui::EndGroup();
         ImGui::SetCursorScreenPos({a.x, b.y + S(16)});
@@ -764,6 +783,7 @@ void appInit(float scale) {
 }
 
 void appShutdown() {
+    songShutdown();
     g_run.stop();
     cancelCaptures();  // a download in progress ends now instead of after its timeout
     g_quit = true;
@@ -777,7 +797,26 @@ void appShutdown() {
 
 bool appBusy() { return g_run.running() || g_jobsActive > 0; }
 
+void appSetMinimized(bool minimized) { g_minimized = minimized; }
+
 void appFrame() {
+    // The creator's song: loops while Creators is open (and the window isn't
+    // minimized), stops otherwise. Never in screenshot runs (no sound in tests).
+    {
+        std::string songFile;
+        if (g_tab == Tab::Creators && !g_minimized && !std::getenv("CATBERRY_GUI_SHOT") && !std::getenv("CATBERRY_GUI_NOSOUND")) {
+            std::lock_guard<std::mutex> lock(g_data.m);
+            for (const auto &c : g_data.creators)
+                if (!c.song.empty() && g_data.songs.count(c.song)) {
+                    songFile = g_data.songs[c.song];
+                    break;
+                }
+        }
+        static std::string failed;  // a file that couldn't be played isn't retried every frame
+        if (songFile.empty()) songStop();
+        else if (songFile != failed && !songPlay(songFile)) failed = songFile;
+    }
+
     // After a command: what's installed may have changed.
     static bool wasRunning = false;
     bool running = g_run.running();
