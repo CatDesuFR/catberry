@@ -8,9 +8,9 @@
 
 struct Theme {
     // 0xRRGGBBAA
-    uint32_t background = 0xFAF5E4FF, sidebar = 0xF3EBCFFF, card = 0xFFFFFFFF, border = 0xE6DBB8FF, text = 0x3D3B22FF, muted = 0x666140FF,
-             accent = 0xC79A2BFF, accentText = 0x2B2405FF, good = 0x5F7F35FF, warning = 0xA65E00FF, bad = 0xB23A2EFF;
-    float radius = 12, fontSize = 17;
+    uint32_t background = 0x202020FF, sidebar = 0x1A1A1AFF, card = 0x2B2B2BFF, border = 0x3A3A3AFF, text = 0xFFFFFFFF, muted = 0xB9B5AAFF,
+             accent = 0xE6C35CFF, accentText = 0x241C04FF, good = 0xA9CF6EFF, warning = 0xF2B84FFF, bad = 0xFF9085FF;
+    float radius = 7, fontSize = 16;
     std::string backgroundImage;  // a file next to the theme, or ""
 };
 

@@ -9,6 +9,7 @@
 #include "../src/share.h"
 #include "../src/sky.h"
 #include "../src/theme.h"
+#include "stb_image.h"
 
 #include <algorithm>
 #include <atomic>
@@ -37,6 +38,7 @@ int g_page = Launcher;
 std::string g_toast;
 bool g_toastBad = false;
 Clock::time_point g_toastUntil;
+void muted(const std::string &text);
 
 // Work that would stall the window runs on its own thread; results come back here.
 const char *kOops = "Something went wrong. Try again.";
@@ -108,9 +110,9 @@ void useTheme(const std::string &name) {
     }
     auto &st = ImGui::GetStyle();
     st = ImGuiStyle();
-    st.WindowPadding = {18, 14};
+    st.WindowPadding = {16, 13};
     st.FramePadding = {13, 8};
-    st.ItemSpacing = {10, 10};
+    st.ItemSpacing = {10, 7};
     st.WindowRounding = st.ChildRounding = st.PopupRounding = g_theme.radius;
     st.FrameRounding = st.GrabRounding = std::min(g_theme.radius, 9.f);
     st.WindowBorderSize = 0;
@@ -191,47 +193,109 @@ bool toggle(const char *id, bool *on) {
         d->AddRect({at.x - px(2), at.y - px(2)}, {at.x + size.x + px(2), at.y + size.y + px(2)}, col(g_theme.text), size.y / 2);
     return hit;
 }
-// A card with a title, a line about it, and a switch on the right.
-bool switchCard(const char *title, const char *about, bool *on) {
-    beginCard(title);
-    ImGui::BeginGroup();
-    ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - px(90));
-    ImGui::TextUnformatted(title);
-    muted(about);
-    ImGui::PopTextWrapPos();
-    ImGui::EndGroup();
-    float h = ImGui::GetItemRectSize().y;
-    rightSide(px(46));
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.f, (h - px(26)) / 2));
-    bool hit = toggle("##on", on);
-    endCard();
+void drawLogo(ImVec2 at, float size) {
+    static ImTextureID tex = [] {
+        std::string bytes;
+        int w, h, n;
+        ImTextureID t = 0;
+        if (!readFile(assetFile("logo.png"), bytes, 4 << 20)) return t;
+        if (unsigned char *four = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()), int(bytes.size()), &w, &h, &n, 4)) {
+            t = platformTexture(four, w, h);
+            stbi_image_free(four);
+        }
+        return t;
+    }();
+    if (tex) ImGui::GetWindowDrawList()->AddImage(tex, at, {at.x + size, at.y + size});
+}
+
+// A tick box with an outline you can see while it is empty.
+bool tick(const char *label, bool *on) {
+    ImGui::PushStyleColor(ImGuiCol_Border, rgba(g_theme.muted));
+    bool hit = ImGui::Checkbox(label, on);
+    ImGui::PopStyleColor();
     return hit;
 }
 
-// The logo: a glass of white wine.
-void drawLogo(ImVec2 at, float s) {
+// Small line icons for the sidebar and the home screen, in a box of side `s`.
+enum Icon { IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo, IGear, IArrow };
+void icon(Icon which, ImVec2 at, float s, ImU32 c) {
     auto *d = ImGui::GetWindowDrawList();
-    ImU32 line = col(g_theme.text), wine = col(g_theme.accent);
+    float t = std::max(1.4f, s * .085f);
     auto P = [&](float x, float y) { return ImVec2{at.x + x * s, at.y + y * s}; };
-    auto bowl = [&](float top) {  // the bowl's outline below height `top`
-        for (int i = 0; i <= 40; i++) {
-            float t = float(i) / 40, y = top + (.60f - top) * t, k = std::clamp((y - .06f) / .54f, 0.f, 1.f);
-            d->PathLineTo(P(.5f - (.20f + .07f * std::sin(k * 2.2f)) * std::sqrt(std::max(0.f, 1 - std::pow(k, 5.f))), y));
+    auto line = [&](float x0, float y0, float x1, float y1) { d->AddLine(P(x0, y0), P(x1, y1), c, t); };
+    switch (which) {
+    case IPlay: d->AddTriangleFilled(P(.24f, .14f), P(.88f, .5f), P(.24f, .86f), c); break;
+    case IPicture:
+        d->AddRect(P(.08f, .16f), P(.92f, .84f), c, s * .1f, 0, t);
+        d->AddCircleFilled(P(.32f, .38f), s * .08f, c);
+        d->PathLineTo(P(.12f, .76f)); d->PathLineTo(P(.42f, .55f)); d->PathLineTo(P(.56f, .66f)); d->PathLineTo(P(.70f, .46f)); d->PathLineTo(P(.88f, .68f));
+        d->PathStroke(c, 0, t);
+        break;
+    case ISliders:
+        for (int i = 0; i < 3; i++) {
+            float y = .22f + .28f * float(i), x = i == 1 ? .66f : .34f;
+            line(.08f, y, .92f, y);
+            d->AddCircleFilled(P(x, y), s * .11f, c);
         }
-        for (int i = 40; i >= 0; i--) {
-            float t = float(i) / 40, y = top + (.60f - top) * t, k = std::clamp((y - .06f) / .54f, 0.f, 1.f);
-            d->PathLineTo(P(.5f + (.20f + .07f * std::sin(k * 2.2f)) * std::sqrt(std::max(0.f, 1 - std::pow(k, 5.f))), y));
+        break;
+    case IGlobe:
+        d->AddCircle(P(.5f, .5f), s * .41f, c, 28, t);
+        d->AddEllipse(P(.5f, .5f), {s * .18f, s * .41f}, c, 0, 24, t);
+        line(.09f, .5f, .91f, .5f);
+        break;
+    case ISpeaker:
+        d->PathLineTo(P(.08f, .37f)); d->PathLineTo(P(.27f, .37f)); d->PathLineTo(P(.5f, .17f)); d->PathLineTo(P(.5f, .83f)); d->PathLineTo(P(.27f, .63f)); d->PathLineTo(P(.08f, .63f));
+        d->PathFillConcave(c);
+        for (float q : {.17f, .33f}) { d->PathArcTo(P(.55f, .5f), s * q, -.85f, .85f, 12); d->PathStroke(c, 0, t); }
+        break;
+    case IDrop:
+        d->PathArcTo(P(.5f, .6f), s * .29f, -.5f, 3.64f, 24);
+        d->PathLineTo(P(.5f, .08f));
+        d->PathStroke(c, ImDrawFlags_Closed, t);
+        break;
+    case ILink:
+        line(.26f, .5f, .74f, .24f); line(.26f, .5f, .74f, .76f);
+        for (ImVec2 q : {P(.24f, .5f), P(.76f, .22f), P(.76f, .78f)}) d->AddCircleFilled(q, s * .14f, c);
+        break;
+    case IInfo:
+        d->AddCircle(P(.5f, .5f), s * .41f, c, 28, t);
+        d->AddCircleFilled(P(.5f, .31f), s * .055f, c);
+        line(.5f, .45f, .5f, .72f);
+        break;
+    case IGear:
+        d->AddCircle(P(.5f, .5f), s * .27f, c, 24, t * 1.3f);
+        for (int i = 0; i < 8; i++) {
+            float a = float(i) * .7854f, x = std::cos(a), y = std::sin(a);
+            d->AddLine(P(.5f + x * .30f, .5f + y * .30f), P(.5f + x * .44f, .5f + y * .44f), c, t * 1.7f);
         }
-    };
-    bowl(.29f);
-    d->PathFillConcave(wine);
-    bowl(.06f);
-    d->PathStroke(line, ImDrawFlags_Closed, s * .024f);
-    d->AddLine(P(.5f, .60f), P(.5f, .88f), line, s * .03f);
-    d->AddLine(P(.33f, .895f), P(.67f, .895f), line, s * .035f);
-    d->AddCircleFilled(P(.42f, .42f), s * .022f, col(0xFFFFFFFF, .75f));
-    d->AddCircleFilled(P(.55f, .49f), s * .015f, col(0xFFFFFFFF, .75f));
-    d->AddCircleFilled(P(.58f, .37f), s * .012f, col(0xFFFFFFFF, .75f));
+        break;
+    case IArrow: d->PathLineTo(P(.35f, .18f)); d->PathLineTo(P(.67f, .5f)); d->PathLineTo(P(.35f, .82f)); d->PathStroke(c, 0, t); break;
+    }
+}
+
+// One setting: a card with its name and what it does on the left, and room for
+// a control `width` wide on the right. Call endRow() after the control.
+void beginRow(const char *id, const std::string &title, const std::string &about, float width) {
+    beginCard(id);
+    ImGui::BeginGroup();
+    ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - width - px(36));
+    ImGui::TextWrapped("%s", title.c_str());
+    if (!about.empty()) {
+        ImGui::PushFont(nullptr, g_theme.fontSize - 2);
+        muted(about);
+        ImGui::PopFont();
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::EndGroup();
+    float h = ImGui::GetItemRectSize().y;
+    rightSide(width);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.f, (h - ImGui::GetFrameHeight()) / 2));
+    ImGui::SetNextItemWidth(width);
+}
+void endRow() { endCard(); }
+void section(const char *title) {
+    ImGui::Dummy({0, px(4)});
+    big(title, g_theme.fontSize + 1);
 }
 
 ImTextureID picture(const fs::path &file, int w, int h) {
@@ -307,6 +371,14 @@ void startLaunch() {
 }
 
 // ---- pages ----
+bool switchCard(const char *title, const char *about, bool *on) {
+    beginRow(title, title, about, px(46));
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFrameHeight() - px(26)) / 2);
+    bool hit = toggle("##on", on);
+    endRow();
+    return hit;
+}
+
 void pageLauncher() {
     beginCard("sober");
     ImGui::TextUnformatted("Sober");
@@ -390,7 +462,7 @@ void pageMods() {
         ImGui::InputTextWithHint("##search", "Search by name, game or kind", g_search, sizeof g_search);
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
-        ImGui::Checkbox("Show packs with no stated licence", &g_edit.unlicensed);
+        tick("Show packs with no stated licence", &g_edit.unlicensed);
         auto low = [](std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return s; };
         std::string want = low(g_search);
         int shown = 0, hidden = 0;
@@ -455,7 +527,7 @@ void packWindow() {
         while (clip.Step())
             for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
                 ImGui::PushID(i);
-                ImGui::Checkbox(g_open.rules[size_t(i)].name.c_str(), &g_open.rules[size_t(i)].ticked);
+                tick(g_open.rules[size_t(i)].name.c_str(), &g_open.rules[size_t(i)].ticked);
                 ImGui::PopID();
             }
     }
@@ -494,40 +566,33 @@ void pageEngine() {
     endCard();
     for (auto &c : conflicts(g_edit)) coloured(g_theme.warning, c);
 
-    beginCard("presets");
-    ImGui::TextUnformatted("Presets");
-    for (auto &p : presets()) {
-        bool on = g_edit.flags == p.flags;
-        if (on ? primary(p.name) : ImGui::Button(p.name)) g_edit.flags = p.flags;
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        muted(p.about);
+    std::string now = "Custom";
+    for (auto &p : presets()) if (g_edit.flags == p.flags) now = p.name;
+    std::string about = "Your own mix of flags.";
+    for (auto &p : presets()) if (now == p.name) about = p.about;
+    beginRow("preset", "Preset", about, px(190));
+    if (ImGui::BeginCombo("##preset", now.c_str())) {
+        for (auto &p : presets()) {
+            if (ImGui::Selectable(p.name, now == p.name)) g_edit.flags = p.flags;
+            ImGui::SetItemTooltip("%s", p.about);
+        }
+        ImGui::EndCombo();
     }
-    endCard();
+    endRow();
 
-    beginCard("known");
-    ImGui::TextUnformatted("Flags Roblox accepts");
-    ImGui::SetNextItemWidth(px(260));
+    section("Flags Roblox accepts");
+    ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##flagsearch", "Search flags", g_flagSearch, sizeof g_flagSearch);
     std::string want = g_flagSearch;
     auto low = [](std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return s; };
     for (auto &f : knownFlags()) {
         if (low(std::string(f.name) + f.about).find(low(want)) == std::string::npos) continue;
-        ImGui::Separator();
-        ImGui::PushID(f.name);
         auto it = g_edit.flags.find(f.name);
-        ImGui::BeginGroup();
-        ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - px(200));
-        ImGui::TextWrapped("%s", f.name);
-        muted(std::string(f.about) + (f.suggest ? std::string(" Suggested: ") + f.suggest + "." : ""));
-        ImGui::PopTextWrapPos();
-        ImGui::EndGroup();
-        rightSide(px(150));
-        ImGui::SetNextItemWidth(px(150));
+        beginRow(f.name, f.name, std::string(f.about) + (f.suggest ? std::string(" Suggested: ") + f.suggest + "." : ""), px(160));
         if (f.isSwitch) {
-            int now = it == g_edit.flags.end() ? 0 : it->second == "true" ? 1 : 2;
-            if (ImGui::Combo("##value", &now, "Not set\0On\0Off\0")) {
-                if (now) g_edit.flags[f.name] = now == 1 ? "true" : "false";
+            int value = it == g_edit.flags.end() ? 0 : it->second == "true" ? 1 : 2;
+            if (ImGui::Combo("##value", &value, "Not set\0On\0Off\0")) {
+                if (value) g_edit.flags[f.name] = value == 1 ? "true" : "false";
                 else g_edit.flags.erase(f.name);
             }
         } else {
@@ -540,12 +605,11 @@ void pageEngine() {
                 else toast(error, true);
             }
         }
-        ImGui::PopID();
+        endRow();
     }
-    endCard();
 
+    section("Other flags");
     beginCard("own");
-    ImGui::TextUnformatted("Other flags");
     muted("You can keep other flags here, but Roblox ignores them today.");
     std::string gone;
     for (auto &[name, value] : g_edit.flags) {
@@ -655,9 +719,9 @@ void pageAppearance() {
     if (ImGui::Button("Make a starter theme")) {
         fs::path f = g_paths.data / "themes/my-theme.css";
         std::error_code ec;
-        if (fs::exists(f, ec) || writeFile(f, "/* Change the values, save, then choose this file again in Chablis. */\n:root {\n    --background: #faf5e4;\n    --sidebar: #f3ebcf;\n"
-                "    --card: #ffffff;\n    --border: #e6dbb8;\n    --text: #3d3b22;\n    --muted: #666140;\n    --accent: #c79a2b;\n    --accent-text: #2b2405;\n"
-                "    --good: #5f7f35;\n    --warning: #a65e00;\n    --bad: #b23a2e;\n    --radius: 12px;\n    --font-size: 17px;\n"
+        if (fs::exists(f, ec) || writeFile(f, "/* Change the values, save, then choose this file again in Chablis. */\n:root {\n    --background: #202020;\n    --sidebar: #1a1a1a;\n"
+                "    --card: #2b2b2b;\n    --border: #3a3a3a;\n    --text: #ffffff;\n    --muted: #b9b5aa;\n    --accent: #e6c35c;\n    --accent-text: #241c04;\n"
+                "    --good: #a9cf6e;\n    --warning: #f2b84f;\n    --bad: #ff9085;\n    --radius: 7px;\n    --font-size: 16px;\n"
                 "    --background-image: none; /* or url(picture.png), next to this file */\n}\n")) {
             g_edit.theme = f.string();
             openOutside(f.string());
@@ -700,7 +764,7 @@ void pageShare() {
         ImGui::TextUnformatted("Pick what to change");
         for (size_t i = 0; i < g_changes.size(); i++) {
             ImGui::PushID(int(i));
-            ImGui::Checkbox(changeLabel(g_changes[i]).c_str(), &g_changes[i].ticked);
+            tick(changeLabel(g_changes[i]).c_str(), &g_changes[i].ticked);
             ImGui::PopID();
         }
         auto n = std::count_if(g_changes.begin(), g_changes.end(), [](const Change &c) { return c.ticked; });
@@ -736,64 +800,85 @@ void pageAbout() {
 }
 
 // ---- the two screens ----
+// A wide button with an icon, a title, a line about it and an arrow.
+bool menuButton(const char *id, Icon which, const char *title, const std::string &about, float w, bool main) {
+    float h = px(78);
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    bool hit = ImGui::InvisibleButton(id, {w, h}, ImGuiButtonFlags_EnableNav);
+    bool hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible), down = ImGui::IsItemActive();
+    float dim = ImGui::GetStyle().Alpha;  // lower while disabled
+    ImVec4 back = main ? blend(g_theme.accent, down ? 0x000000FF : 0xFFFFFFFF, down ? .12f : hot ? .14f : 0) : blend(g_theme.card, g_theme.muted, down ? .22f : hot ? .12f : 0);
+    back.w = dim;
+    uint32_t fg = main ? g_theme.accentText : g_theme.text;
+    auto *d = ImGui::GetWindowDrawList();
+    float r = g_theme.radius * g_scale;
+    d->AddRectFilled(at, {at.x + w, at.y + h}, ImGui::ColorConvertFloat4ToU32(back), r);
+    if (!main) d->AddRect(at, {at.x + w, at.y + h}, col(g_theme.border), r);
+    icon(which, {at.x + px(20), at.y + (h - px(26)) / 2}, px(26), col(fg, dim));
+    icon(IArrow, {at.x + w - px(32), at.y + (h - px(16)) / 2}, px(16), col(fg, dim * .8f));
+    ImFont *f = ImGui::GetFont();
+    float x = at.x + px(64), big = px(19), small = px(14);
+    d->AddText(f, big, {x, at.y + px(16)}, col(fg, dim), title);
+    d->PushClipRect(at, {at.x + w - px(40), at.y + h}, true);
+    d->AddText(f, small, {x, at.y + px(43)}, col(main ? g_theme.accentText : g_theme.muted, dim * (main ? .85f : 1)), about.c_str());
+    d->PopClipRect();
+    return hit;
+}
+
 void screenHome() {
-    ImVec2 view = ImGui::GetWindowSize();
-    float s = std::min(px(300), view.y * .5f), left = view.x * .5f - s - px(40), top = (view.y - s) / 2 - px(24);
-    left = std::max(left, px(24));
-    ImVec2 at = ImGui::GetWindowPos();
-    drawLogo({at.x + left, at.y + top}, s * .86f);
-    ImGui::PushFont(nullptr, 44);
-    ImVec2 ts = ImGui::CalcTextSize("Chablis");
-    ImGui::SetCursorPos({left + (s * .86f - ts.x) / 2, top + s * .86f});
-    ImGui::TextUnformatted("Chablis");
-    ImGui::PopFont();
+    ImVec2 view = ImGui::GetWindowSize(), at = ImGui::GetWindowPos();
+    float half = std::round(view.x * .42f), size = std::min(px(190), half * .6f), top = (view.y - size) / 2 - px(56);
+    ImGui::GetWindowDrawList()->AddRectFilled(at, {at.x + half, at.y + view.y}, col(g_theme.sidebar));
+    drawLogo({at.x + (half - size) / 2, at.y + top}, size);
+    auto centred = [&](const char *text, float font, float y, uint32_t c) {
+        ImGui::PushFont(nullptr, font);
+        ImGui::SetCursorPos({(half - ImGui::CalcTextSize(text).x) / 2, y});
+        ImGui::PushStyleColor(ImGuiCol_Text, rgba(c));
+        ImGui::TextUnformatted(text);
+        ImGui::PopStyleColor();
+        ImGui::PopFont();
+    };
+    centred("Chablis", 36, top + size + px(16), g_theme.text);
+    centred("Roblox, your way", 15, top + size + px(62), g_theme.muted);
+    centred("Build " CHABLIS_BUILD "    Ver " CHABLIS_VERSION, 14, view.y - px(40), g_theme.muted);
 
-    float bw = std::min(px(300), view.x * .4f), x = view.x * .5f + px(40), y = view.y / 2 - px(92);
+    bool open = g_statusKnown && g_status.running, missing = g_statusKnown && !g_status.installed;
+    float x = half + px(44), w = view.x - x - px(44), y = (view.y - px(78) * 2 - px(12)) / 2;
+    std::string sky = g_saved.sky.empty() ? "Roblox's own sky" : "Your own sky";
+    for (auto &b : builtinSkies()) if (g_saved.sky == "builtin:" + b.id) sky = b.title;
+    std::string mine = sky + "  |  " + std::to_string(g_saved.fps) + " FPS cap  |  " + std::to_string(g_saved.flags.size()) + (g_saved.flags.size() == 1 ? " flag" : " flags");
     ImGui::SetCursorPos({x, y});
-    ImGui::BeginDisabled(busy(g_launchJob) || (g_statusKnown && g_status.running));
-    ImGui::PushFont(nullptr, 24);
-    if (primary(busy(g_launchJob) ? "Starting..." : g_statusKnown && g_status.running ? "Roblox is open" : "Launch", {bw, px(66)})) startLaunch();
-    ImGui::PopFont();
+    ImGui::BeginDisabled(busy(g_launchJob) || open);
+    if (menuButton("launch", IPlay, busy(g_launchJob) ? "Starting..." : open ? "Roblox is open" : "Launch Roblox",
+                   open ? "Close it to launch with new settings" : missing ? "Sober isn't installed yet. See Settings." : mine, w, true)) startLaunch();
     ImGui::EndDisabled();
-    ImGui::SetCursorPosX(x);
-    ImGui::PushFont(nullptr, 20);
-    if (ImGui::Button("Settings", {bw, px(54)})) g_home = false;
-    ImGui::PopFont();
-    ImGui::SetCursorPosX(x);
-    ImGui::PushTextWrapPos(x + bw);
-    if (g_statusKnown && !g_status.installed) coloured(g_theme.warning, "Sober isn't installed. Open Settings to get it.");
-    else {
-        std::string sky = "Roblox's own sky";
-        for (auto &b : builtinSkies()) if (g_saved.sky == "builtin:" + b.id) sky = b.title;
-        if (!g_saved.sky.empty() && g_saved.sky.rfind("builtin:", 0) != 0) sky = "Your sky";
-        muted(sky + ", " + std::to_string(g_saved.fps) + " FPS cap, " + std::to_string(g_saved.flags.size()) + (g_saved.flags.size() == 1 ? " flag" : " flags"));
-    }
-    ImGui::PopTextWrapPos();
-
-    std::string foot = "Build " CHABLIS_BUILD "     Ver " CHABLIS_VERSION;
-    ts = ImGui::CalcTextSize(foot.c_str());
-    ImGui::SetCursorPos({(view.x - ts.x) / 2, view.y - ts.y - px(18)});
-    muted(foot);
+    ImGui::SetCursorPos({x, y + px(90)});
+    if (menuButton("settings", IGear, "Settings", "Skies, FastFlags, frame rate, themes and sharing", w, false)) g_home = false;
 }
 
 void screenSettings() {
-    float side = px(190), foot = px(64);
+    static const Icon kIcons[PageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo};
+    float side = px(210), foot = px(62), row = px(38);
     ImVec2 view = ImGui::GetWindowSize(), at = ImGui::GetWindowPos();
     auto *d = ImGui::GetWindowDrawList();
     d->AddRectFilled(at, {at.x + side, at.y + view.y}, col(g_theme.sidebar));
-    drawLogo({at.x + px(14), at.y + px(14)}, px(42));
-    ImGui::SetCursorPos({px(60), px(20)});
-    big("Chablis", 23);
-    ImGui::SetCursorPosY(px(74));
+    drawLogo({at.x + px(16), at.y + px(16)}, px(38));
+    ImGui::SetCursorPos({px(64), px(22)});
+    big("Chablis", 21);
     for (int i = 0; i < PageCount; i++) {
-        ImGui::SetCursorPosX(px(12));
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {0.f, .5f});
+        // About sits at the bottom, apart from the settings.
+        ImGui::SetCursorPos({px(8), i == About ? view.y - row - px(12) : px(74) + float(i) * (row + px(4))});
         ImVec2 p = ImGui::GetCursorScreenPos();
-        if (g_page == i) d->AddRectFilled(p, {p.x + side - px(24), p.y + px(36)}, col(g_theme.accent, .30f), std::min(g_theme.radius, 9.f) * g_scale);
-        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0, 0, 0, 0});
-        if (ImGui::Selectable((std::string("   ") + kPages[i]).c_str(), g_page == i, 0, {side - px(24), px(36)})) g_page = i;
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar();
+        float w = side - px(16);
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("page", {w, row}, ImGuiButtonFlags_EnableNav)) g_page = i;
+        bool on = g_page == i, hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible);
+        ImGui::PopID();
+        float r = std::min(g_theme.radius, 9.f) * g_scale;
+        if (on || hot) d->AddRectFilled(p, {p.x + w, p.y + row}, col(g_theme.muted, on ? .20f : .11f), r);
+        if (on) d->AddRectFilled({p.x, p.y + row * .27f}, {p.x + px(3), p.y + row * .73f}, col(g_theme.accent), px(2));
+        icon(kIcons[i], {p.x + px(14), p.y + (row - px(17)) / 2}, px(17), col(on ? g_theme.accent : g_theme.text, on ? 1 : .85f));
+        d->AddText({p.x + px(44), p.y + (row - ImGui::GetTextLineHeight()) / 2}, col(g_theme.text), kPages[i]);
     }
 
     ImGui::SetCursorPos({side + px(8), px(6)});
@@ -815,6 +900,7 @@ void screenSettings() {
     ImGui::EndChild();
     packWindow();
 
+    d->AddRectFilled({at.x + side, at.y + view.y - foot}, {at.x + view.x, at.y + view.y}, col(g_theme.sidebar));
     d->AddLine({at.x + side, at.y + view.y - foot}, {at.x + view.x, at.y + view.y - foot}, col(g_theme.border));
     bool dirty = !sameSettings(g_edit, g_saved);
     ImGui::SetCursorPos({side + px(26), view.y - foot + px(13)});

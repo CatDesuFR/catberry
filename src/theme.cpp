@@ -52,7 +52,9 @@ bool picture(std::string v, std::string &out) {
 
 const std::vector<BuiltinTheme> &builtinThemes() {
     static const std::vector<BuiltinTheme> list = {
-        {"white-wine", "White Wine", ":root { --radius: 12px; }"},
+        {"chablis-dark", "Chablis Dark", ":root { --radius: 7px; }"},
+        {"white-wine", "White Wine", ":root { --background: #faf5e4; --sidebar: #f3ebcf; --card: #ffffff; --border: #e6dbb8; --text: #3d3b22; --muted: #666140;"
+            " --accent: #c79a2b; --accent-text: #2b2405; --good: #5f7f35; --warning: #a65e00; --bad: #b23a2e; }"},
         {"rose", "Ros\xC3\xA9", ":root { --background: #fdf1ee; --sidebar: #f9e2dd; --card: #ffffff; --border: #efccc5; --text: #43282a; --muted: #7d565a;"
             " --accent: #e08a86; --accent-text: #2e0d0d; --good: #4f7a3d; --warning: #9c5a00; --bad: #b0303a; }"},
         {"cellar", "Cellar", ":root { --background: #1d1b14; --sidebar: #17150f; --card: #29261c; --border: #423d2c; --text: #f4ecd2; --muted: #b9ae8a;"

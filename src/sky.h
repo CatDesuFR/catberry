@@ -13,6 +13,8 @@ extern const std::array<const char *, 6> kFaces;  // ft bk lf rt up dn
 
 struct BuiltinSky { std::string id, title; fs::path folder; };
 std::vector<BuiltinSky> builtinSkies();
+// A file that comes with Chablis ("logo.png"); empty if it is missing.
+fs::path assetFile(const std::string &name);
 bool knownSky(const std::string &id);
 
 // `sky` as in Settings::sky. An empty one removes the custom sky.

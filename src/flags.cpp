@@ -36,8 +36,9 @@ const FlagInfo *findFlag(const std::string &name) {
 const std::vector<Preset> &presets() {
     static const std::vector<Preset> list = {
         {"Normal", "Roblox's own settings: no flags.", {}},
-        {"Performance", "No edge smoothing, short grass. Textures stay.",
-         {{"FIntDebugForceMSAASamples", "1"}, {"FIntFRMMaxGrassDistance", "0"}, {"FIntFRMMinGrassDistance", "0"}}},
+        {"FPS Boost", "Simpler lighting, no edge smoothing, no grass, medium detail. Textures stay.",
+         {{"FIntDebugForceMSAASamples", "1"}, {"DFFlagDebugPauseVoxelizer", "true"}, {"DFIntDebugFRMQualityLevelOverride", "10"},
+          {"FIntFRMMaxGrassDistance", "0"}, {"FIntFRMMinGrassDistance", "0"}}},
         {"High Quality", "Smooth edges, best textures, far detail.",
          {{"FIntDebugForceMSAASamples", "4"}, {"DFFlagTextureQualityOverrideEnabled", "true"}, {"DFIntTextureQualityOverride", "3"},
           {"DFIntDebugFRMQualityLevelOverride", "21"}}},

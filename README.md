@@ -8,7 +8,7 @@ Launch Roblox with your own look and settings. On Linux it runs Roblox through [
 - **FastFlags:** the ones Roblox accepts, with presets. Flags people use to cheat are refused.
 - **Frame rate cap:** set to the highest value Roblox is known to accept.
 - **Share strings:** export your settings as one `chablis:` string. Importing shows every change with a checkbox first.
-- **Themes:** White Wine, Rosé, Cellar, or your own `.css`.
+- **Themes:** Chablis Dark, White Wine, Rosé, Cellar, or your own `.css`.
 - **Community packs:** browse Fleasion's gallery and save packs for Fleasion. Sounds and per-game textures need Fleasion.
 
 Chablis only changes Sober's own settings files and mod folder, and backs them up first. It never touches Roblox's memory or network traffic. `chablis undo` puts everything back. Changing Roblox's settings is at your own risk; Roblox decides what is allowed.

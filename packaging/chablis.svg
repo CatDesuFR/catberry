@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
+  <!-- Chablis: a tilted glass block of white wine. Original artwork by CatDesuFR. -->
+  <defs>
+    <linearGradient id="wine" x1="0" y1="170" x2="0" y2="430" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fbe88f"/><stop offset=".55" stop-color="#edc64f"/><stop offset="1" stop-color="#cf9a24"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="90" x2="0" y2="420" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#eef3ea"/><stop offset="1" stop-color="#dfe8da"/></linearGradient>
+    <clipPath id="block"><rect x="96" y="96" width="320" height="320" rx="52" transform="rotate(15 256 256)"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#ffffff"/>
+  <g clip-path="url(#block)">
+    <rect width="512" height="512" fill="url(#glass)"/>
+    <path d="M0 196 C60 176 110 176 170 196 S280 218 340 198 S450 178 512 198 V512 H0Z" fill="#fff3b8"/>
+    <path d="M0 212 C60 192 110 192 170 212 S280 234 340 214 S450 194 512 214 V512 H0Z" fill="url(#wine)"/>
+    <g fill="#ffffff" fill-opacity=".75"><circle cx="140" cy="300" r="9"/><circle cx="166" cy="352" r="6"/><circle cx="366" cy="282" r="8"/><circle cx="346" cy="368" r="10"/><circle cx="384" cy="330" r="5"/><circle cx="190" cy="258" r="5"/></g>
+  </g>
+  <rect x="96" y="96" width="320" height="320" rx="52" transform="rotate(15 256 256)" fill="none" stroke="#b8892a" stroke-width="13"/>
+  <path d="M166 128 L238 147" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-opacity=".95"/>
+  <path d="M220 192 H292 C300 232 300 282 263 291 V330 H286 A7 7 0 0 1 286 345 H226 A7 7 0 0 1 226 330 H249 V291 C212 282 212 232 220 192Z" fill="#ffffff" stroke="#b8892a" stroke-width="5" stroke-linejoin="round"/>
+</svg>

@@ -4,6 +4,7 @@ Everything here is original work made for Chablis, under the same licence as Cha
 
 | File | Made by | How |
 | --- | --- | --- |
+| `logo.png` | CatDesuFR | Drawn as `packaging/chablis.svg` |
 | `skies/vineyard-sunset` | CatDesuFR | Painted by `scripts/paint-skies.py` |
 | `skies/morning-mist` | CatDesuFR | Painted by `scripts/paint-skies.py` |
 | `skies/harvest-moon` | CatDesuFR | Painted by `scripts/paint-skies.py` |

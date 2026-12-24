@@ -77,6 +77,12 @@ std::string safeDump(const json &j) { return j.dump(-1, ' ', false, json::error_
 json stateOf(const std::string &sky, const std::string &apk) { return {{"sky", sky}, {"apk", apk}, {"source", sourceMark(sky)}}; }
 } // namespace
 
+fs::path assetFile(const std::string &name) {
+    std::error_code ec;
+    for (auto &dir : assetFolders()) if (fs::exists(dir / name, ec)) return dir / name;
+    return {};
+}
+
 bool knownSky(const std::string &id) {
     for (auto &k : kSkies) if (id == k.first) return true;
     return false;
