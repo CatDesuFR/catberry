@@ -9,7 +9,7 @@
 using namespace geode::prelude;
 
 namespace cmm::global { void applyFps(); }
-namespace cmm { void registerShortcuts(); void registerPerformance(); void registerBatch1(); void registerBatch2(); void registerBatch3(); void registerBatch4(); void registerBatch5(); void registerBatch6(); void registerPauseZoom(); }
+namespace cmm { void registerShortcuts(); void registerPerformance(); void registerBatch1(); void registerBatch2(); void registerBatch3(); void registerBatch4(); void registerBatch5(); void registerBatch6(); void registerBatch7(); void registerPauseZoom(); }
 namespace cmm::labels { void registerLabels(); }
 
 namespace cmm {
@@ -157,6 +157,7 @@ namespace cmm {
         registerBatch4();
         registerBatch5();
         registerBatch6();
+        registerBatch7();
         registerPauseZoom();
 
         // ---------------- Replay Bot ----------------

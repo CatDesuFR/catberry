@@ -28,6 +28,8 @@
 #include "Replay.hpp"
 #include "ClickBeforeFrames.hpp"
 #include "FrameWindow.hpp"
+#include "Sim.hpp"
+#include <unordered_set>
 #include <chrono>
 #include <ctime>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -62,7 +64,9 @@ namespace cmm::replay {
         std::string s_levelName;
         int s_levelID = 0;
         char s_name[64] = "my-macro";
-        std::string s_loadedName;      // the macro file the bot has loaded / saved last
+        std::string s_loadedName;
+        bool s_frameStart = false;        // the next processCommands is a frame's first physics step
+        unsigned s_lastFixSlot = ~0u;     // recording: the last kFixEvery slot that got its fix      // the macro file the bot has loaded / saved last
         bool s_confirmDelete = false;
         std::vector<std::string> s_files;
         bool s_filesDirty = true;
@@ -77,6 +81,9 @@ namespace cmm::replay {
         struct PendingFix { size_t index; unsigned at; };
         std::vector<PendingFix> s_pendingFixes;
         size_t s_nextFix = 0;  // playback: next input whose fix is due
+        // Playback: clicks already handed over a tick early (see alignEarly).
+        std::unordered_set<size_t> s_early;
+        unsigned s_earlyStat = 0;  // clicks handed over early this attempt
 
         Fix stateOf(PlayerObject* p) {
             Fix f;
@@ -149,10 +156,13 @@ namespace cmm::replay {
         // exactly between frames).
         unsigned dueAt(Input const& in) {
             bool later = in.button != 0 && (!in.fix.ok || !cmm::val<bool>("bot.sooner", true));
-            return later ? in.tick + cmm::cbf::progressPerTick() : in.tick;
+            unsigned ppt = cmm::cbf::progressPerTick();
+            if (in.early) return in.tick >= ppt ? in.tick - ppt : 0;
+            return later ? in.tick + ppt : in.tick;
         }
 
         void rewindTo(unsigned tick) {
+            s_lastFixSlot = ~0u;
             if (recording()) {
                 s_inputs.erase(std::remove_if(s_inputs.begin(), s_inputs.end(), [&](auto const& i) { return i.tick >= tick; }), s_inputs.end());
             }
@@ -163,6 +173,8 @@ namespace cmm::replay {
             s_waiting.clear();
             s_pendingFixes.clear();
             s_applyFixesStat = 0;
+            s_early.clear();
+            s_earlyStat = 0;
             unsigned ppt = cmm::cbf::progressPerTick();
             s_nextFix = std::lower_bound(s_inputs.begin(), s_inputs.end(), tick, [ppt](Input const& i, unsigned t) { return i.tick + 2 * ppt < t; }) - s_inputs.begin();
         }
@@ -231,6 +243,7 @@ namespace cmm::replay {
             s_inputs = std::move(inputs);
             s_next = 0;
             s_nextFix = 0;
+            s_early.clear();
             s_loadedName = name;
             return true;
         }
@@ -246,6 +259,11 @@ namespace cmm::replay {
     }
 
     Fix const* injectingFix() { return s_injecting && s_injectingFix.ok ? &s_injectingFix : nullptr; }
+    unsigned actTick(Input const& in) {
+        unsigned ppt = cmm::cbf::progressPerTick();
+        return in.early && in.tick >= ppt ? in.tick - ppt : in.tick;
+    }
+
     size_t injectingIndex() { return s_injecting ? s_injectingIndex : SIZE_MAX; }
     bool macroFits(PlayLayer* pl) { return fitsLevel(pl); }
 
@@ -269,6 +287,8 @@ namespace cmm::replay {
         (void)ppt;
         rewindTo(resume);
     }
+
+    std::string const& loadedName() { return s_loadedName; }
 
     void endMove(unsigned resume) {
         if (s_moving) {
@@ -305,6 +325,7 @@ namespace cmm::replay {
         s_inputs.clear();
         s_next = 0;
         s_nextFix = 0;
+        s_early.clear();
         s_pendingFixes.clear();
         s_loadedName.clear();
     }
@@ -336,8 +357,9 @@ namespace cmm::replay {
         if (!s_inputs.empty()) {
             size_t fixes = std::count_if(s_inputs.begin(), s_inputs.end(), [](Input const& i) { return i.fix.ok; });
             if (fixes == 0) ImGui::TextDisabled("Old macro: no position fixes (record it again for full accuracy)");
-            else if (playing()) ImGui::TextDisabled("Position fixes: %zu (%u used this attempt)", fixes, s_applyFixesStat);
+            else if (playing()) ImGui::TextDisabled("Position fixes: %zu (%u used this attempt), %u clicks lined up a tick early", fixes, s_applyFixesStat, s_earlyStat);
             optBool("Hand clicks over a tick sooner (real recordings)", "bot.sooner", true);
+            optBool("Line up clicks recorded a tick late (checks each on a hidden player)", "bot.align", true);
         }
         optInt("Position fix every N ticks while recording (lower = tighter replay, bigger macro)", "bot.fixevery", 10, 4, 30);
         if (recording()) ImGui::TextDisabled("Finishing the level in practice saves it automatically.");
@@ -438,13 +460,27 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
     }
 
     // At the start of each tick, give GD the clicks that act on it.
+    // A frame can run several physics steps. At the start of the second and
+    // later ones the player's position still reads as it was a step earlier
+    // (seen in dual: recorded fixes a tick behind every few frames, and the
+    // bot "corrected" both players 1.3 units back). Fixes are only taken and
+    // put back on a frame's first step, where the position is right.
+    void update(float dt) {
+        if (isMain()) s_frameStart = true;
+        GJBaseGameLayer::update(dt);
+    }
+
     void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
         unsigned now = m_gameState.m_currentProgress;  // progress before this tick
         unsigned ppt = cmm::cbf::progressPerTick();
+        bool firstStep = true;
+        if (isMain()) { firstStep = s_frameStart; s_frameStart = false; }
         // Recording: every kFixEvery ticks keep where the players are, with no
         // click (button 0). A long stretch without clicks then can't drift
         // away either (and a practice respawn in it is covered too).
-        if (isMain() && recording() && now >= 2 * ppt && now % (static_cast<unsigned>(std::clamp(cmm::val<int>("bot.fixevery", 10), 4, 30)) * ppt) == 0 && m_player1 && !m_player1->m_isDead) {
+        unsigned fixSlot = now / (static_cast<unsigned>(std::clamp(cmm::val<int>("bot.fixevery", 10), 4, 30)) * std::max(1u, ppt));
+        if (isMain() && recording() && firstStep && now >= 2 * ppt && fixSlot != s_lastFixSlot && m_player1 && !m_player1->m_isDead) {
+            s_lastFixSlot = fixSlot;
             Input in{now - 2 * ppt, false, 0, false};
             in.fix = stateOf(m_player1);
             if (m_player2 && (m_gameState.m_isDualMode || cmm::twoPlayer())) {
@@ -463,7 +499,8 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
         if (isMain() && recording() && !s_pendingFixes.empty()) {
             for (auto it = s_pendingFixes.begin(); it != s_pendingFixes.end();) {
                 if (it->at != now) { ++it; continue; }
-                if (it->index < s_inputs.size() && m_player1 && !m_player1->m_isDead) {
+                // Not a frame's first step: the position would be a step old; no fix for this click.
+                if (firstStep && it->index < s_inputs.size() && m_player1 && !m_player1->m_isDead) {
                     // Both players' state when there are two to keep in line.
                     auto& in = s_inputs[it->index];
                     in.fix = stateOf(m_player1);
@@ -489,6 +526,10 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
             while (s_nextFix < s_inputs.size() && s_inputs[s_nextFix].tick + 2 * ppt <= now) {
                 auto const& in = s_inputs[s_nextFix++];
                 if (!in.fix.ok) continue;
+                if (!firstStep) {
+                    log::debug("Replay: fix for tick {} skipped (not the frame's first step: the position reads a step old)", in.tick);
+                    continue;
+                }
                 if (in.tick + 2 * ppt != now) {
                     log::debug("Replay: fix for tick {} SKIPPED (due at {}, now {}, ppt {}) - drift left uncorrected here", in.tick, in.tick + 2 * ppt, now, ppt);
                     continue;
@@ -534,6 +575,65 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
                 s_applyFixesStat++;
                 if (in.button == 0) cmm::fw::noteBotFix(in.fix, now);
             }
+            // A recording can stamp a click a tick late: it really acted a
+            // tick sooner (seen on Shitty Silent Clubstep: the ball's flip on a
+            // blue orb was already in the state saved before the click's tick,
+            // so the bot clicked a tick late, missed the orb and died). One
+            // tick before a click is due, try it now and on time on a hidden
+            // player; if now ends much closer to where the recording had the
+            // player after it, hand it over now.
+            auto alignLayer = PlayLayer::get();
+            // In the Frame Window Counter's replays only the unmoved one decides (the moved ones keep its choices).
+            if (cmm::val<bool>("bot.align", true) && alignLayer && (!s_moving || s_recordDeltas) && m_player1 && !m_player1->m_isDead &&
+                !m_gameState.m_isDualMode && !cmm::twoPlayer()) {
+                for (size_t j = s_next; j < s_inputs.size() && dueAt(s_inputs[j]) <= now + ppt; j++) {
+                    auto const& in = s_inputs[j];
+                    if (in.button != 1 || !in.fix.ok || in.early || dueAt(in) != now + ppt || s_early.count(j)) continue;
+                    // Another click in the same few ticks: the hidden player can't tell them apart.
+                    bool crowded = false;
+                    for (size_t k = s_next; k < s_inputs.size() && dueAt(s_inputs[k]) <= now + 3 * ppt; k++)
+                        if (k != j && s_inputs[k].button != 0) crowded = true;
+                    if (crowded) continue;
+                    // Distance from the recording's state at the click's fix (start of tick in.tick + 2 ticks).
+                    auto attempt = [&](bool early) -> double {
+                        auto p = cmm::sim::scratch(alignLayer, 191);
+                        if (!p) return -1.0;
+                        cmm::sim::copyState(p, m_player1);
+                        cmm::sim::clearStopped();
+                        double result = 0.0;
+                        for (int k = 0; k < 3; k++) {
+                            if (k == (early ? 0 : 1)) {
+                                if (in.down) p->pushButton(PlayerButton::Jump);
+                                else p->releaseButton(PlayerButton::Jump);
+                            }
+                            if (!cmm::sim::step(alignLayer, p)) { result = cmm::sim::stopped() ? -1.0 : 1e9; break; }
+                        }
+                        if (result == 0.0)
+                            result = std::hypot(p->m_position.x - in.fix.x, p->m_position.y - in.fix.y) + std::abs(p->m_yVelocity - in.fix.yVelocity);
+                        cmm::sim::restoreTouched();
+                        return result;
+                    };
+                    double onTime = attempt(false);
+                    if (onTime < 1.0) continue;  // on time already matches (or can't tell)
+                    double early = attempt(true);
+                    if (early < 0.0 || early > onTime * 0.5) continue;
+                    log::debug("Replay: click {} handed over a tick early at progress {} ({:.2f} instead of {:.2f} from the recording)", j, now, early, onTime);
+                    s_early.insert(j);
+                    s_earlyStat++;
+                    s_inputs[j].early = true;  // later replays (and the counter) hand it over a tick sooner too
+                    // In the counter's unmoved replay the macro is a working copy: mark the kept one as well.
+                    if (s_moving)
+                        for (auto& kept : s_moveSaved)
+                            if (kept.tick == in.tick && kept.down == in.down && kept.button == in.button && kept.player2 == in.player2) kept.early = true;
+                    s_injecting = true;
+                    s_injectingFix = in.fix;
+                    s_injectingIndex = j;
+                    this->handleButton(in.down, in.button, !in.player2);
+                    s_injecting = false;
+                    s_injectingFix = {};
+                    s_injectingIndex = SIZE_MAX;
+                }
+            }
             // A click goes to GD at the start of the tick it was stamped with:
             // that's when your own click acted (one tick later, as before
             // 1.1.6, every bot click came a tick late: the fixes kept moving
@@ -541,6 +641,7 @@ class $modify(ReplayGameLayer, GJBaseGameLayer) {
             while (s_next < s_inputs.size() && dueAt(s_inputs[s_next]) <= now) {
                 auto const& in = s_inputs[s_next++];
                 if (in.button == 0) continue;  // a respawn's fix only, no click
+                if (s_early.count(s_next - 1)) continue;  // already handed over a tick early
                 s_injecting = true;
                 s_injectingFix = in.fix;
                 s_injectingIndex = s_next - 1;

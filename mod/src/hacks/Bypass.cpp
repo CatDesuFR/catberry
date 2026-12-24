@@ -65,11 +65,26 @@ class $modify(CMMPracticeMusicPL, PlayLayer) {
     }
 };
 
+// Level Copy Bypass. Password 1 means "free copy". The page downloads the
+// level's details after it opens, and that puts the real password back
+// (0 = not copyable): set it again then, and when Copy is pressed.
 class $modify(CMMCopy, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
-        // Password 1 means "free copy".
         if (cmm::on("copybypass") && level) level->m_password = 1;
         return LevelInfoLayer::init(level, challenge);
+    }
+
+    void levelDownloadFinished(GJGameLevel* level) {
+        LevelInfoLayer::levelDownloadFinished(level);
+        if (!cmm::on("copybypass")) return;
+        if (level) level->m_password = 1;
+        if (m_level) m_level->m_password = 1;
+        if (m_cloneBtn) { m_cloneBtn->setVisible(true); m_cloneBtn->setEnabled(true); }
+    }
+
+    void tryCloneLevel(CCObject* sender) {
+        if (cmm::on("copybypass") && m_level) m_level->m_password = 1;
+        LevelInfoLayer::tryCloneLevel(sender);
     }
 };
 

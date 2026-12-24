@@ -24,7 +24,13 @@ namespace cmm::replay {
         int button;
         bool player2;
         Fix fix = {};
+        // Playback found it really acted a tick before its stamp (see Replay.cpp):
+        // it is handed over, and measured, a tick sooner. Not saved.
+        bool early = false;
     };
+
+    // The progress a click is handed over at (its stamp, a tick sooner when early).
+    unsigned actTick(Input const& in);
 
     // Names of the saved macros (macros folder in the mod's save folder).
     std::vector<std::string> macroNames();
@@ -62,4 +68,6 @@ namespace cmm::replay {
     // drift is corrected, the moved click's effect isn't undone).
     void beginMove(size_t press, size_t release, long deltaProgress, unsigned fixLimit, unsigned resume, bool record);
     void endMove(unsigned resume);
+    // Name of the macro file the bot has loaded (empty if none).
+    std::string const& loadedName();
 }

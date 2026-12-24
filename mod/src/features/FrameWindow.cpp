@@ -24,6 +24,9 @@
 #include <Geode/modify/CCScheduler.hpp>
 #include <features/Replay.hpp>
 #include <cstring>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <Geode/fmod/fmod.hpp>
 #include <fmt/ranges.h>
 
@@ -178,8 +181,8 @@ namespace cmm::fw {
             std::vector<Event> events;
             for (size_t j = 0; j < inputs.size(); j++) {
                 auto const& in = inputs[j];
-                if (!isP1(in) || in.tick <= now) continue;
-                int k = static_cast<int>((in.tick - now) / ppt) + 1;
+                if (!isP1(in) || replay::actTick(in) <= now) continue;
+                int k = static_cast<int>((replay::actTick(in) - now) / ppt) + 1;
                 if (j == index || j == pairIndex) k += offset;
                 if (k > horizon) continue;
                 events.push_back({std::max(0, k), in.down});
@@ -206,7 +209,7 @@ namespace cmm::fw {
             auto& r = s_results[index];
             r.analysed = true;
             auto const& in = inputs[index];
-            int k = static_cast<int>((in.tick - now) / ppt) + 1;
+            int k = static_cast<int>((replay::actTick(in) - now) / ppt) + 1;
 
             // A press moves together with its release (the hold stays the same).
             size_t pairIndex = SIZE_MAX, nextIndex = SIZE_MAX;
@@ -218,7 +221,7 @@ namespace cmm::fw {
             }
             // Survive until a few ticks before the next click (at least 12, at most 240 ticks).
             int horizon = k + 120;
-            if (nextIndex != SIZE_MAX) horizon = static_cast<int>((inputs[nextIndex].tick - now) / ppt) + 1 - 4;
+            if (nextIndex != SIZE_MAX) horizon = static_cast<int>((replay::actTick(inputs[nextIndex]) - now) / ppt) + 1 - 4;
             horizon = std::clamp(horizon, k + 12, k + 240);
 
             int range = searchRange();
@@ -239,13 +242,25 @@ namespace cmm::fw {
         }
     }
 
+    bool earliestFromLoading(size_t replayIndex, int& offset);
+
     bool earliestFor(size_t replayIndex, unsigned& progress) {
-        if (!cmm::on("prediction") || replayIndex >= s_results.size() || !s_results[replayIndex].analysed) return false;
+        if (!cmm::on("prediction")) return false;
+        // Counted by replays on the loading screen (exact): use that.
+        if (int off = 0; earliestFromLoading(replayIndex, off)) {
+            auto const& inputs = cbf::replayInputs();
+            if (replayIndex < inputs.size()) {
+                long long p = static_cast<long long>(replay::actTick(inputs[replayIndex])) + static_cast<long long>(off) * cbf::progressPerTick();
+                progress = static_cast<unsigned>(std::max(0LL, p));
+                return true;
+            }
+        }
+        if (replayIndex >= s_results.size() || !s_results[replayIndex].analysed) return false;
         auto const& r = s_results[replayIndex];
         if (r.window == 0) return false;
         auto const& inputs = cbf::replayInputs();
         if (replayIndex >= inputs.size()) return false;
-        long long p = static_cast<long long>(inputs[replayIndex].tick) + static_cast<long long>(r.earliest) * cbf::progressPerTick();
+        long long p = static_cast<long long>(replay::actTick(inputs[replayIndex])) + static_cast<long long>(r.earliest) * cbf::progressPerTick();
         progress = static_cast<unsigned>(std::max(0LL, p));
         return true;
     }
@@ -326,6 +341,9 @@ namespace cmm::fw::own {
             int steps = 0;
             bool unknown = false;
             int mode = 0;           // game mode at the click (developer tally)
+            // Loading screen: how far the click may move without passing the
+            // click before it or the one after it (Antic's Counter's rule).
+            int minOff = -1000000, maxOff = 1000000;
         };
         std::vector<Job> s_jobs;
         bool s_slotUsed[kPendingSlots] = {};
@@ -349,7 +367,7 @@ namespace cmm::fw::own {
         // scanning past ~12 ticks measures nothing it shows: keep it small so a
         // heavy level's preload stays quick.
         int engRange() {
-            return std::clamp(cmm::val<int>("framecounter.engrange", 16), 4, 64);
+            return std::clamp(cmm::val<int>("framecounter.engrange", 24), 4, 64);
         }
         // Up to this many ticks a click is moved one tick at a time; past it
         // the search doubles its step, then narrows down to the exact tick.
@@ -526,11 +544,29 @@ namespace cmm::fw::own {
             return alive;
         }
 
-        constexpr int kBisect = 6;  // halvings per edge: 1/64 of a tick
+        constexpr int kBisect = 14;  // halvings per edge: 1/16384 of a tick (4 decimals)
 
         // Pre-measuring a macro behind a loading screen (see below).
         enum class Pre { Off, Loading, Ready };
         Pre s_pre = Pre::Off;
+
+        // The loading screen counts the way Antic's Counter does: first the
+        // macro plays straight through once (exactly like the Replay Bot, no
+        // rewinds), keeping a checkpoint every kCpEvery ticks; then each click
+        // is replayed from the checkpoint before it, moved 1, 2, 3... ticks
+        // earlier and later, and has to keep the player alive kHorizon ticks
+        // past its release.
+        constexpr int kHorizon = 40;
+        bool s_baseline = false;         // still on the first, straight pass
+        bool s_driving = false;          // the loading screen is stepping the level itself
+        int64_t s_baseDeath = -1;        // tick the macro died on in that pass (-1: it didn't)
+        int s_legs = 0;                  // replays so far
+        int s_jobsTotal = 0;
+        std::chrono::steady_clock::time_point s_measureStart;
+        std::map<size_t, int> s_cbfEarliest;  // macro index of a press -> earliest working offset (ticks)
+        struct CsvRow { int64_t tick; bool release; int early, late; double window; bool unknown; };
+        std::vector<CsvRow> s_csv;
+        std::chrono::steady_clock::time_point s_lastDing;
 
         // ---- engine replays (the loading screen) ----
         // While the loading screen runs the bot's macro, a practice checkpoint
@@ -647,9 +683,10 @@ namespace cmm::fw::own {
             --it;
             int64_t K = it->first;
             unsigned ppt = std::max(1u, cbf::progressPerTick());
-            int64_t horizon = std::max<int64_t>(job.horizon, job.act + std::max(0, off) + 12);
+            int64_t horizon = std::max<int64_t>(job.horizon + std::max(0, off), job.act + std::max(0, off) + 12);
             sim::beginEngine();
             s_engineUsed = true;
+            s_legs++;
             restore(pl, it->second);
             // A respawn can land a tick before the checkpoint: go by where it landed.
             unsigned P = pl->m_gameState.m_currentProgress;
@@ -679,9 +716,11 @@ namespace cmm::fw::own {
                 auto it = std::find_if(s_jobs.begin(), s_jobs.end(), [](Job const& j) { return j.horizon >= 0 && j.phase < 5; });
                 if (it == s_jobs.end()) return;
                 auto& job = *it;
+                if (s_pre == Pre::Loading && job.slot < 0) return;  // its kept states come first (capture())
                 // The real game where it can (loading screen), else the hidden player.
                 bool engine = engineReady(job);
                 int r = engine ? std::min(range(), engRange()) : range();
+                int rLate = std::min(r, job.maxOff);
                 auto leg = [&](PlayLayer* pl, Job const& j, double off) { return engine ? engineLeg(pl, j, off) : own::leg(pl, j, off); };
                 switch (job.phase) {
                     case 0:
@@ -690,11 +729,11 @@ namespace cmm::fw::own {
                         break;
                     case 1: {  // later: a whole tick at a time, then doubling + narrowing down
                         bool more = false;
-                        if (job.latest < r && job.latest < kLinear) {
+                        if (job.latest < rLate && job.latest < kLinear) {
                             more = leg(pl, job, job.latest + 1);
                             if (more) job.latest++;
-                        } else if (job.latest < r) {
-                            int cand = job.gHi == 0 ? std::min(r, job.latest * 2) : (job.latest + job.gHi) / 2;
+                        } else if (job.latest < rLate) {
+                            int cand = job.gHi == 0 ? std::min(rLate, job.latest * 2) : (job.latest + job.gHi) / 2;
                             if (cand > job.latest && (job.gHi == 0 || job.gHi - job.latest > 1)) {
                                 more = true;
                                 if (leg(pl, job, cand)) job.latest = cand;
@@ -714,6 +753,7 @@ namespace cmm::fw::own {
                         int64_t oldest = engine ? s_cps.begin()->first + 2 : job.base;
                         int minOff = static_cast<int>(std::max<int64_t>(oldest - job.act + 1, -r));
                         if (job.pressAt >= 0) minOff = std::max(minOff, static_cast<int>(job.pressAt - job.act + 1));
+                        minOff = std::max(minOff, job.minOff);
                         bool more = false;
                         if (job.earliest > minOff && -job.earliest < kLinear) {
                             more = leg(pl, job, job.earliest - 1);
@@ -730,7 +770,7 @@ namespace cmm::fw::own {
                             job.gHi = 0;
                             job.left = job.earliest;
                             // Late edge: between the last tick that survives and the next.
-                            if (job.latest < r) {
+                            if (job.latest < rLate) {
                                 job.phase = 3;
                                 job.lo = job.latest;
                                 job.hi = job.latest + 1;
@@ -765,7 +805,7 @@ namespace cmm::fw::own {
                         if (job.steps == -1 || job.steps == 0) {
                             bool canGoEarlier = job.act + job.earliest - 1 >= (engine ? s_cps.begin()->first + 2 : job.base) &&
                                                 job.act + job.earliest - 1 > job.pressAt;
-                            if (job.earliest <= -r || !canGoEarlier) { job.phase = 5; break; }
+                            if (job.earliest <= -r || job.earliest <= job.minOff || !canGoEarlier) { job.phase = 5; break; }
                             job.lo = job.earliest;      // survives
                             job.hi = job.earliest - 1;  // dies
                             job.steps = 1;
@@ -797,6 +837,13 @@ namespace cmm::fw::own {
                         else if (window > 10.0) st.over10++;
                     }
                     s_done.push_back({job.id, job.where, window, job.unknown, job.act - s_attemptStart, job.isRelease});
+                    if (s_pre == Pre::Loading) {
+                        if (!job.unknown && !job.isRelease && job.pressIdx != SIZE_MAX) s_cbfEarliest[job.pressIdx] = job.earliest;
+                        s_csv.push_back({job.act - s_attemptStart, job.isRelease, -job.earliest, job.latest, window, job.unknown});
+                        // A ding per counted click, like Antic's (not a wall of them).
+                        auto nowT = std::chrono::steady_clock::now();
+                        if (!job.unknown && nowT - s_lastDing > std::chrono::milliseconds(90)) { s_lastDing = nowT; ding(window); }
+                    }
                     log::debug("Frame window ({} {} at tick {}, horizon +{}, {}): {}", kModeNames[job.mode], job.isRelease ? "release" : "press", job.act, job.horizon - job.act,
                         engineReady(job) ? "engine" : "hidden player",
                         job.unknown ? std::string("? (can't reproduce)") : fmt::format("{:.2f} (from {:+.2f} to {:+.2f})", window, job.left, job.right));
@@ -833,6 +880,32 @@ namespace cmm::fw::own {
 
         // Keeps the state from before a click and queues it to be measured.
         void startJob(PlayLayer* pl, int64_t act, bool release) {
+            if (s_pre == Pre::Loading) {
+                // First pass: just note the click; its states are kept when
+                // it's measured (capture()).
+                Job job;
+                job.id = s_nextId++;
+                job.isRelease = release;
+                job.act = act;
+                if (release) {
+                    for (auto it = s_clicks.rbegin(); it != s_clicks.rend(); ++it) {
+                        if (it->down && it->act <= act) { job.pressAt = it->act; break; }
+                    }
+                }
+                for (auto c = s_clicks.rbegin(); c != s_clicks.rend(); ++c) {
+                    if (c->act == act && c->down == !release) {
+                        (release ? job.releaseIdx : job.pressIdx) = c->macroIndex;
+                        break;
+                    }
+                }
+                job.base = -1;
+                job.slot = -1;
+                job.where = pl->m_player1->getPosition();
+                job.mode = modeOf(pl->m_player1);
+                job.horizon = act + kHorizon;
+                s_jobs.push_back(job);
+                return;
+            }
             int64_t base = 0;
             int ringSlot = ringAtOrBefore(act - range() - 1, base);
             if (ringSlot < 0 && s_ringReady) {
@@ -915,6 +988,7 @@ namespace cmm::fw::own {
             for (auto it = s_jobs.rbegin(); it != s_jobs.rend(); ++it) {
                 if (!it->isRelease && it->release < 0 && it->act <= act) {
                     it->release = act;
+                    if (s_pre == Pre::Loading) it->horizon = std::max(it->horizon, act + kHorizon);
                     if (!s_clicks.empty() && !s_clicks.back().down) it->releaseIdx = s_clicks.back().macroIndex;
                     break;
                 }
@@ -924,13 +998,107 @@ namespace cmm::fw::own {
             if (fromTable(pl, act, true)) return;
             startJob(pl, act, true);
         }
+
+        // After the first pass: how far each click may move, and the clicks
+        // the macro never survived past (skipped, like Antic's).
+        void prepareSearch() {
+            s_preTotal = static_cast<int>(s_jobs.size());  // presses, and releases that count
+            std::vector<int64_t> acts;
+            for (auto const& c : s_clicks) acts.push_back(c.act);
+            std::sort(acts.begin(), acts.end());
+            for (auto& j : s_jobs) {
+                int64_t end = j.isRelease ? j.act : std::max(j.act, j.release);
+                auto lo = std::lower_bound(acts.begin(), acts.end(), j.act);
+                if (lo != acts.begin()) j.minOff = std::min(0, static_cast<int>(*(lo - 1) - j.act + 1));
+                auto hi = std::upper_bound(acts.begin(), acts.end(), end);
+                if (hi != acts.end()) j.maxOff = std::max(0, static_cast<int>(*hi - end - 1));
+            }
+            for (auto it = s_jobs.begin(); it != s_jobs.end();) {
+                if (s_baseDeath >= 0 && it->horizon > s_baseDeath) {
+                    s_done.push_back({it->id, it->where, 0.0, true, it->act - s_attemptStart, it->isRelease});
+                    s_csv.push_back({it->act - s_attemptStart, it->isRelease, 0, 0, 0.0, true});
+                    it = s_jobs.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            s_jobsTotal = static_cast<int>(s_jobs.size());
+            s_legs = 0;
+            s_measureStart = std::chrono::steady_clock::now();
+        }
+
+        // Plays the unchanged macro from the checkpoint before a click and
+        // keeps the player's state at the furthest a move can start from and
+        // just before the click (the hidden player finds the exact edges from
+        // there, to 4 decimals). False if it can't.
+        bool capture(PlayLayer* pl, Job& job) {
+            if (s_cps.empty()) return false;
+            unsigned ppt = std::max(1u, cbf::progressPerTick());
+            int r = std::min(range(), engRange());
+            int64_t base = std::max<int64_t>(job.act + std::max(job.minOff, -r) - 2, s_cps.begin()->first);
+            auto it = s_cps.upper_bound(base);
+            if (it == s_cps.begin()) return false;
+            --it;
+            int slot = freeSlot(), nearSlot = freeSlot();
+            if (slot < 0 || nearSlot < 0) { releaseSlot(slot); releaseSlot(nearSlot); return false; }
+            sim::beginEngine();
+            s_engineUsed = true;
+            restore(pl, it->second);
+            unsigned P = pl->m_gameState.m_currentProgress;
+            int64_t K = it->first - (static_cast<int64_t>(it->second.progress) - static_cast<int64_t>(P)) / static_cast<int64_t>(ppt);
+            replay::beginMove(SIZE_MAX, SIZE_MAX, 0, ~0u, P, false);
+            bool gotBase = false, gotNear = false;
+            for (int guard = 0; guard < (job.act - K) * 2 + 16; guard++) {
+                int64_t t = K + (static_cast<int64_t>(pl->m_gameState.m_currentProgress) - static_cast<int64_t>(P)) / static_cast<int64_t>(ppt);
+                if (!gotBase && t >= base) { sim::copyState(sim::scratch(pl, slot), pl->m_player1); job.base = t; gotBase = true; }
+                if (t >= job.act - 1) {
+                    if (t > job.base) { sim::copyState(sim::scratch(pl, nearSlot), pl->m_player1); job.nearBase = t; gotNear = true; }
+                    break;
+                }
+                static_cast<GJBaseGameLayer*>(pl)->update(1.f / 240.f);
+                if (sim::engineDied() || sim::engineEnded()) break;
+            }
+            sim::endEngine();
+            replay::endMove(pl->m_gameState.m_currentProgress);
+            if (!gotBase) { releaseSlot(slot); releaseSlot(nearSlot); return false; }
+            job.slot = slot;
+            if (gotNear) job.nearSlot = nearSlot;
+            else { releaseSlot(nearSlot); job.nearSlot = -1; }
+            return true;
+        }
+
+        // The results as a table, like Antic's (saved next to the macros).
+        void writeCsv() {
+            std::string name = replay::loadedName();
+            if (name.empty()) name = "macro";
+            for (auto& c : name) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.')) c = '_';
+            std::sort(s_csv.begin(), s_csv.end(), [](auto const& a, auto const& b) { return a.tick < b.tick; });
+            std::string csv = "index,tick,click,early,late,window_ticks,window_ms,skipped\n";
+            int i = 0;
+            for (auto const& r : s_csv) {
+                csv += fmt::format("{},{},{},{},{},{:.4f},{:.4f},{}\n", ++i, r.tick, r.release ? "release" : "press",
+                    r.early, r.late, r.unknown ? 0.0 : r.window, r.unknown ? 0.0 : r.window * 1000.0 / 240.0, r.unknown ? 1 : 0);
+            }
+            auto dir = Mod::get()->getSaveDir() / "results";
+            (void)geode::utils::file::createDirectoryAll(dir);
+            if (geode::utils::file::writeString(dir / (name + ".csv"), csv).isErr()) log::warn("Frame windows: could not save the results");
+            log::info("Frame windows: results saved to results/{}.csv", name);
+        }
     }
 
-    bool active() { return cmm::on("framecounter"); }
+    bool active() { return cmm::on("framecounter") || s_pre == Pre::Loading; }
 }
 
 namespace cmm::fw {
     bool loading() { return own::s_pre == own::Pre::Loading; }
+
+    bool earliestFromLoading(size_t replayIndex, int& offset) {
+        if (own::s_pre != own::Pre::Ready) return false;
+        auto it = own::s_cbfEarliest.find(replayIndex);
+        if (it == own::s_cbfEarliest.end()) return false;
+        offset = it->second;
+        return true;
+    }
 
     std::string debugStats() {
         std::string out;
@@ -969,6 +1137,12 @@ class $modify(FrameWindowGameLayer, GJBaseGameLayer) {
         return pl && static_cast<GJBaseGameLayer*>(pl) == this;
     }
 
+    // The level only moves when the loading screen steps it (see PlayLayer::update below).
+    void update(float dt) {
+        if (isMain() && own::s_pre == own::Pre::Loading && !own::s_driving) return;
+        GJBaseGameLayer::update(dt);
+    }
+
     void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
         if (isMain() && own::active() && !cmm::sim::simulating() && !cmm::sim::engineRunning()) {
             auto pl = static_cast<PlayLayer*>(static_cast<GJBaseGameLayer*>(this));
@@ -990,7 +1164,8 @@ class $modify(FrameWindowGameLayer, GJBaseGameLayer) {
                         own::s_ringReady = true;
                     }
                 }
-                int64_t keep = std::max<int64_t>(2000, own::range() + stride * 2 + 1000);
+                // The loading screen keeps every click (it measures them after the first pass).
+                int64_t keep = own::s_pre == own::Pre::Loading ? INT64_MAX / 4 : std::max<int64_t>(2000, own::range() + stride * 2 + 1000);
                 while (!own::s_clicks.empty() && own::s_clicks.front().act < own::s_tick - keep) own::s_clicks.pop_front();
                 while (!own::s_activations.empty() && own::s_activations.front().tick < own::s_tick - keep) own::s_activations.pop_front();
                 while (!own::s_botFixes.empty() && own::s_botFixes.front().tick < own::s_tick - keep) own::s_botFixes.pop_front();
@@ -1004,6 +1179,7 @@ class $modify(FrameWindowGameLayer, GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
         if (!isMain() || !own::active() || button != 1 || cmm::forPlayer2(!isPlayer1) || cmm::sim::simulating() || cmm::sim::engineRunning()) return;
+        if (own::s_pre == own::Pre::Loading && (!own::s_driving || !own::s_baseline)) return;  // only the first pass's clicks
         auto pl = static_cast<PlayLayer*>(static_cast<GJBaseGameLayer*>(this));
         if (pl->m_playerDied || pl->m_isPaused) return;
         // A press while already holding, or a release that ends nothing (a
@@ -1073,7 +1249,8 @@ class $modify(FrameWindowLayer, PlayLayer) {
         // or a finished measurement restarts it.
         auto f = m_fields.self();
         if (f->preloadDone) return;
-        if (own::active() && cmm::val<bool>("framecounter.preload", true) && macroForThisLevel()) {
+        // Click Before Frames uses the counted windows too.
+        if ((own::active() || cmm::on("prediction")) && cmm::val<bool>("framecounter.preload", true) && macroForThisLevel()) {
             f->preloadDone = true;
             beginLoading();
         }
@@ -1088,6 +1265,13 @@ class $modify(FrameWindowLayer, PlayLayer) {
         own::s_preDied = false;
         own::s_preAsking = false;
         own::s_preUnknown = 0;
+        own::s_baseline = true;
+        own::s_baseDeath = -1;
+        own::s_cbfEarliest.clear();
+        own::s_csv.clear();
+        own::s_cps.clear();
+        own::s_jobsTotal = 0;
+        own::s_legs = 0;
         for (auto const& in : cmm::replay::botMacro()) {
             // Presses; releases are added as the run reaches them (only those
             // made as wave, ship or robot count).
@@ -1101,7 +1285,7 @@ class $modify(FrameWindowLayer, PlayLayer) {
         auto win = CCDirector::get()->getWinSize();
         auto root = CCLayerColor::create({8, 8, 12, 245});
         root->setID("cats-mod-menu-frame-window-loading");
-        auto title = CCLabelBMFont::create("Measuring frame windows", "bigFont.fnt");
+        auto title = CCLabelBMFont::create("Counting frame windows", "bigFont.fnt");
         title->setScale(0.7f);
         title->setPosition({win.width / 2, win.height / 2 + 40.f});
         root->addChild(title);
@@ -1135,61 +1319,74 @@ class $modify(FrameWindowLayer, PlayLayer) {
         auto f = m_fields.self();
         if (!f->loading) return;
         float done = own::s_preTotal > 0 ? static_cast<float>(own::s_preMeasured) / own::s_preTotal : 1.f;
+        if (own::s_baseline) done = std::clamp(this->getCurrentPercent() / 100.f, 0.f, 1.f);
         auto win = CCDirector::get()->getWinSize();
         f->loadingFill->setContentSize({std::max(1.f, win.width * 0.6f * std::clamp(done, 0.f, 1.f)), 12.f});
         if (own::s_preAsking) return;
-        f->loadingText->setString(fmt::format("{} / {} clicks measured{}", own::s_preMeasured, own::s_preTotal,
-            own::s_preUnknown ? fmt::format(" ({} unsure)", own::s_preUnknown) : std::string()).c_str());
+        if (own::s_baseline) {
+            f->loadingText->setString(fmt::format("Playing the macro through once: {:.0f}%", this->getCurrentPercent()).c_str());
+            return;
+        }
+        int left = static_cast<int>(own::s_jobs.size()), counted = own::s_jobsTotal - left;
+        double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - own::s_measureStart).count();
+        std::string eta = counted > 0 ? fmt::format("{:.0f}s left", secs * left / counted) : std::string("...");
+        f->loadingText->setString(fmt::format("{} / {} clicks counted  |  {} replays  |  {}{}", own::s_preMeasured, own::s_preTotal, own::s_legs, eta,
+            own::s_preUnknown ? fmt::format("  ({} skipped or unsure)", own::s_preUnknown) : std::string()).c_str());
     }
 
     // The loading screen's loop: run the level fast with the bot, measure
     // the presses, and when all are done start the level for real.
+    // While counting, only the loading screen moves the level (GD's own
+    // update would play on from wherever the last replay left it).
+    void update(float dt) {
+        if (own::s_pre == own::Pre::Loading && !own::s_driving) return;
+        PlayLayer::update(dt);
+    }
+
     void loadingFrame() {
         if (own::s_preAsking) return;
+        own::s_driving = true;
+        struct Done { ~Done() { own::s_driving = false; } } done;
         auto start = std::chrono::steady_clock::now();
         auto elapsed = [&] { return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count(); };
-        int64_t lastPress = 0;
-        for (auto const& in : cmm::replay::botMacro()) {
-            if (in.button == 1 && !cmm::forPlayer2(in.player2)) lastPress = in.tick;
-        }
-        // Keep slots free for the clicks still to come: wait for the measuring
-        // to catch up instead of skipping clicks.
-        while (own::s_preStepping && elapsed() < 10.f && own::freeSlots() >= 4) {
-            if (m_playerDied || m_gameState.m_currentProgress > lastPress + 480 * cmm::cbf::progressPerTick()) {
-                if (m_playerDied) {
-                    own::s_preDied = true;
-                    own::s_preDiedAt = this->getCurrentPercent();
+        if (own::s_baseline) {
+            // To the end of the macro (its last click or fix) and a bit further.
+            int64_t lastPress = 0;
+            for (auto const& in : cmm::replay::botMacro()) lastPress = std::max<int64_t>(lastPress, cmm::replay::actTick(in));
+            while (elapsed() < 14.f) {
+                if (m_playerDied || m_levelEndAnimationStarted || m_gameState.m_currentProgress > lastPress + 480 * cmm::cbf::progressPerTick()) {
+                    if (m_playerDied) {
+                        own::s_preDied = true;
+                        own::s_preDiedAt = this->getCurrentPercent();
+                        own::s_baseDeath = own::s_tick;
+                    }
+                    own::s_baseline = false;
+                    break;
                 }
-                own::s_preStepping = false;
-                break;
+                if (own::s_tick % own::kCpEvery == 0 && !own::s_cps.contains(own::s_tick + 1)) {
+                    if (auto cp = this->createCheckpoint()) own::s_cps[own::s_tick + 1] = {cp, static_cast<unsigned>(m_gameState.m_currentProgress), own::extraOf(m_player1), own::extraOf(m_player2)};
+                }
+                static_cast<GJBaseGameLayer*>(this)->update(1.f / 240.f);
             }
-            // A practice checkpoint every so often, for the engine replays.
-            if (own::s_tick % own::kCpEvery == 0 && !own::s_cps.contains(own::s_tick + 1)) {
-                if (auto cp = this->createCheckpoint()) own::s_cps[own::s_tick + 1] = {cp, static_cast<unsigned>(m_gameState.m_currentProgress), own::extraOf(m_player1), own::extraOf(m_player2)};
+            if (!own::s_baseline) {
+                if (own::s_preDied) log::warn("Frame windows: the macro dies at {:.1f}% on its own: clicks after that are skipped", own::s_preDiedAt);
+                own::prepareSearch();
+                log::info("Frame windows: first pass done, counting {} clicks", own::s_jobsTotal);
             }
-            static_cast<GJBaseGameLayer*>(this)->update(1.f / 240.f);
-        }
-        // Checkpoints no click can rewind to any more.
-        {
-            int64_t keep = own::s_tick;
-            for (auto const& j : own::s_jobs) keep = std::min(keep, j.act);
-            keep -= own::kEngineRange + 2 * own::kCpEvery;
-            while (own::s_cps.size() > 1 && own::s_cps.begin()->first < keep) own::s_cps.erase(own::s_cps.begin());
-        }
-        // A press with no next one: it has to survive half a second.
-        for (auto& j : own::s_jobs) {
-            if (j.horizon < 0 && (!own::s_preStepping || own::s_tick > j.act + 480)) j.horizon = j.act + 120;
-        }
-        // Engine replays rewind the level: keep the real moment and come back.
-        own::Cp now{this->createCheckpoint(), static_cast<unsigned>(m_gameState.m_currentProgress), own::extraOf(m_player1), own::extraOf(m_player2)};
-        own::s_nowProgress = m_gameState.m_currentProgress;
-        own::s_engineUsed = false;
-        own::work(this, std::max(2.f, 16.f - elapsed()));
-        if (own::s_engineUsed && now.cp) {
-            cmm::sim::beginEngine();
-            own::restore(this, now);
-            cmm::sim::endEngine();
-            cmm::replay::endMove(m_gameState.m_currentProgress);  // the bot carries on from where the respawn landed
+        } else {
+            own::s_nowProgress = m_gameState.m_currentProgress;
+            // Only the loading screen is drawn meanwhile: a longer slice per frame counts faster.
+            while (elapsed() < 30.f) {
+                auto it = std::find_if(own::s_jobs.begin(), own::s_jobs.end(), [](auto const& j) { return j.phase < 5; });
+                if (it == own::s_jobs.end()) break;
+                if (it->slot < 0 && !own::capture(this, *it)) {
+                    own::s_done.push_back({it->id, it->where, 0.0, true, it->act - own::s_attemptStart, it->isRelease});
+                    own::s_csv.push_back({it->act - own::s_attemptStart, it->isRelease, 0, 0, 0.0, true});
+                    own::s_jobs.erase(it);
+                    continue;
+                }
+                own::work(this, std::max(1.f, 30.f - elapsed()));
+            }
             if (auto engine = FMODAudioEngine::sharedEngine(); engine && engine->m_backgroundMusicChannel) {
                 engine->m_backgroundMusicChannel->setPaused(true);
             }
@@ -1202,9 +1399,9 @@ class $modify(FrameWindowLayer, PlayLayer) {
         own::s_done.clear();
         own::s_pressed.clear();
         updateLoading();
-        if (own::s_preStepping || !own::s_jobs.empty()) return;
-        if (own::s_preDied) askAfterDeath();
-        else finishLoading(true);
+        if (own::s_baseline || !own::s_jobs.empty()) return;
+        own::writeCsv();
+        finishLoading(true);
     }
 
     // The macro died before its last click: it's probably for another level
@@ -1310,7 +1507,7 @@ class $modify(FrameWindowLayer, PlayLayer) {
         circle(13.f, {0, 0, 0, 0}, 2.f, tint(1.f));             // the coloured ring
         node->addChild(ring);
 
-        auto text = pending ? std::string("...") : unknown ? std::string("?") : fmt::format("{:.2f}", window);
+        auto text = pending ? std::string("...") : unknown ? std::string("?") : fmt::format("{:.4f}", window);
         auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
         label->setColor(c);
         label->setAnchorPoint({1.f, 0.5f});
@@ -1434,13 +1631,13 @@ class $modify(FrameWindowLayer, PlayLayer) {
         if (f->haveLast) {
             double ms = f->lastWindow * 1000.0 / 240.0;
             auto c = bandColor(f->lastWindow);
-            addRow(fmt::format("{:.2f}ms", ms), "", c);
+            addRow(fmt::format("{:.4f}ms", ms), "", c);
             addRow(fmt::format("{:.0f}Hz", ms > 0.0 ? 1000.0 / ms : 0.0), f->lastRelease ? "(release)" : "", c);
         }
         // Precision (NaNDL L*): needed to beat this much of the level within
         // 24 hours of tries; goes up with every click.
         if (cmm::val<bool>("framecounter.precision", true) && !f->precisionClicks.empty())
-            addRow("L*", fmt::format("{:.2f}", f->precision), {255, 200, 120});
+            addRow("L*", fmt::format("{:.4f}", f->precision), {255, 200, 120});
         addSmall(fmt::format("{} presses, {} releases measured{}", f->presses, f->releases,
             own::s_jobs.empty() ? "" : fmt::format(" ({} waiting)", own::s_jobs.size())));
         (void)total;
@@ -1499,7 +1696,7 @@ class $modify(FrameWindowLayer, PlayLayer) {
         bool wasDead = m_playerDied;
         PlayLayer::destroyPlayer(player, object);
         // Presses still waiting can't be measured fairly past a death.
-        if (!wasDead && m_playerDied && !cmm::sim::simulating()) {
+        if (!wasDead && m_playerDied && !cmm::sim::simulating() && own::s_pre != own::Pre::Loading) {
             for (auto& j : own::s_jobs) {
                 if (j.horizon < 0) {
                     if (!j.isRelease) own::s_stats[j.mode].death++;
@@ -1535,8 +1732,8 @@ class $modify(FrameWindowLayer, PlayLayer) {
             int lead = std::max(searchRange(), cmm::cbf::windowTicks()) + 3;
             for (size_t i = 0; i < inputs.size(); i++) {
                 auto const& in = inputs[i];
-                if (in.button != 1 || cmm::forPlayer2(in.player2) || in.tick <= now) continue;
-                if ((in.tick - now) / ppt > static_cast<unsigned>(lead)) break;
+                if (in.button != 1 || cmm::forPlayer2(in.player2) || cmm::replay::actTick(in) <= now) continue;
+                if ((cmm::replay::actTick(in) - now) / ppt > static_cast<unsigned>(lead)) break;
                 if (!s_results[i].analysed) analyse(this, inputs, i, now, ppt);
             }
         }

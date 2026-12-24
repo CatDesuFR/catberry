@@ -95,6 +95,10 @@ namespace cmm::sim {
         dst->m_speedMultiplier = src->m_speedMultiplier;
         dst->m_playerSpeed = src->m_playerSpeed;
         dst->m_isPlatformer = src->m_isPlatformer;
+        // GD keeps pad/orb use per player (player 2's flags for the second
+        // player): a copy of player 2 has to count as player 2, or a pad
+        // player 1 already used looks used to it too.
+        dst->m_isSecondPlayer = src->m_isSecondPlayer;
         dst->m_fixGravityBug = src->m_fixGravityBug;
         dst->m_isLocked = src->m_isLocked;
         dst->m_controlsDisabled = src->m_controlsDisabled;

@@ -1,3 +1,16 @@
+# v1.2.5
+
+- Frame Window Counter, loading screen: counts the way Antic's Counter does. The macro first plays straight through once, exactly like the Replay Bot (no rewinds in the middle), with a checkpoint every 30 ticks. Then each click is replayed from the checkpoint before it, moved 1, 2, 3... ticks earlier and later, and has to keep the player alive 40 ticks past its release; it never moves past the click before or after it. If the macro dies on its own, only the clicks after that are skipped (no more "the macro died while measuring" when the bot doesn't die). Windows have 4 decimals (the edges are narrowed to 1/16384 of a tick), the screen shows clicks counted, replays and time left, a ding plays as clicks finish (lower = bigger window), and the results are saved to `results/<macro>.csv`. GD's own game loop no longer plays the level on underneath the loading screen.
+- Click Before Frames aims for the earliest tick the loading screen's replays proved safe, and runs the loading screen even with the counter off.
+- Replay Bot: clicks recorded a tick late (a ball flip already done before the click's tick) are checked on a hidden player and handed over a tick early when that's what works. Shitty Silent Clubstep plays through.
+- Replay Bot, dual (and any frame with several physics steps): the player's position read at a frame's second step was a step old, so recordings kept stale fixes and playback nudged both players back a tick. Fixes are now only taken and put back on a frame's first step (dual test level: 38 corrections -> 0).
+- The hidden player copying player 2 (Show Trajectory, counter) now counts as player 2, so pads player 1 already used still work for it.
+- Level Copy Bypass: the level's details download after the page opens and put the real password back; it's set again then and when Copy is pressed (tested on HyperSonic: Copy now offers to clone it).
+- Seventh batch of QOLMod / Eclipse / Mega Hack style modules, written from scratch:
+  - Rainbow Icons: the players' colours (and wave trail / trail) cycle; speed option.
+  - Auto Checkpoints: in practice mode, a checkpoint every few seconds (option).
+  - Stop Triggers on Death: the level freezes when you die until the respawn.
+
 # v1.1.12
 
 - Android: the mod now runs in Geometry Dash 2.2074 on Android with the Geode launcher (Geode 4.10.2, 64-bit phones). A round **cbmm** button floats on screen: tap it to open the menu, drag it to move it. While StartPos Switcher is on, ◀ ▶ buttons at the bottom switch start positions, and frame stepping gets a ⏭ button. The menu is bigger by default, and a tap on it no longer reaches the game. Three hacks aren't on Android because 2.2074 or a phone can't do them: Vertical Sync, Slider Limit Bypass and Pause Zoom. Keybinds are hidden (no keyboard). The catberry Android app installs and updates it.

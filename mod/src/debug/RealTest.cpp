@@ -13,9 +13,12 @@
 //              (No End Shake off, then on) and screenshots the end screen
 //              with End Screen Stats
 // Writes "REALTEST" lines to the Geode log; your settings are put back.
+#include <core/Compat.hpp>
 #include <core/Hacks.hpp>
 #include <features/FrameWindow.hpp>
 #include <features/Replay.hpp>
+#include <features/Sim.hpp>
+#include <features/ClickBeforeFrames.hpp>
 #include <Geode/modify/EndLevelLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
@@ -29,6 +32,12 @@ using namespace geode::prelude;
 namespace {
     bool s_active = false;
     std::string s_mode;
+    bool s_autoHolding = false;
+    unsigned s_autoReleaseAt = 0;
+    std::string s_macroName;
+    std::vector<std::pair<unsigned, bool>> s_script;
+    size_t s_scriptAt = 0;
+    bool s_scripted = false;
     GJGameLevel* s_level = nullptr;
     std::vector<std::pair<std::string, bool>> s_saved;
     int s_frames = 0, s_shakes = 0, s_blockedRun = 0, s_run = 0;
@@ -89,8 +98,78 @@ namespace {
 }
 
 // Counts camera shakes that get through (after No End Shake's own hook).
+namespace {
+    // Survives `horizon` ticks on a hidden copy when pressing now and holding `hold` ticks (0: no press)?
+    bool autoSurvives(PlayLayer* pl, int hold, int horizon, bool second = false);
+    bool autoSurvivesBoth(PlayLayer* pl, int hold, int horizon) {
+        if (!autoSurvives(pl, hold, horizon)) return false;
+        // Dual: one click moves both players, and both have to live.
+        if (pl->m_gameState.m_isDualMode && pl->m_player2) return autoSurvives(pl, hold, horizon, true);
+        return true;
+    }
+    bool autoSurvives(PlayLayer* pl, int hold, int horizon, bool second) {
+        auto p = cmm::sim::scratch(pl, second ? 189 : 190);
+        if (!p) return true;
+        cmm::sim::copyState(p, second ? pl->m_player2 : pl->m_player1);
+        cmm::sim::clearStopped();
+        bool alive = true;
+        for (int k = 0; k < horizon; k++) {
+            if (hold > 0 && k == 0) p->pushButton(PlayerButton::Jump);
+            if (hold > 0 && k == hold) p->releaseButton(PlayerButton::Jump);
+            if (!cmm::sim::step(pl, p)) { alive = cmm::sim::stopped(); break; }
+            if (cmm::sim::stopped()) break;
+        }
+        cmm::sim::restoreTouched();
+        return alive;
+    }
+
+    // At the start of a tick (where a click acts on that same tick): press when
+    // doing nothing would die, with the first hold that survives.
+    void autoPlay(PlayLayer* pl) {
+        if (s_scripted) {
+            unsigned now = pl->m_gameState.m_currentProgress;
+            while (s_scriptAt < s_script.size() && s_script[s_scriptAt].first <= now) {
+                if (s_scriptAt < 4) log::info("REALTEST rerecord: click {} at {} (due {})", s_script[s_scriptAt].second, now, s_script[s_scriptAt].first);
+                pl->handleButton(s_script[s_scriptAt].second, 1, true);
+                s_scriptAt++;
+            }
+            return;
+        }
+        unsigned now = pl->m_gameState.m_currentProgress, ppt = std::max(1u, cmm::cbf::progressPerTick());
+        if (s_autoHolding) {
+            if (now >= s_autoReleaseAt) { pl->handleButton(false, 1, true); s_autoHolding = false; }
+            return;
+        }
+        if (autoSurvivesBoth(pl, 0, 90)) return;
+        static unsigned s_lastNone = 0;
+        if (now - s_lastNone > 40) log::info("REALTEST autorecord: no hold survives at {} (x {:.1f} y {:.1f})", now, pl->m_player1->m_position.x, pl->m_player1->m_position.y);
+        for (int hold : {1, 4, 8, 14, 22, 34, 50, 75, 110}) {
+            if (!autoSurvivesBoth(pl, hold, std::max(120, hold + 60))) continue;
+            log::info("REALTEST autorecord: press at {} hold {} (x {:.1f} y {:.1f} yVel {:.2f})", now, hold, pl->m_player1->m_position.x, pl->m_player1->m_position.y, pl->m_player1->m_yVelocity);
+            pl->handleButton(true, 1, true);
+            s_autoHolding = true;
+            s_autoReleaseAt = now + static_cast<unsigned>(hold) * ppt;
+            return;
+        }
+        s_lastNone = now;
+    }
+}
+
 class $modify(RealTestShake, GJBaseGameLayer) {
     static void onModify(auto& self) { (void)self.setHookPriority("GJBaseGameLayer::shakeCamera", Priority::Last); }
+    void processCommands(CMM_PROCESS_COMMANDS_PARAMS) {
+        auto pl = PlayLayer::get();
+        if (s_active && pl && static_cast<GJBaseGameLayer*>(pl) == this && pl->m_gameState.m_currentProgress < 120) {
+#if CMM_GD_2091
+            log::info("REALTEST step: progress {} half {} last {} dt {:.5f} x {:.3f}", pl->m_gameState.m_currentProgress, isHalfTick, isLastTick, dt, pl->m_player1->m_position.x);
+#endif
+        }
+        if (s_active && s_mode == "autorecord" && pl && static_cast<GJBaseGameLayer*>(pl) == this && pl->m_player1 &&
+            !pl->m_playerDied && !pl->m_levelEndAnimationStarted)
+            autoPlay(pl);
+        GJBaseGameLayer::processCommands(CMM_PROCESS_COMMANDS_ARGS);
+    }
+
     void shakeCamera(float duration, float strength, float interval) {
         if (s_active && s_mode == "end") s_shakes++;
         GJBaseGameLayer::shakeCamera(duration, strength, interval);
@@ -117,6 +196,14 @@ class $modify(RealTestLayer, PlayLayer) {
             log::info("REALTEST live: the bot died at {:.1f}% as {}", this->getCurrentPercent(),
                 m_player1->m_isBall ? "ball" : m_player1->m_isShip ? "ship" : m_player1->m_isDart ? "wave" : "other");
         }
+        if (s_active && s_mode == "autorecord" && !was && m_playerDied && object != m_anticheatSpike) {
+            log::info("REALTEST autorecord: died at {:.1f}% (object {}) at progress {}, x {:.1f} y {:.1f}", this->getCurrentPercent(), object ? object->m_objectID : -1,
+                m_gameState.m_currentProgress, m_player1->m_position.x, m_player1->m_position.y);
+            s_autoHolding = false;
+            restore();
+            log::info("REALTEST DONE");
+            return;
+        }
         if (!s_active || s_mode != "play" || was || !m_playerDied || object == m_anticheatSpike) return;
         log::info("REALTEST play: the bot died at {:.1f}% (x {:.0f}, progress {}), object {}", this->getCurrentPercent(),
             m_player1->getPositionX(), m_gameState.m_currentProgress, object ? object->m_objectID : -1);
@@ -128,6 +215,20 @@ class $modify(RealTestLayer, PlayLayer) {
         log::info("REALTEST play: dead player {}, dual {}, p1 {} at ({:.1f},{:.1f}) yVel {:.3f}, p2 {} at ({:.1f},{:.1f}) yVel {:.3f}",
             player == m_player2 ? 2 : 1, m_gameState.m_isDualMode, mode(m_player1), m_player1->getPositionX(), m_player1->getPositionY(), m_player1->m_yVelocity,
             mode(m_player2), m_player2 ? m_player2->getPositionX() : 0.f, m_player2 ? m_player2->getPositionY() : 0.f, m_player2 ? m_player2->m_yVelocity : 0.0);
+        // What is around the death: objects near the player, and whether they moved from where the level placed them.
+        if (object) log::info("REALTEST play: killer id {} at ({:.1f},{:.1f}) start ({:.1f},{:.1f}) type {}", object->m_objectID,
+            object->getPositionX(), object->getPositionY(), object->m_startPosition.x, object->m_startPosition.y, int(object->m_objectType));
+        {
+            int n = 0;
+            float px = m_player1->getPositionX(), py = m_player1->getPositionY();
+            for (auto obj : CCArrayExt<GameObject*>(m_objects)) {
+                if (!obj || std::abs(obj->getPositionX() - px) > 90.f || std::abs(obj->getPositionY() - py) > 90.f) continue;
+                if (obj->m_objectType == GameObjectType::Decoration && obj != object) continue;
+                if (n++ >= 40) break;
+                log::info("REALTEST near: id {} type {} at ({:.1f},{:.1f}) start ({:.1f},{:.1f}) visible {} opacity {}", obj->m_objectID, int(obj->m_objectType),
+                    obj->getPositionX(), obj->getPositionY(), obj->m_startPosition.x, obj->m_startPosition.y, obj->isVisible(), int(obj->getOpacity()));
+            }
+        }
         restore();
         log::info("REALTEST DONE");
         this->onQuit();
@@ -141,6 +242,21 @@ class $modify(RealTestLayer, PlayLayer) {
             // A few clicks, so the end screen has some to count.
             if (++s_frames % 150 == 60) this->handleButton(true, 1, true);
             if (s_frames % 150 == 70) this->handleButton(false, 1, true);
+        }
+        if (s_mode == "batch7") {
+            static float t = 0.f, deadAt = -1.f, deadX = 0.f;
+            static int deaths = 0;
+            if (s_frames++ == 0) { t = 0.f; deadAt = -1.f; deaths = 0; this->togglePracticeMode(true); }
+            t += dt;
+            auto c = m_player1->getColor();
+            if (s_frames % 60 == 1) log::info("REALTEST b7 t {:.2f} color {},{},{} checkpoints {} x {:.0f} dead {}", t, c.r, c.g, c.b,
+                m_checkpointArray ? m_checkpointArray->count() : 0, m_player1->getPositionX(), m_playerDied);
+            if (m_playerDied && deadAt < 0) { deadAt = t; deadX = m_objectLayer->getPositionX(); deaths++; }
+            if (m_playerDied && deadAt >= 0 && t - deadAt > 0.4f && t - deadAt < 0.45f)
+                log::info("REALTEST b7 0.4 s after death: level moved {:.1f} px", m_objectLayer->getPositionX() - deadX);
+            if (!m_playerDied && deadAt >= 0) { log::info("REALTEST b7 respawned {:.2f} s after death at x {:.0f}", t - deadAt, m_player1->getPositionX()); deadAt = -1.f; }
+            if (t > 12.f || deaths > 2) { log::info("REALTEST b7 deaths {}", deaths); restore(); log::info("REALTEST DONE"); this->onQuit(); }
+            return;
         }
         if (s_mode == "shots") {
             ++s_frames;
@@ -193,6 +309,13 @@ class $modify(RealTestLayer, PlayLayer) {
     }
 
     void levelComplete() {
+        if (s_active && s_mode == "autorecord") {
+            if (s_autoHolding) { this->handleButton(false, 1, true); s_autoHolding = false; }
+            bool saved = cmm::replay::saveCurrent(s_macroName);
+            log::info("REALTEST autorecord: finished the level, {} clicks, saved as {}: {}", cmm::replay::botInputs(), s_macroName, saved);
+            restore();
+            log::info("REALTEST DONE");
+        }
         PlayLayer::levelComplete();
         if (s_active && s_mode == "live") {
             log::info("REALTEST live at the end: {}", cmm::fw::debugStats());
@@ -267,6 +390,42 @@ class $modify(RealTestMenu, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
         std::error_code ec;
+        // selftest-copy.txt: open a saved online level that isn't copyable and press Copy.
+        if (auto ct = saveDir() / "selftest-copy.txt"; std::filesystem::exists(ct, ec)) {
+            std::filesystem::remove(ct, ec);
+            GJGameLevel* pick = nullptr;
+            if (auto saved = GameLevelManager::get()->getSavedLevels(false, 0)) {
+                for (auto lvl : CCArrayExt<GJGameLevel*>(saved)) {
+                    if (lvl->m_levelID.value() > 0 && lvl->m_password.value() == 0) { pick = lvl; break; }
+                }
+            }
+            if (!pick) { log::info("COPYTEST no saved online level without copy"); return true; }
+            int before = LocalLevelManager::get()->m_localLevels ? LocalLevelManager::get()->m_localLevels->count() : -1;
+            log::info("COPYTEST level {} ({}), password {}, local levels {}", pick->m_levelName, pick->m_levelID.value(), pick->m_password.value(), before);
+            bool wasOn = cmm::on("copybypass");
+            setHack("copybypass", true);
+            auto info = LevelInfoLayer::create(pick, false);
+            auto scene = CCScene::create();
+            scene->addChild(info);
+            CCDirector::get()->replaceScene(scene);
+            Loader::get()->queueInMainThread([info, before, wasOn] {
+                info->tryCloneLevel(nullptr);
+                Loader::get()->queueInMainThread([before, wasOn] {
+                    setHack("copybypass", wasOn);
+                    std::string texts;
+                    std::function<void(CCNode*)> walk = [&](CCNode* n) {
+                        if (auto l = typeinfo_cast<CCLabelBMFont*>(n)) texts += std::string(l->getString()) + " | ";
+                        for (auto c : CCArrayExt<CCNode*>(n->getChildren())) walk(c);
+                    };
+                    if (auto sc = CCDirector::get()->getRunningScene()) {
+                        for (auto c : CCArrayExt<CCNode*>(sc->getChildren())) if (typeinfo_cast<FLAlertLayer*>(c)) walk(c);
+                    }
+                    int after = LocalLevelManager::get()->m_localLevels ? LocalLevelManager::get()->m_localLevels->count() : -1;
+                    log::info("COPYTEST alert: {} local levels now {} (before {})", texts.empty() ? std::string("(none)") : texts, after, before);
+                });
+            });
+            return true;
+        }
         auto trigger = saveDir() / "selftest-real.txt";
         if (s_active || !std::filesystem::exists(trigger, ec)) return true;
         std::string levelName, macro;
@@ -303,7 +462,9 @@ class $modify(RealTestMenu, MenuLayer) {
         level->retain();
         s_level = level;
         for (auto& h : cmm::all()) s_saved.push_back({h.id, h.enabled});
-        bool loaded = cmm::replay::loadIntoBot(macro);
+        s_macroName = macro;
+        s_scripted = false;
+        bool loaded = s_mode == "autorecord" ? true : cmm::replay::loadIntoBot(macro);
         if (s_mode == "playnofix") {
             auto& m = const_cast<std::vector<cmm::replay::Input>&>(cmm::replay::botMacro());
             for (auto& in : m) in.fix.ok = in.fix.ok2 = false;
@@ -312,11 +473,44 @@ class $modify(RealTestMenu, MenuLayer) {
         setHack("bot.record", false);
         setHack("bot.play", true);
         setHack("cbf", false);
-        if (s_mode == "play") {
+        if (s_mode == "batch7") {
+            // Rainbow Icons, Auto Checkpoints, Stop Triggers on Death: no clicks, practice mode.
+            setHack("bot.play", false);
+            setHack("framecounter", false);
+            setHack("noclip", false);
+            setHack("rainbowicons", true);
+            setHack("autocheckpoints", true);
+            setHack("stoptriggersondeath", true);
+        } else if (s_mode == "rerecord") {
+            // Records again with the clicks of an existing macro, pressed at
+            // their ticks with nothing else running (checks the recorder).
+            s_script.clear();
+            for (auto const& in : cmm::replay::botMacro()) if (in.button == 1) s_script.push_back({in.tick + cmm::cbf::progressPerTick(), in.down});
+            s_scriptAt = 0;
+            s_macroName = macro + "-rr";
+            log::info("REALTEST rerecord: {} clicks, first at {}", s_script.size(), s_script.empty() ? 0u : s_script[0].first);
+            setHack("bot.play", false);
+            setHack("bot.record", true);
+            setHack("framecounter", false);
+            setHack("noclip", false);
+            cmm::replay::clearBot();
+            s_mode = "autorecord";
+            s_scripted = true;
+        } else if (s_mode == "autorecord") {
+            // cbmm plays the level by itself (hidden-player lookahead) while the
+            // Replay Bot records; the macro is saved under the given name.
+            setHack("bot.play", false);
+            setHack("bot.record", true);
+            setHack("framecounter", false);
+            setHack("noclip", false);
+            cmm::replay::clearBot();
+        } else if (s_mode == "play") {
             setHack("framecounter", false);
             setHack("noclip", false);
         } else if (s_mode == "shots") {
-            // Screenshots while playing (noclip, no bot): for checking deco.
+            // Screenshots while playing (noclip, no bot): for checking deco
+            // (and Show Trajectory: "shotstraj").
+            setHack("trajectory", macro == "traj");
             setHack("bot.play", false);
             setHack("framecounter", false);
             setHack("noclip", true);
