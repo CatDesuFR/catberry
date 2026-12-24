@@ -1,0 +1,180 @@
+#include "sky.h"
+
+#include "json.hpp"
+#include "zip.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <thread>
+
+using nlohmann::json;
+
+const std::array<const char *, 6> kFaces = {"ft", "bk", "lf", "rt", "up", "dn"};
+
+namespace {
+const char *kFolder = "android/textures/sky";
+std::string faceFile(int i) { return std::string("sky512_") + kFaces[size_t(i)] + ".tex"; }
+fs::path stateFile(const Paths &p) { return p.data / "sky-applied.json"; }
+
+std::string apkMark(const Paths &p) {
+    std::error_code ec;
+    auto size = fs::file_size(p.apk, ec);
+    if (ec) return "";
+    return std::to_string(size) + "-" + std::to_string(fs::last_write_time(p.apk, ec).time_since_epoch().count());
+}
+
+bool applied(const Paths &p) {
+    std::error_code ec;
+    for (int i = 0; i < 6; i++)
+        if (!fs::exists(p.overlay / kFolder / faceFile(i), ec)) return false;
+    return true;
+}
+
+std::vector<fs::path> assetFolders() {
+    std::vector<fs::path> out;
+    if (const char *dir = std::getenv("CHABLIS_ASSETS")) out.push_back(dir);
+    std::error_code ec;
+    fs::path exe = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec) { out.push_back(exe.parent_path() / "assets"); out.push_back(exe.parent_path().parent_path() / "share/catberry-chablis"); }
+    out.push_back(CHABLIS_SHARE);
+    return out;
+}
+} // namespace
+
+std::vector<BuiltinSky> builtinSkies() {
+    static const std::pair<const char *, const char *> kSkies[] = {
+        {"vineyard-sunset", "Vineyard Sunset"}, {"morning-mist", "Morning Mist"}, {"harvest-moon", "Harvest Moon"},
+        {"northern-lights", "Northern Lights"}, {"clear-day", "Clear Day"}};
+    std::vector<BuiltinSky> out;
+    std::error_code ec;
+    for (auto &[id, title] : kSkies)
+        for (auto &dir : assetFolders())
+            if (fs::is_directory(dir / "skies" / id, ec)) { out.push_back({id, title, dir / "skies" / id}); break; }
+    return out;
+}
+
+Image faceFromPanorama(const Image &pano, int face, int size) {
+    // Facing direction, right and up of each face, as in Roblox's own files.
+    static const int kDir[6][3][3] = {{{0, 0, 1}, {1, 0, 0}, {0, 1, 0}},  {{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}},
+                                      {{1, 0, 0}, {0, 0, -1}, {0, 1, 0}}, {{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
+                                      {{0, 1, 0}, {0, 0, 1}, {1, 0, 0}},  {{0, -1, 0}, {0, 0, 1}, {-1, 0, 0}}};
+    const double pi = 3.14159265358979323846;
+    Image out{size, size, std::vector<uint8_t>(size_t(size) * size_t(size) * 3)};
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++) {
+            double a = (2 * x + 1.) / size - 1, b = 1 - (2 * y + 1.) / size, d[3];
+            for (int j = 0; j < 3; j++) d[j] = kDir[face][0][j] + a * kDir[face][1][j] + b * kDir[face][2][j];
+            double u = (std::atan2(d[0], d[2]) / (2 * pi) + .5) * pano.w - .5;
+            double v = (.5 - std::atan2(d[1], std::hypot(d[0], d[2])) / pi) * pano.h - .5;
+            int iu = int(std::floor(u)), iv = int(std::floor(v));
+            double fu = u - iu, fv = v - iv;
+            for (int c = 0; c < 3; c++) {
+                auto at = [&](int i, int j) {
+                    i = (i % pano.w + pano.w) % pano.w;
+                    return double(pano.rgb[size_t(std::clamp(j, 0, pano.h - 1) * pano.w + i) * 3 + size_t(c)]);
+                };
+                double top = at(iu, iv) * (1 - fu) + at(iu + 1, iv) * fu, low = at(iu, iv + 1) * (1 - fu) + at(iu + 1, iv + 1) * fu;
+                out.rgb[size_t(y * size + x) * 3 + size_t(c)] = uint8_t(top * (1 - fv) + low * fv + .5);
+            }
+        }
+    return out;
+}
+
+bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string &message) {
+    std::error_code ec;
+    std::string bytes;
+    if (!fs::is_directory(source, ec)) {
+        Image pano;
+        if (!readFile(source, bytes, 100u << 20) || !loadImage(bytes, pano)) {
+            message = "Couldn't open " + source.filename().string() + " as a picture. Use a PNG or JPG.";
+            return false;
+        }
+        int size = std::clamp(pano.w / 4, 256, 2048);
+        for (int i = 0; i < 6; i++) faces[size_t(i)] = faceFromPanorama(pano, i, size);
+        return true;
+    }
+    for (int i = 0; i < 6; i++) {
+        // "sky_ft.png", "SkyboxFt.jpg", "ft.png": the name ends with the face.
+        fs::path found;
+        for (auto &e : fs::directory_iterator(source, ec)) {
+            std::string stem = e.path().stem().string(), ext = e.path().extension().string();
+            for (auto *s : {&stem, &ext}) std::transform(s->begin(), s->end(), s->begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            bool picture = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm";
+            if (picture && stem.size() >= 2 && stem.compare(stem.size() - 2, 2, kFaces[size_t(i)]) == 0) found = e.path();
+        }
+        if (found.empty()) {
+            message = std::string("The sky folder has no picture ending in \"") + kFaces[size_t(i)] + "\". It needs six: ft, bk, lf, rt, up and dn.";
+            return false;
+        }
+        if (!readFile(found, bytes, 100u << 20) || !loadImage(bytes, faces[size_t(i)])) {
+            message = "Couldn't open " + found.filename().string() + " as a picture. Use PNG or JPG.";
+            return false;
+        }
+    }
+    return true;
+}
+
+void removeSky(const Paths &p) {
+    std::error_code ec;
+    for (int i = 0; i < 6; i++) fs::remove(p.overlay / kFolder / faceFile(i), ec);
+    fs::remove(stateFile(p), ec);
+    // Leave the overlay as empty as we found it.
+    for (fs::path dir : {p.overlay / kFolder, p.overlay / "android/textures", p.overlay / "android"})
+        if (fs::is_empty(dir, ec) && !ec) fs::remove(dir, ec);
+}
+
+bool skyOutdated(const Paths &p, const std::string &sky) {
+    if (sky.empty()) return applied(p);
+    std::string text;
+    if (!applied(p) || !readFile(stateFile(p), text)) return true;
+    json j = json::parse(text, nullptr, false);
+    return !j.is_object() || j.value("sky", json()) != sky || j.value("apk", json()) != apkMark(p);
+}
+
+SkyResult applySky(const Paths &p, const std::string &sky, std::string &message) {
+    message.clear();
+    if (sky.empty()) {
+        removeSky(p);
+        return SkyResult::Applied;
+    }
+    fs::path source;
+    if (sky.rfind("folder:", 0) == 0) source = sky.substr(7);
+    else if (sky.rfind("image:", 0) == 0) source = sky.substr(6);
+    else if (sky.rfind("builtin:", 0) == 0)
+        for (auto &b : builtinSkies()) if (b.id == sky.substr(8)) source = b.folder;
+    if (source.empty()) {
+        message = "This Chablis doesn't have that sky.";
+        return SkyResult::BadImage;
+    }
+
+    Zip apk(p.apk);
+    if (!apk.ok()) {
+        message = "Couldn't find Roblox. Open Sober once so it can download it, then try again.";
+        return SkyResult::Failed;
+    }
+    std::array<SkyFormat, 6> formats;
+    for (int i = 0; i < 6; i++) {
+        std::string original;
+        if (apk.read("assets/" + std::string(kFolder) + "/" + faceFile(i), original) && readFormat(original, formats[size_t(i)])) continue;
+        removeSky(p);
+        message = "Roblox changed how it stores its sky, so Chablis put the normal one back. A Chablis update is needed.";
+        return SkyResult::UnknownFormat;
+    }
+    std::array<Image, 6> faces;
+    if (!loadFaces(source, faces, message)) return SkyResult::BadImage;
+
+    std::array<std::string, 6> encoded;
+    std::vector<std::thread> work;
+    for (size_t i = 0; i < 6; i++)
+        work.emplace_back([&, i] { encoded[i] = encodeKtx(resize(faces[i], formats[i].size, formats[i].size), formats[i]); });
+    for (auto &t : work) t.join();
+    for (int i = 0; i < 6; i++)
+        if (!writeFile(p.overlay / kFolder / faceFile(i), encoded[size_t(i)])) {
+            removeSky(p);
+            message = "Couldn't write to Sober's mod folder: " + p.overlay.string();
+            return SkyResult::Failed;
+        }
+    writeFile(stateFile(p), json{{"sky", sky}, {"apk", apkMark(p)}}.dump() + "\n");
+    return SkyResult::Applied;
+}
