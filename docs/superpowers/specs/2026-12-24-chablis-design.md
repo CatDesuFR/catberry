@@ -80,8 +80,8 @@ look, share it as a string, and have it survive Roblox updates.
   2026-12-24, one JSON file each with `title`, `game`, `kind`, `creator`, `source`,
   `config` (a link) and sometimes `license`. 18 are presets built into Fleasion.
   Submitters confirm they made the pack or have permission. 13 state a licence,
-  including four RIVALS skies by AbegAshford marked MIT (Heaven, Jungle, Pink,
-  Realistic).
+  but that can be wrong: AbegAshford's skies are marked MIT while the README says
+  the configs are collected from others and "none of them are made or owned by me".
 - **Kenney** Impact Sounds (130 files) and Interface Sounds (100 files) are CC0.
 - **66 MODS files on GitHub** (https://github.com/66buncer; the link to the site is
   not confirmed). Public RIVALS packs as Fleasion configs: `replacement_rules` with
@@ -203,8 +203,8 @@ the catberry release. Sober updates through Flatpak, and only when the user agre
 - **Community:** Fleasion presets and fan-made packs, filtered by game and kind, with
   creator, link and licence. Packs without a licence are hidden until the user turns
   on "Show packs with no stated licence".
-- **Starter skies:** the four MIT skies above, if checking each image's origin raises
-  no doubt; otherwise original ones.
+- **Starter skies:** original ones only. Vineyard Sunset is made (source in
+  `~/.local/share/catberry/chablis/skies/vineyard-sunset`).
 - **Starter sounds:** hit, headshot, kill, click, win and lose, from Kenney's CC0 packs.
 - **My files:** a private folder. Never uploaded, never put in a string.
 - Every shipped file is listed in `assets/CREDITS.md` with source and licence.

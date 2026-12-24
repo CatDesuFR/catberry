@@ -94,7 +94,7 @@ If the sky does not show, stop and revise the spec before Task 4. If 360 is not 
 - `bool exportForFleasion(const std::vector<Rule> &, const fs::path &out, std::string &error);`
 
 - [ ] Failing tests: a gallery entry parses; packs with no licence are marked; `http://` and `file://` links are refused; files over 25 MB or that are not really images or audio are refused; an id containing `../` is refused; no internet returns the cached list and says so.
-- [ ] Check the origin of the four MIT skies. Pick six Kenney CC0 sounds. Record all of them in `CREDITS.md`, with a test that every file in `assets/` is listed there.
+- [ ] Add Vineyard Sunset and make more original skies. Pick six Kenney CC0 sounds. Record all of them in `CREDITS.md`, with a test that every file in `assets/` is listed there.
 - [ ] Implement, run `make test`, commit.
 
 ### Task 6: Launch and commands
