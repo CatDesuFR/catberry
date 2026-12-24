@@ -70,13 +70,16 @@ look, share it as a string, and have it survive Roblox updates.
   repository bundles only empty placeholder sounds, not a sound pack.
   https://github.com/fleasion/Fleasion
 
-- **66 MODS packs** (https://github.com/66buncer, not yet confirmed by the user as
-  the "66-Mods" they mean). Texture, sky and sound packs for RIVALS. Each pack is a
-  Fleasion config: `replacement_rules` with `name`, `replace_ids`, `mode: "cdn"` and
-  a `cdn_url` to a PNG, OGG, MP3 or WAV. No repository on the account has a licence.
-  The Thaumcraft art and sounds in Magic Redux are used with permission given to
-  66 MODS only. The World Cup pack uses what look like real players' and
-  streamers' audio clips.
+- **66 Mods** (https://66-mods.com, confirmed by the user). A Windows-only launcher
+  in closed beta with its own library of skies, textures and sounds. Its terms
+  (marked "Draft for review", 2026-11-01) give a personal, non-transferable licence
+  and forbid getting around sign-in or paid access. They do not allow another app to
+  redistribute the library. It works by decrypting asset traffic with TLS secrets
+  from the Roblox process, and says Roblox may restrict accounts for it.
+- **66 MODS files on GitHub** (https://github.com/66buncer; the link to the site is
+  not confirmed). Public RIVALS packs as Fleasion configs: `replacement_rules` with
+  `name`, `replace_ids`, `mode: "cdn"` and a `cdn_url`. No licence. Magic Redux uses
+  Thaumcraft art and sounds with permission given to 66 MODS only.
 - **RIVALS uses its own sky**, by asset ID, which is why these packs need Fleasion.
   The file overlay is not expected to change the sky there.
 
@@ -99,11 +102,12 @@ look, share it as a string, and have it survive Roblox updates.
    Roblox has just blocked that. Not built.
 
 **Built-in skies and sounds.**
-1. **Pack importer plus our own starter skies (proposed).** Chablis reads 66 MODS and
-   other Fleasion configs from a file or link, and downloads from the author's own
-   link. Chablis ships only skies made for it.
-2. Bundle the 66 MODS files. Needs the author's written permission, and separate
-   permission for third-party parts such as Thaumcraft. Possible later, per pack.
+1. **Our own starter set plus a pack importer (proposed).** Chablis ships original
+   skies and sounds made for it, and reads Fleasion configs the user provides,
+   downloading from the author's own link.
+2. Ship 66 Mods content. Only with their written permission, saying which files, and
+   not including third-party parts they cannot pass on. Ask them first.
+3. Take files from their launcher or library. Not done: their terms do not allow it.
 
 **Interface.** Dear ImGui, like catberry's window and roofce. ImGui has no CSS
 engine, so themes use a documented subset: colours, corner radius, font size and
@@ -186,6 +190,12 @@ the catberry release. Sober updates through Flatpak, and only when the user agre
 2. Core and commands on Linux, then the window.
 3. Windows.
 4. Registration in `src/tools.cpp`, packaging and release (ask first).
+
+## Built-in set (original work)
+
+- Skies: Vineyard Sunset, Morning Mist, Harvest Moon, Northern Lights, Clear Day.
+- Sounds: hit, headshot, kill, click, win and lose. Playing them in a game needs
+  Fleasion, so they are saved as a ready-made Fleasion config.
 
 ## Left to the builder
 
