@@ -29,7 +29,8 @@ catberry chablis run
   of popular ones, each labelled with whether Roblox currently honours it.
 - Framerate control, including a true uncap, gated behind a warning
   (see Anti-abuse and the uncap warning). On Windows the uncap is
-  axstin's **rbxfpsunlocker**.
+  axstin's **rbxfpsunlocker**; on Linux it is a **native unlocker** built
+  into Chablis (no anti-cheat under Sober).
 - Auto-update: Chablis keeps itself and the pieces it manages current
   (see Auto-update).
 - Fleasion-style texture replacement: swap a game texture for an image you
@@ -46,9 +47,9 @@ catberry chablis run
 
 - **No in-memory cheating, ESP, aimbot, script execution, or exploit runtime.**
   Chablis configures the client and launches it; the only thing that touches
-  the running process is the bundled rbxfpsunlocker for True Uncap (Windows),
-  which changes the framerate cap and nothing else, and ships no gameplay
-  advantage.
+  the running process is the True Uncap unlocker — bundled rbxfpsunlocker on
+  Windows, Chablis's native module on Linux — which changes the framerate cap
+  and nothing else, and ships no gameplay advantage.
 - **No anti-cheat evasion.** Chablis does not attempt to hide any of its
   behaviour from Roblox's anti-cheat (Hyperion). The true uncap is done the
   ordinary, documented way and is openly detectable; the honest warning is the
@@ -86,8 +87,16 @@ catberry chablis run
   repo is **archived** (last release v5.2, 2023-11-10; read-only since
   2024-06-21), so there is no upstream to pull updates from and a future Roblox
   change could stop it working (the uncap stops — it is not a ban). It is
-  **Windows-only**: it gives no Linux uncap.
+  **Windows-only**; the Linux uncap is Chablis's own native module (below), not
+  this exe.
   Source: https://github.com/axstin/rbxfpsunlocker (MIT license)
+- **Linux process access.** Sober runs Roblox inside a Flatpak sandbox, but the
+  process is still a same-user process on the host. To read/write its memory
+  under the default kernel `ptrace` policy (Yama `ptrace_scope=1`) without root
+  or weakening any setting, Chablis **launches Sober as its own child**, so the
+  Roblox process is a descendant and attach is permitted. The native unlocker's
+  signatures must be found against the current Linux Roblox binary — the
+  Windows rbxfpsunlocker signatures do not carry over.
 - **Linux = Sober.** Writing our own Android-runtime translation layer is out
   of reach; Chablis drives **Sober** (Flatpak `org.vinegarhq.Sober`), which
   runs Roblox natively **without Hyperion**. Config lives at
@@ -126,8 +135,11 @@ catberry chablis run
    On **Windows**, bundle and drive **rbxfpsunlocker** (the user's choice): it
    is the mature, MIT-licensed, non-injecting unlocker, so Chablis does not
    hand-roll a memory writer. On **Linux (Sober, no Hyperion)** rbxfpsunlocker
-   does not apply, so the uncap uses a Sober-side mechanism (builder's task;
-   low ban risk there since there is no anti-cheat). The user chose true uncap.
+   does not apply, so Chablis ships a **native Linux unlocker** (chosen over
+   running the Windows exe under Wine): it reimplements the same scan-and-write
+   approach against the Linux Roblox process using `/proc/<pid>/mem` /
+   `process_vm_readv/writev`, no root. Low ban risk there since Sober has no
+   anti-cheat. The user chose true uncap and asked for a native Linux build.
 3. *Memory uncap engineered to evade anti-cheat.* **Rejected / declined** — it
    is detection evasion against a security control, can't be done honestly, and
    is what actually triggers ban waves. rbxfpsunlocker does not do this (no DLL
@@ -167,7 +179,8 @@ Sober's own `close_on_leave` does).
   launches the bundled rbxfpsunlocker alongside Roblox and writes your target
   into its `settings` file; if a Roblox update breaks the unlocker, Chablis
   notices (framerate stayed capped) and says so rather than pretend it worked.
-  On Linux it uses the Sober-side mechanism.
+  On Linux, enabling it has Chablis launch Sober as a child and run its native
+  unlocker against the Roblox process; the same health-check applies.
 - **FastFlags.** A searchable table of your flags (name, value, status label).
   Add/edit/remove. A **Suggested** section of popular flags you can toggle in,
   each pre-labelled Honoured/Ignored. Blocked flags can't be added; trying
@@ -239,9 +252,11 @@ prompt; data refreshes are silent. Nothing auto-enables a ban-risk feature.
   bundling the exe, writing its `settings` file, launching/stopping it with
   Roblox, and the health-check that detects when it no longer uncaps. All
   behind the warning gate.
-- The Linux (Sober) uncap mechanism, since rbxfpsunlocker is Windows-only —
-  confirm what actually lifts the cap under current Sober and wire it in, or,
-  if nothing clean exists, fall back to the highest in-game cap and say so.
+- The native Linux unlocker: find the current Linux Roblox frame-cap
+  signature / scan, write it via `process_vm_writev` (launching Sober as a
+  child for ptrace access), re-apply if Roblox respawns the value, and
+  health-check it. One isolated module behind the warning gate; fall back to
+  the highest in-game cap if the scan can't be found, and say so.
 - The shipped Suggested list and Blocked denylist contents, and the allowlist
   data file + refresh source.
 - The `chablis:` string format (versioned; human-inspectable before apply).
