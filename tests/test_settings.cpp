@@ -72,7 +72,7 @@ void testSettings() {
     CHECK(loadSettings(p).fps == Settings{}.fps);
     // The first start keeps what Sober already has.
     writeFile(p.soberConfig, R"({"close_on_leave": false, "fflags": {"FIntDebugForceMSAASamples": 2, "FFlagExample": true}})");
-    CHECK(!loadSettings(p).closeOnLeave && loadSettings(p).flags == Flags{{"FIntDebugForceMSAASamples", "2"}});
+    CHECK(!loadSettings(p).closeOnLeave && loadSettings(p).flags == (Flags{{"FIntDebugForceMSAASamples", "2"}}));
     priv.packs = {"one"};
     priv.closeOnLeave = false;
     CHECK(saveSettings(p, priv));
