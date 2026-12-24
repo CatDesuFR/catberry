@@ -44,6 +44,36 @@ int faceOf(std::string name) {
     return -1;
 }
 
+void readGroup(const json &list, bool on, int depth, std::vector<Rule> &rules, std::vector<std::string> &notes) {
+    if (depth > 16) return;
+    for (auto &r : list) {
+        if (!r.is_object() || rules.size() >= 20000) continue;
+        bool enabled = on && (!r.contains("enabled") || r["enabled"] != false);
+        if (r.contains("children") && r["children"].is_array()) {
+            readGroup(r["children"], enabled, depth + 1, rules, notes);
+            continue;
+        }
+        if (!r.contains("mode") || !r["mode"].is_string()) continue;
+        Rule rule;
+        rule.name = text(r, "name", 120);
+        if (rule.name.empty()) rule.name = "Unnamed rule";
+        rule.mode = r["mode"];
+        rule.url = text(r, "cdn_url", 2000);
+        if (rule.mode != "id" && rule.mode != "cdn" && rule.mode != "remove") {
+            notes.push_back("Left out \"" + rule.name + "\": it uses a file on its creator's PC or a feature Chablis doesn't know.");
+            continue;
+        }
+        if (rule.mode == "cdn" && !safeUrl(rule.url)) {
+            notes.push_back("Left out \"" + rule.name + "\": its download link isn't a secure one.");
+            continue;
+        }
+        rule.face = faceOf(rule.name);
+        rule.ticked = enabled;
+        rule.raw = r.dump(-1, ' ', false, json::error_handler_t::replace);
+        rules.push_back(rule);
+    }
+}
+
 bool readGallery(const fs::path &file, std::vector<Pack> &packs) {
     packs.clear();
     Zip zip(file);
@@ -126,26 +156,7 @@ bool readRules(const std::string &body, std::vector<Rule> &rules, std::vector<st
         error = "This isn't a Fleasion pack that Chablis can read.";
         return false;
     }
-    for (auto &r : j["replacement_rules"]) {
-        if (!r.is_object() || !r.contains("mode") || !r["mode"].is_string()) continue;
-        Rule rule;
-        rule.name = text(r, "name", 120);
-        if (rule.name.empty()) rule.name = "Unnamed rule";
-        rule.mode = r["mode"];
-        rule.url = text(r, "cdn_url", 2000);
-        if (rule.mode != "id" && rule.mode != "cdn" && rule.mode != "remove") {
-            notes.push_back("Left out \"" + rule.name + "\": it uses a file on its creator's PC or a feature Chablis doesn't know.");
-            continue;
-        }
-        if (rule.mode == "cdn" && !safeUrl(rule.url)) {
-            notes.push_back("Left out \"" + rule.name + "\": its download link isn't a secure one.");
-            continue;
-        }
-        rule.face = faceOf(rule.name);
-        rule.ticked = !r.contains("enabled") || r["enabled"] != false;
-        rule.raw = r.dump(-1, ' ', false, json::error_handler_t::replace);
-        rules.push_back(rule);
-    }
+    readGroup(j["replacement_rules"], true, 0, rules, notes);
     if (!rules.empty()) return true;
     error = "This pack has no rules Chablis can use.";
     return false;
@@ -156,6 +167,11 @@ bool fetchRules(const Pack &pack, std::vector<Rule> &rules, std::vector<std::str
     fs::path file = fs::path(tmp.path()) / "pack.json";
     std::string body;
     rules.clear();
+    notes.clear();
+    if (pack.builtIn) {
+        error = "This preset is already inside Fleasion. Open Fleasion and pick it from the PreJsons menu.";
+        return false;
+    }
     if (!packFetch(pack.config, file, kConfigLimit) || !readFile(file, body, kConfigLimit)) {
         error = "Couldn't download \"" + pack.title + "\" from its creator's page.";
         return false;

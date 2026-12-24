@@ -48,6 +48,16 @@ void testPacks() {
     CHECK(!hasSky(rules));
     rules[3].ticked = true;
     for (const char *bad : {"", "[1]", "{}", R"({"replacement_rules":7})"}) CHECK(!readRules(bad, rules, notes, err) && !err.empty() && rules.empty());
+    // Rules can sit in groups, inside other groups; a group that is off turns its rules off.
+    CHECK(readRules(R"({"replacement_rules":[{"type":"group","name":"G","children":[{"name":"a","mode":"id","with_id":1},
+        {"type":"group","name":"H","enabled":false,"children":[{"name":"b","mode":"id","with_id":1,"enabled":true}]}]}]})", rules, notes, err));
+    CHECK(rules.size() == 2 && rules[0].name == "a" && rules[0].ticked && !rules[1].ticked);
+    std::string deep = R"({"name":"x","mode":"id","with_id":1})";
+    for (int i = 0; i < 100; i++) deep = R"({"type":"group","children":[)" + deep + "]}";
+    CHECK(!readRules("{\"replacement_rules\":[" + deep + "]}", rules, notes, err));
+    // Fleasion's own presets are lists to pick from in Fleasion, not rules.
+    pack.builtIn = true;
+    CHECK(!fetchRules(pack, rules, notes, err) && err.find("inside Fleasion") != std::string::npos);
     readRules(config, rules, notes, err);
 
     TempDir tmp;
