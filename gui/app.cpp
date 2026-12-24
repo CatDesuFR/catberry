@@ -573,6 +573,50 @@ void coverImage(ImDrawList *dl, ImTextureID tex, int w, int h, ImVec2 a, ImVec2 
     dl->AddImageRounded(tex, a, b, uv0, uv1, IM_COL32_WHITE, rounding);
 }
 
+int g_creator = 0;  // which profile Creators shows (arrows switch when there are several)
+
+// Creators, in the style of profile pages like guns.lol: the creator's
+// wallpaper fills the whole window (drawn here, under the tab list too),
+// dimmed, with a soft vignette.
+void drawCreatorsBackdrop() {
+    GuiCreator c;
+    {
+        std::lock_guard<std::mutex> lock(g_data.m);
+        if (g_data.creators.empty()) return;
+        g_creator = std::clamp(g_creator, 0, int(g_data.creators.size()) - 1);
+        c = g_data.creators[g_creator];
+    }
+    const ImGuiViewport *vp = ImGui::GetMainViewport();
+    ImVec2 a = vp->WorkPos, b{a.x + vp->WorkSize.x, a.y + vp->WorkSize.y};
+    auto *dl = ImGui::GetWindowDrawList();
+    int ww = 0, wh = 0;
+    if (ImTextureID wall = texture(c.wallpaper, &ww, &wh)) coverImage(dl, wall, ww, wh, a, b, 0);
+    dl->AddRectFilled(a, b, IM_COL32(12, 10, 20, 135));
+    float edge = (b.y - a.y) * 0.35f;
+    dl->AddRectFilledMultiColor(a, {b.x, a.y + edge}, IM_COL32(8, 6, 14, 200), IM_COL32(8, 6, 14, 200), IM_COL32(8, 6, 14, 0), IM_COL32(8, 6, 14, 0));
+    dl->AddRectFilledMultiColor({a.x, b.y - edge}, b, IM_COL32(8, 6, 14, 0), IM_COL32(8, 6, 14, 0), IM_COL32(8, 6, 14, 220), IM_COL32(8, 6, 14, 220));
+    // The tab list: a dark glass strip so it stays readable.
+    dl->AddRectFilled(a, {a.x + S(216), b.y}, IM_COL32(10, 8, 18, 150));
+}
+
+// Text centred in the current column.
+void centeredText(const char *text, ImVec4 color, float wrap = 0.f) {
+    float avail = ImGui::GetContentRegionAvail().x;
+    if (wrap > 0.f) {
+        float w = std::min(wrap, ImGui::CalcTextSize(text, nullptr, false, wrap).x);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (avail - w) * 0.5f));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w + 1.f);
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        ImGui::TextWrapped("%s", text);
+        ImGui::PopStyleColor();
+        ImGui::PopTextWrapPos();
+        return;
+    }
+    float w = ImGui::CalcTextSize(text).x;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (avail - w) * 0.5f));
+    ImGui::TextColored(color, "%s", text);
+}
+
 void drawCreators() {
     std::vector<GuiCreator> creators;
     bool failed, offline;
@@ -582,64 +626,111 @@ void drawCreators() {
         failed = g_data.creatorsFailed;
         offline = g_data.offline;
     }
-    heading("Creators", 30);
-    ImGui::Spacing();
     offlineBanner(offline);
     if (creators.empty()) {
+        heading("Creators", 30);
         ImGui::TextColored(kMuted, "%s", titled(failed ? "Couldn't reach GitHub. Try Check for updates on the Dashboard." : "Loading profiles...").c_str());
         return;
     }
-    for (const auto &c : creators) {
-        ImGui::PushID(c.name.c_str());
-        float width = ImGui::GetContentRegionAvail().x;
-        float height = S(230);
-        ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + width, a.y + height};
-        auto *dl = ImGui::GetWindowDrawList();
-        int ww = 0, wh = 0;
-        if (ImTextureID wall = texture(c.wallpaper, &ww, &wh)) coverImage(dl, wall, ww, wh, a, b, S(18));
-        else dl->AddRectFilledMultiColor(a, b, IM_COL32(42, 37, 64, 255), IM_COL32(42, 37, 64, 255), IM_COL32(20, 17, 32, 255), IM_COL32(20, 17, 32, 255));
-        // Darker on the left, where the text is.
-        dl->AddRectFilledMultiColor(a, b, IM_COL32(20, 17, 32, 225), IM_COL32(20, 17, 32, 70), IM_COL32(20, 17, 32, 70), IM_COL32(20, 17, 32, 225));
-        dl->AddRect(a, b, IM_COL32(185, 140, 255, 70), S(18), 0, S(1.5f));
+    g_creator = std::clamp(g_creator, 0, int(creators.size()) - 1);
+    const GuiCreator &c = creators[g_creator];
+    auto *dl = ImGui::GetWindowDrawList();
+    ImVec2 origin = ImGui::GetCursorScreenPos();
+    float width = ImGui::GetContentRegionAvail().x, height = ImGui::GetContentRegionAvail().y;
+    float t = float(ImGui::GetTime());
+    ImU32 berry = ImGui::GetColorU32(kBerry);
 
-        float av = S(110);
-        ImVec2 ac{a.x + S(28) + av * 0.5f, a.y + height * 0.5f};
-        int aw = 0, ah = 0;
-        if (ImTextureID avatar = texture(c.avatar, &aw, &ah)) dl->AddImageRounded(avatar, {ac.x - av / 2, ac.y - av / 2}, {ac.x + av / 2, ac.y + av / 2}, {0, 0}, {1, 1}, IM_COL32_WHITE, av / 2);
-        else dl->AddCircleFilled(ac, av / 2, ImGui::GetColorU32(kCard));
-        dl->AddCircle(ac, av / 2, ImGui::GetColorU32(kBerry), 64, S(3));
+    // How tall the profile is, to centre it (the song bar sits at the bottom).
+    float av = S(150), barH = S(64);
+    float nameH = S(46), lineH = ImGui::GetTextLineHeightWithSpacing();
+    float block = av + S(22) + nameH + lineH * 3.2f + S(56);
+    float top = std::max(S(20), (height - barH - S(30) - block) * 0.5f);
 
-        ImGui::SetCursorScreenPos({a.x + S(28) + av + S(24), a.y + S(34)});
-        ImGui::BeginGroup();
-        ImGui::PushFont(nullptr, S(30));
-        ImGui::TextUnformatted(c.name.c_str());
-        ImGui::PopFont();
-        if (!c.handle.empty()) ImGui::TextColored(ImVec4{0.8f, 0.76f, 0.91f, 1.f}, "@%s", c.handle.c_str());
-        if (!c.bio.empty()) {
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width - av - S(110));
-            ImGui::TextUnformatted(c.bio.c_str());
-            ImGui::PopTextWrapPos();
-        }
-        ImGui::Spacing();
-        bool firstLink = true;
+    // Avatar: a soft glow that breathes, then the picture in a ring.
+    ImVec2 ac{origin.x + width * 0.5f, origin.y + top + av * 0.5f};
+    float pulse = 0.5f + 0.5f * std::sin(t * 1.6f);
+    for (int i = 6; i >= 1; i--) dl->AddCircleFilled(ac, av * 0.5f + S(3.f * i + 4.f * pulse), IM_COL32(185, 140, 255, 9 + 4 * (6 - i)), 64);
+    int aw = 0, ah = 0;
+    if (ImTextureID avatar = texture(c.avatar, &aw, &ah)) dl->AddImageRounded(avatar, {ac.x - av / 2, ac.y - av / 2}, {ac.x + av / 2, ac.y + av / 2}, {0, 0}, {1, 1}, IM_COL32_WHITE, av / 2);
+    else dl->AddCircleFilled(ac, av / 2, ImGui::GetColorU32(kCard));
+    dl->AddCircle(ac, av / 2, berry, 64, S(3));
+
+    // Name, glowing.
+    ImGui::SetCursorScreenPos({origin.x, ac.y + av * 0.5f + S(22)});
+    ImGui::PushFont(nullptr, nameH);
+    ImVec2 ns = ImGui::CalcTextSize(c.name.c_str());
+    ImVec2 np{origin.x + (width - ns.x) * 0.5f, ImGui::GetCursorScreenPos().y};
+    for (int dx = -2; dx <= 2; dx++)
+        for (int dy = -2; dy <= 2; dy++)
+            if (dx || dy) dl->AddText(nullptr, nameH, {np.x + S(dx * 1.5f), np.y + S(dy * 1.5f)}, IM_COL32(185, 140, 255, 26), c.name.c_str());
+    dl->AddText(nullptr, nameH, np, IM_COL32_WHITE, c.name.c_str());
+    ImGui::Dummy({width, ns.y});
+    ImGui::PopFont();
+    if (!c.handle.empty()) centeredText(("@" + c.handle).c_str(), ImVec4{0.8f, 0.76f, 0.91f, 1.f});
+    ImGui::Dummy({0, S(4)});
+    if (!c.bio.empty()) centeredText(c.bio.c_str(), ImVec4{0.93f, 0.91f, 0.98f, 1.f}, std::min(width - S(60), S(560)));
+    ImGui::Dummy({0, S(16)});
+
+    // Links: glass pills in a centred row.
+    {
+        ImGuiStyle &st = ImGui::GetStyle();
+        ImVec2 pad{S(18), S(9)};
+        float gap = S(10), total = 0;
+        for (const auto &l : c.links) total += ImGui::CalcTextSize(titled(l.first).c_str()).x + pad.x * 2;
+        total += gap * std::max(0, int(c.links.size()) - 1);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (width - total) * 0.5f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, pad);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, S(20));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, S(1));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{1.f, 1.f, 1.f, 0.08f});
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.73f, 0.55f, 1.f, 0.35f});
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.73f, 0.55f, 1.f, 0.55f});
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{0.73f, 0.55f, 1.f, 0.45f});
+        bool first = true;
         for (const auto &l : c.links) {
-            if (!firstLink) flow(l.first.c_str());
-            firstLink = false;
-            if (accentButton(l.first.c_str())) openUrl(l.second);
+            if (!first) ImGui::SameLine(0, gap);
+            first = false;
+            if (ImGui::Button(titled(l.first).c_str())) openUrl(l.second);
+            if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         }
-        // The song plays by itself while this tab is open (appFrame): only a mute switch here.
-        if (!c.song.empty()) {
-            ImGui::Spacing();
-            bool muted = songMuted();
-            if (SmallButtonT(muted ? "Unmute" : "Mute")) songSetMuted(!muted);
-            ImGui::SameLine();
-            std::string title = c.songTitle.empty() ? std::string("Song") : c.songTitle;
-            ImGui::TextColored(ImVec4{0.8f, 0.76f, 0.91f, 1.f}, "%s %s", muted ? "Muted:" : "Playing:", title.c_str());
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(3);
+        (void)st;
+    }
+
+    // Several creators: arrows on the sides.
+    if (creators.size() > 1) {
+        float y = ac.y - S(16);
+        ImGui::SetCursorScreenPos({origin.x + S(8), y});
+        if (ImGui::ArrowButton("prev", ImGuiDir_Left)) g_creator = (g_creator + int(creators.size()) - 1) % int(creators.size());
+        ImGui::SetCursorScreenPos({origin.x + width - S(40), y});
+        if (ImGui::ArrowButton("next", ImGuiDir_Right)) g_creator = (g_creator + 1) % int(creators.size());
+    }
+
+    // The song: a glass "now playing" bar at the bottom, with moving bars.
+    if (!c.song.empty()) {
+        bool muted = songMuted();
+        float bw = std::min(width - S(40), S(520));
+        ImVec2 ba{origin.x + (width - bw) * 0.5f, origin.y + height - barH - S(20)}, bb{ba.x + bw, ba.y + barH};
+        dl->AddRectFilled(ba, bb, IM_COL32(20, 16, 34, 170), S(16));
+        dl->AddRect(ba, bb, IM_COL32(185, 140, 255, 90), S(16), 0, S(1.2f));
+        // Equalizer: four bars, still when muted.
+        for (int i = 0; i < 4; i++) {
+            float h = muted ? S(6) : S(8) + S(18) * (0.5f + 0.5f * std::sin(t * (5.f + i * 1.7f) + i * 1.3f));
+            float x = ba.x + S(22) + i * S(8);
+            dl->AddRectFilled({x, ba.y + barH * 0.5f + S(13) - h}, {x + S(5), ba.y + barH * 0.5f + S(13)}, berry, S(2));
         }
-        ImGui::EndGroup();
-        ImGui::SetCursorScreenPos({a.x, b.y + S(16)});
-        ImGui::Dummy({0, 0});
-        ImGui::PopID();
+        std::string title = c.songTitle.empty() ? std::string("Song") : c.songTitle;
+        ImGui::SetCursorScreenPos({ba.x + S(66), ba.y + S(12)});
+        ImGui::TextColored(kMuted, "%s", muted ? "Muted" : "Now Playing");
+        ImGui::SetCursorScreenPos({ba.x + S(66), ba.y + S(12) + lineH});
+        ImGui::TextUnformatted(title.c_str());
+        const char *label = muted ? "Unmute" : "Mute";
+        float lw = ImGui::CalcTextSize(label).x + S(28);
+        ImGui::SetCursorScreenPos({bb.x - lw - S(16), ba.y + (barH - ImGui::GetFrameHeight()) * 0.5f});
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, S(14));
+        if (accentButton(label)) songSetMuted(!muted);
+        ImGui::PopStyleVar();
     }
 }
 
@@ -829,6 +920,7 @@ void appFrame() {
     ImGui::Begin("catberry", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
+    if (g_tab == Tab::Creators) drawCreatorsBackdrop();
 
     // Left: the tabs.
     ImGui::BeginChild("nav", {S(200), 0}, ImGuiChildFlags_None);
