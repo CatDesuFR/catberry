@@ -70,6 +70,16 @@ look, share it as a string, and have it survive Roblox updates.
   repository bundles only empty placeholder sounds, not a sound pack.
   https://github.com/fleasion/Fleasion
 
+- **66 MODS packs** (https://github.com/66buncer, not yet confirmed by the user as
+  the "66-Mods" they mean). Texture, sky and sound packs for RIVALS. Each pack is a
+  Fleasion config: `replacement_rules` with `name`, `replace_ids`, `mode: "cdn"` and
+  a `cdn_url` to a PNG, OGG, MP3 or WAV. No repository on the account has a licence.
+  The Thaumcraft art and sounds in Magic Redux are used with permission given to
+  66 MODS only. The World Cup pack uses what look like real players' and
+  streamers' audio clips.
+- **RIVALS uses its own sky**, by asset ID, which is why these packs need Fleasion.
+  The file overlay is not expected to change the sky there.
+
 ## Approaches
 
 **Linux runtime.** Own Android translation layer (years of work), an emulator
@@ -88,6 +98,13 @@ look, share it as a string, and have it survive Roblox updates.
 2. Build the same proxy into Chablis. It means decrypting Roblox's traffic, and
    Roblox has just blocked that. Not built.
 
+**Built-in skies and sounds.**
+1. **Pack importer plus our own starter skies (proposed).** Chablis reads 66 MODS and
+   other Fleasion configs from a file or link, and downloads from the author's own
+   link. Chablis ships only skies made for it.
+2. Bundle the 66 MODS files. Needs the author's written permission, and separate
+   permission for third-party parts such as Thaumcraft. Possible later, per pack.
+
 **Interface.** Dear ImGui, like catberry's window and roofce. ImGui has no CSS
 engine, so themes use a documented subset: colours, corner radius, font size and
 background image, as CSS variables.
@@ -103,7 +120,7 @@ Save and Launch.
 | Page | What is on it |
 | --- | --- |
 | Launcher | Close on leave, start hidden, re-apply after updates |
-| Mods | Sky, textures, cursor |
+| Mods | Sky, textures, cursor, packs |
 | Engine | FastFlag editor, suggested flags, presets, account warning |
 | Global | Frame rate cap |
 | Sounds | Fleasion: status, download page, open |
@@ -132,6 +149,14 @@ the six faces from it.
 - It only shows in games that use Roblox's default sky. Games with their own sky
   keep it. The page says this.
 - `FFlagDebugSkyGray` hides skies, so turning both on shows a warning.
+
+**Packs.** Import shows the pack's name and source and a checkbox per rule.
+- Sky faces, recognised by rule name, become a Chablis custom sky (games with
+  Roblox's default sky).
+- Sounds, textures and per-game skies are passed to Fleasion as its own config, and
+  are marked "Needs Fleasion".
+- Downloads are HTTPS only, limited in size, and must really be images or audio.
+  Scripts in a pack are never run.
 
 **FastFlags.** Each flag is marked Works, Ignored by Roblox, or Blocked. Blocked
 covers known physics and network abuse flags: Chablis refuses them, says why, and
