@@ -31,13 +31,12 @@ Settings loadSettings(const Paths &paths) {
     str("sky", s.sky);
     str("theme", s.theme);
     flag("closeOnLeave", s.closeOnLeave);
-    flag("reapply", s.reapply);
     flag("unlicensed", s.unlicensed);
     return s;
 }
 
 bool saveSettings(const Paths &paths, const Settings &s) {
     json j = {{"fps", s.fps}, {"flags", s.flags}, {"sky", s.sky}, {"theme", s.theme}, {"packs", s.packs},
-              {"closeOnLeave", s.closeOnLeave}, {"reapply", s.reapply}, {"unlicensed", s.unlicensed}};
+              {"closeOnLeave", s.closeOnLeave}, {"unlicensed", s.unlicensed}};
     return writeFile(paths.data / "settings.json", j.dump(2, ' ', false, json::error_handler_t::replace) + "\n");
 }

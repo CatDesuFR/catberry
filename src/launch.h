@@ -1,0 +1,15 @@
+// Applying the settings and starting Roblox through Sober.
+#pragma once
+
+#include "settings.h"
+
+enum class LaunchResult { Started, NoSober, AlreadyRunning, Failed };
+
+bool soberInstalled();
+bool soberRunning();
+// Writes the settings to Sober's files. Only call it while Sober is closed.
+// Things that can wait (Sober never opened yet) go to `notes`.
+bool applySettings(const Paths &paths, const Settings &settings, std::vector<std::string> &notes, std::string &error);
+LaunchResult launch(const Paths &paths, const Settings &settings, std::string &message);
+// Puts Sober's flags, frame rate cap and sky back as they were before Chablis.
+bool undoAll(const Paths &paths, std::string &message);

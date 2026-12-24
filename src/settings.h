@@ -10,7 +10,6 @@ struct Settings {
     std::string theme = "white-wine"; // a built-in name, or the path of a .css file
     std::vector<std::string> packs;   // gallery ids the user saved
     bool closeOnLeave = true;
-    bool reapply = true;              // rebuild the sky after a Roblox update
     bool unlicensed = false;          // show packs with no stated licence
 };
 

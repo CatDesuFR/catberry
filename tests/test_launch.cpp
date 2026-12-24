@@ -1,0 +1,84 @@
+#include "tests.h"
+#include "../src/cli.h"
+#include "../src/launch.h"
+
+#include <cstdlib>
+#include <sstream>
+#include <unistd.h>
+
+namespace {
+int g_windows = 0;
+int fakeWindow() { ++g_windows; return 0; }
+struct Result { int code; std::string out, err; };
+Result run(const Paths &p, std::vector<std::string> args, const std::string &typed = "") {
+    std::istringstream in(typed);
+    std::ostringstream out, err;
+    int code = runCommand(p, args, in, out, err, fakeWindow);
+    return {code, out.str(), err.str()};
+}
+} // namespace
+
+void testLaunch() {
+    TempDir tmp;
+    fs::path root = tmp.path(), bin = root / "bin";
+    Paths p = findPaths(root);
+    std::string old = std::getenv("PATH"), msg;
+    auto flatpak = [&](bool installed, bool running) {
+        // `run` copies the config, to prove the settings were written before Roblox started.
+        writeFile(bin / "flatpak", "#!/bin/sh\ncase $1 in\ninfo) exit " + std::string(installed ? "0" : "1") + ";;\nps) " +
+            (running ? "echo org.vinegarhq.Sober" : "true") + ";;\nrun) cp '" + p.soberConfig.string() + "' '" + (root / "tmp-started").string() +
+            "'; mv '" + (root / "tmp-started").string() + "' '" + (root / "started").string() + "';;\nesac\n");
+        fs::permissions(bin / "flatpak", fs::perms::owner_all);
+    };
+    setenv("PATH", (bin.string() + ":" + old).c_str(), 1);
+    const std::string config = "{\n    \"close_on_leave\": false,\n    \"fflags\": {}\n}\n", xml = "<r><int name=\"FramerateCap\">60</int></r>";
+    writeFile(p.soberConfig, config);
+    writeFile(p.basicSettings, xml);
+    Settings s;
+    s.flags["FIntDebugForceMSAASamples"] = "4";
+
+    flatpak(false, false);
+    CHECK(launch(p, s, msg) == LaunchResult::NoSober && msg.find("Sober") != std::string::npos && slurp(p.soberConfig) == config);
+    flatpak(true, true);
+    CHECK(launch(p, s, msg) == LaunchResult::AlreadyRunning && !msg.empty() && slurp(p.soberConfig) == config && slurp(p.basicSettings) == xml);
+    CHECK(!undoAll(p, msg));
+    flatpak(true, false);
+    CHECK(launch(p, s, msg) == LaunchResult::Started);
+    for (int i = 0; i < 100 && !fs::exists(root / "started"); i++) usleep(20000);
+    CHECK(slurp(root / "started").find("\"FIntDebugForceMSAASamples\": 4") != std::string::npos);
+    CHECK(readFpsCap(p) == kMaxFps && slurp(p.soberConfig).find("\"close_on_leave\": true") != std::string::npos);
+
+    CHECK(undoAll(p, msg) && slurp(p.basicSettings) == xml);
+    Flags f;
+    CHECK(readFlags(p, f, msg) && f.empty() && slurp(p.soberConfig).find("\"close_on_leave\": false") != std::string::npos);
+
+    // Sober was never opened: Chablis still starts it, so it can make its files.
+    fs::remove(p.soberConfig);
+    fs::remove(p.basicSettings);
+    CHECK(launch(p, s, msg) == LaunchResult::Started && !msg.empty());
+
+    // Commands
+    CHECK(run(p, {}).code == 0 && run(p, {"run"}).code == 0 && g_windows == 2);
+    CHECK(run(p, {"set", "FIntDebugForceMSAASamples", "8"}).code == 0 && loadSettings(p).flags["FIntDebugForceMSAASamples"] == "8");
+    CHECK(run(p, {"set", "DFIntS2PhysicsSenderRate", "1"}).code == 1 && loadSettings(p).flags.size() == 1);
+    Result r = run(p, {"set", "FIntWhatever", "1"});
+    CHECK(r.code == 0 && r.out.find("ignore") != std::string::npos);
+    CHECK(run(p, {"unset", "FIntWhatever"}).code == 0 && run(p, {"unset", "FIntWhatever"}).code == 1);
+    CHECK(run(p, {"fps", "144"}).code == 0 && loadSettings(p).fps == 144 && run(p, {"fps", "9999"}).code == 1 && run(p, {"fps", "abc"}).code == 1);
+    CHECK(run(p, {"fps", "max"}).code == 0 && loadSettings(p).fps == kMaxFps);
+    CHECK(run(p, {"sky", "/nowhere"}).code == 1 && run(p, {"sky", "off"}).code == 0);
+    CHECK(run(p, {"theme", "/nowhere.css"}).code == 1);
+    std::string str = run(p, {"export"}).out;
+    CHECK(str.rfind("chablis:1:", 0) == 0);
+    run(p, {"fps", "100"});
+    run(p, {"unset", "FIntDebugForceMSAASamples"});
+    r = run(p, {"import", str}, "n\n");
+    CHECK(r.out.find("FIntDebugForceMSAASamples") != std::string::npos && loadSettings(p).fps == 100);
+    CHECK(run(p, {"import", str}).code == 1 && loadSettings(p).fps == 100);          // nobody to ask
+    CHECK(run(p, {"import", str}, "2\n").code == 0);                                  // only the second one
+    CHECK((loadSettings(p).fps == kMaxFps) != (loadSettings(p).flags.size() == 1));
+    CHECK(run(p, {"import", str, "--yes"}).code == 0 && loadSettings(p).fps == kMaxFps && loadSettings(p).flags.size() == 1);
+    CHECK(run(p, {"import", "nonsense", "--yes"}).code == 1);
+    CHECK(run(p, {"dance"}).code == 2 && run(p, {"set", "a"}).code == 2 && run(p, {"--help"}).code == 0 && run(p, {"--version"}).code == 0);
+    setenv("PATH", old.c_str(), 1);
+}
