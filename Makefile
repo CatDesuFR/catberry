@@ -22,6 +22,25 @@ $(OBJ)/tests/%.o: tests/%.cpp $(HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) $(FLAGS) -c $< -o $@
 
+IMGUI = third_party/imgui
+GUI_OBJS = $(patsubst %.cpp,$(OBJ)/%.o,$(wildcard gui/*.cpp) $(IMGUI)/imgui.cpp $(IMGUI)/imgui_draw.cpp $(IMGUI)/imgui_tables.cpp \
+	$(IMGUI)/imgui_widgets.cpp $(IMGUI)/backends/imgui_impl_glfw.cpp $(IMGUI)/backends/imgui_impl_opengl3.cpp)
+
+$(OBJ)/main.o: src/main.cpp $(HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(FLAGS) -isystem $(IMGUI) -c $< -o $@
+
+$(OBJ)/gui/%.o: gui/%.cpp $(HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(FLAGS) -isystem $(IMGUI) -isystem $(IMGUI)/backends -c $< -o $@
+
+$(OBJ)/third_party/%.o: third_party/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends -c $< -o $@
+
+$(PROGRAM): $(LIB_OBJS) $(OBJ)/main.o $(GUI_OBJS)
+	$(CXX) $^ $$(pkg-config --libs glfw3 gl) -pthread -ldl -lm -o $@
+
 test: tests/run-tests
 	./tests/run-tests
 
