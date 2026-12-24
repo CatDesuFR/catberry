@@ -13,7 +13,11 @@ class SoundCloudTest {
         assertEquals(LinkCheck.Ok("https://soundcloud.com/artist/song"), checkSoundCloudLink("soundcloud.com/artist/song?si=x"))
         assertEquals(LinkCheck.Ok("https://soundcloud.com/a/b"), checkSoundCloudLink("https://m.soundcloud.com/a/b/"))
         assertEquals(LinkCheck.Ok("https://on.soundcloud.com/AbC1"), checkSoundCloudLink("https://on.soundcloud.com/AbC1"))
-        assertEquals(LinkCheck.Set, checkSoundCloudLink("https://soundcloud.com/a/sets/mix"))
+        assertEquals(LinkCheck.Set("https://soundcloud.com/a/sets/mix"), checkSoundCloudLink("https://soundcloud.com/a/sets/mix?si=2"))
+        // Private links: the secret part is kept (SoundCloud needs it to find the song).
+        assertEquals(LinkCheck.Ok("https://soundcloud.com/a/b/s-AbC12"), checkSoundCloudLink("https://soundcloud.com/a/b/s-AbC12?si=1"))
+        assertEquals(LinkCheck.Set("https://soundcloud.com/a/sets/mix/s-Xy9"), checkSoundCloudLink("soundcloud.com/a/sets/mix/s-Xy9"))
+        assertEquals(LinkCheck.NotTrack, checkSoundCloudLink("https://soundcloud.com/a/b/recommended"))
         assertEquals(LinkCheck.NotTrack, checkSoundCloudLink("https://soundcloud.com/a/likes"))
         assertEquals(LinkCheck.NotTrack, checkSoundCloudLink("https://soundcloud.com/discover/x"))
         assertEquals(LinkCheck.Invalid, checkSoundCloudLink("https://youtube.com/watch?v=1"))
@@ -113,6 +117,30 @@ class SoundCloudTest {
     @Test fun playlist() {
         val m3u8 = "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.9,\nhttps://cf/seg0.mp3?x=1\n#EXTINF:9.9,\nseg1.mp3\n#EXT-X-ENDLIST\n"
         assertEquals(listOf("https://cf/seg0.mp3?x=1", "https://cf/dir/seg1.mp3"), hlsSegments(m3u8, "https://cf/dir/list.m3u8"))
+    }
+
+    @Test fun privateTrack() {
+        val t = parseTrack(Json.parseToJsonElement("""{"title":"T","id":5,"secret_token":"s-AbC12","media":{"transcodings":[
+            {"url":"https://api-v2.soundcloud.com/media/5/hls","format":{"protocol":"hls","mime_type":"audio/mp4; codecs=\"mp4a.40.2\""}}]}}""") as JsonObject)!!
+        assertEquals("s-AbC12", t.secretToken)
+    }
+
+    @Test fun encryptedOnly() {
+        // Some songs are only handed out encrypted (for SoundCloud's own player): nothing to save, and the app says why.
+        val t = parseTrack(Json.parseToJsonElement("""{"title":"T","id":6,"media":{"transcodings":[
+            {"url":"u1","format":{"protocol":"ctr-encrypted-hls","mime_type":"audio/mp4; codecs=\"mp4a.40.2\""}},
+            {"url":"u2","format":{"protocol":"cbc-encrypted-hls","mime_type":"audio/mpegurl"}}]}}""") as JsonObject)!!
+        assertNull(t.stream)
+        assertTrue(t.encrypted)
+        assertTrue(!parseTrack(track)!!.encrypted)
+    }
+
+    @Test fun playlistIds() {
+        // A set's first few songs come whole, the rest only as ids.
+        val set = Json.parseToJsonElement("""{"kind":"playlist","title":"Mix","tracks":[
+            {"id":1,"kind":"track","title":"A"},{"id":2,"kind":"track"},{"id":3}]}""") as JsonObject
+        assertEquals(listOf(1L, 2L, 3L), playlistTrackIds(set))
+        assertEquals("Mix", playlistTitle(set))
     }
 
     @Test fun fileNames() {

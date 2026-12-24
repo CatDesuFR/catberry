@@ -117,7 +117,7 @@ fun SpotifyaoTab() {
         }
     }
 
-    val saveLink: (String) -> Unit = { link -> job { p -> listOf(SongSaver.fromSoundCloud(ctx, link, p)) } }
+    val saveLink: (String) -> Unit = { link -> job { p -> SongSaver.fromSoundCloud(ctx, link, p) } }
     val saveFiles: (List<Uri>) -> Unit = { uris ->
         job { p ->
             uris.mapIndexed { i, u -> SongSaver.fromFile(ctx, u) { m -> p(if (uris.size > 1) "(${i + 1}/${uris.size}) $m" else m) } }

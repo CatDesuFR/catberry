@@ -13,7 +13,7 @@ import java.net.URI
 
 sealed interface LinkCheck {
     data class Ok(val url: String) : LinkCheck
-    data object Set : LinkCheck       // a playlist: one track at a time
+    data class Set(val url: String) : LinkCheck  // a playlist: every song in it is saved
     data object NotTrack : LinkCheck  // a profile, likes, search...
     data object Invalid : LinkCheck
 }
@@ -28,10 +28,18 @@ fun checkSoundCloudLink(text: String): LinkCheck {
     val parts = (uri.path ?: "").split('/').filter { it.isNotEmpty() }
     if (host == "on.soundcloud.com") return if (parts.size == 1) LinkCheck.Ok("https://on.soundcloud.com/${parts[0]}") else LinkCheck.Invalid
     if (host != "soundcloud.com" && host != "www.soundcloud.com" && host != "m.soundcloud.com") return LinkCheck.Invalid
-    if (parts.getOrNull(1) == "sets") return LinkCheck.Set
+    // A private link ends in its secret ("s-..."), which SoundCloud needs to find it.
+    fun secret(i: Int) = parts.getOrNull(i)?.takeIf { it.startsWith("s-") }
+    if (parts.getOrNull(1) == "sets" && parts.size >= 3) {
+        val token = secret(3)
+        if (parts.size > 3 && token == null) return LinkCheck.NotTrack
+        return LinkCheck.Set("https://soundcloud.com/${parts[0]}/sets/${parts[2]}" + (token?.let { "/$it" } ?: ""))
+    }
     val notTracks = setOf("likes", "tracks", "albums", "sets", "reposts", "followers", "following", "popular-tracks", "comments")
-    if (parts.size != 2 || parts[1] in notTracks || parts[0] in setOf("discover", "search", "you", "stream", "charts")) return LinkCheck.NotTrack
-    return LinkCheck.Ok("https://soundcloud.com/${parts[0]}/${parts[1]}")
+    val token = secret(2)
+    if (parts.size !in 2..3 || (parts.size == 3 && token == null) || parts[1] in notTracks ||
+        parts[0] in setOf("discover", "search", "you", "stream", "charts")) return LinkCheck.NotTrack
+    return LinkCheck.Ok("https://soundcloud.com/${parts[0]}/${parts[1]}" + (token?.let { "/$it" } ?: ""))
 }
 
 /** The first link in what another app shared ("Listen to … on #SoundCloud\nhttps://…"). */
@@ -62,7 +70,15 @@ data class TrackInfo(
     val previewOnly: Boolean = false,  // Go+: only a 30-second preview is handed out
     val id: Long = 0,
     val officialDownload: Boolean = false,  // the artist allows downloading their file
+    val secretToken: String? = null,  // a private song: needed to fetch it
+    val encrypted: Boolean = false,  // only handed out encrypted (for SoundCloud's own player)
 )
+
+/** The song ids of a set (playlist) from api-v2 /resolve: whole songs and id-only ones alike. */
+fun playlistTrackIds(json: JsonObject): List<Long> =
+    (json["tracks"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("id")?.toLongOrNull() }
+
+fun playlistTitle(json: JsonObject): String = json.str("title") ?: "playlist"
 
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
@@ -88,6 +104,8 @@ fun parseTrack(json: JsonObject): TrackInfo? {
         previewOnly = json.str("policy") == "SNIP",
         id = json.str("id")?.toLongOrNull() ?: 0,
         officialDownload = json.str("downloadable") == "true" && json.str("has_downloads_left") != "false",
+        secretToken = json.str("secret_token"),
+        encrypted = stream == null && transcodings.any { it.obj("format")?.str("protocol")?.contains("encrypted") == true },
     )
 }
 

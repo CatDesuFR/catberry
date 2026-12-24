@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -48,28 +50,67 @@ object SongSaver {
 
     // ------------------------------------------------------------ SoundCloud
 
-    /** Saves the song behind [link]; returns the saved file's name. */
-    suspend fun fromSoundCloud(ctx: Context, link: String, progress: (String) -> Unit): String = withContext(Dispatchers.IO) {
-        var url = when (val c = checkSoundCloudLink(link)) {
+    /** Saves the song (or every song of the playlist) behind [link]; returns the saved files' names. */
+    suspend fun fromSoundCloud(ctx: Context, link: String, progress: (String) -> Unit): List<String> = withContext(Dispatchers.IO) {
+        var check = checkSoundCloudLink(link)
+        val short = (check as? LinkCheck.Ok)?.url
+        if (short != null && short.startsWith("https://on.soundcloud.com/")) {
+            // Short link: where it leads is the real address (a song or a playlist, maybe private).
+            progress("Looking up the link...")
+            check = checkSoundCloudLink(get(short).use { it.request.url.toString() })
+            if (check !is LinkCheck.Ok && check !is LinkCheck.Set) throw SongError("That short link doesn't lead to a song.")
+        }
+        val url = when (val c = check) {
             is LinkCheck.Ok -> c.url
-            LinkCheck.Set -> throw SongError("That's a playlist: share one song at a time.")
-            LinkCheck.NotTrack -> throw SongError("That link is a SoundCloud page, not a song.")
+            is LinkCheck.Set -> c.url
+            LinkCheck.NotTrack -> throw SongError("That link is a SoundCloud page, not a song or a playlist.")
             LinkCheck.Invalid -> throw SongError("That isn't a SoundCloud link.")
         }
         progress("Looking up the song...")
-        if (url.startsWith("https://on.soundcloud.com/")) {
-            // Short link: where it leads is the song's real address.
-            val final = get(url).use { it.request.url.toString() }
-            url = (checkSoundCloudLink(final) as? LinkCheck.Ok)?.url ?: throw SongError("That short link doesn't lead to a song.")
+        val obj = resolve(url)
+        when (obj.str("kind")) {
+            "track" -> listOf(saveTrack(ctx, parseTrack(obj) ?: throw IOException("unexpected answer"), progress))
+            "playlist", "system-playlist" -> savePlaylist(ctx, obj, progress)
+            else -> throw SongError("That link isn't a song or a playlist.")
         }
-        val track = resolve(url)
+    }
+
+    /** Every song of a set, one after another; the ones that can't be saved are skipped. */
+    private suspend fun savePlaylist(ctx: Context, set: JsonObject, progress: (String) -> Unit): List<String> {
+        val ids = playlistTrackIds(set)
+        if (ids.isEmpty()) throw SongError("That playlist is empty (or its songs are private).")
+        val title = playlistTitle(set)
+        val tracks = ids.chunked(50).flatMap { chunk ->
+            val b = "https://api-v2.soundcloud.com/tracks".toHttpUrl().newBuilder()
+                .addQueryParameter("ids", chunk.joinToString(",")).addQueryParameter("client_id", clientId)
+            set.str("secret_token")?.let { b.addQueryParameter("playlistId", set.str("id")).addQueryParameter("playlistSecretToken", it) }
+            (Json.parseToJsonElement(get(b.build().toString()).use { it.body!!.string() }) as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonObject)?.let(::parseTrack) }
+        }
+        val saved = mutableListOf<String>()
+        var firstProblem: String? = null
+        tracks.forEachIndexed { i, t ->
+            try {
+                saved += saveTrack(ctx, t) { m -> progress("$title: song ${i + 1} of ${tracks.size}. $m") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (firstProblem == null) firstProblem = e.message
+            }
+        }
+        if (saved.isEmpty()) throw SongError(firstProblem ?: "None of the playlist's songs could be saved.")
+        return saved
+    }
+
+    /** One song: the artist's own download if there is one, else the stream. Returns the saved name. */
+    private suspend fun saveTrack(ctx: Context, track: TrackInfo, progress: (String) -> Unit): String {
         val cover = track.artwork?.let { runCatching { bytes(it) }.getOrNull() }
         val tmp = File.createTempFile("song", ".bin", ctx.cacheDir)
         val mp3 = File.createTempFile("song", ".mp3", ctx.cacheDir)
         // The artist's own download first: the file they chose to share.
         if (track.officialDownload && track.id != 0L) {
             val official = runCatching {
-                val link = json("https://api-v2.soundcloud.com/tracks/${track.id}/download?client_id=$clientId").str("redirectUri")
+                val link = json("https://api-v2.soundcloud.com/tracks/${track.id}/download?client_id=$clientId" + (track.secretToken?.let { "&secret_token=$it" } ?: "")).str("redirectUri")
                     ?: throw IOException("no download link")
                 progress("Downloading ${track.title} (the artist's download)...")
                 download(link, tmp)
@@ -79,11 +120,13 @@ object SongSaver {
                 save(ctx, songFileName(track.artist, track.title), track.title, track.artist, cover, mp3)
             }
             tmp.delete()
-            official.getOrNull()?.let { mp3.delete(); return@withContext it }
+            official.getOrNull()?.let { mp3.delete(); return it }
             // Didn't work (limit reached, odd format): fall back to the stream.
         }
         if (track.previewOnly) throw SongError("SoundCloud only gives a 30-second preview of \"${track.title}\" (Go+), so it can't be saved.")
-        val stream = track.stream ?: throw SongError("SoundCloud doesn't offer \"${track.title}\" in a form the phone can save.")
+        val stream = track.stream ?: throw SongError(
+            if (track.encrypted) "SoundCloud only plays \"${track.title}\" in its own player (the audio is encrypted), so it can't be saved."
+            else "SoundCloud doesn't offer \"${track.title}\" in a form the phone can save.")
         val media = json(withKey(stream.url, track)).str("url") ?: throw IOException("SoundCloud gave no audio address")
         try {
             when (stream.kind) {
@@ -98,14 +141,14 @@ object SongSaver {
                 }
             }
             progress("Saving...")
-            save(ctx, songFileName(track.artist, track.title), track.title, track.artist, cover, mp3)
+            return save(ctx, songFileName(track.artist, track.title), track.title, track.artist, cover, mp3)
         } finally {
             tmp.delete()
             mp3.delete()
         }
     }
 
-    private suspend fun resolve(url: String): TrackInfo {
+    private suspend fun resolve(url: String): JsonObject {
         for (attempt in 0..1) {
             val id = clientId ?: findKey().also { clientId = it }
             val api = "https://api-v2.soundcloud.com/resolve".toHttpUrl().newBuilder()
@@ -117,9 +160,7 @@ object SongSaver {
                     it.code == 404 -> throw SongError("SoundCloud can't find that song (deleted or private).")
                     !it.isSuccessful -> throw IOException("SoundCloud answered ${it.code}")
                     else -> {
-                        val obj = Json.parseToJsonElement(it.body!!.string()) as? JsonObject ?: throw IOException("unexpected answer")
-                        if (obj.str("kind") != "track") throw SongError("That link isn't a song.")
-                        return parseTrack(obj) ?: throw IOException("unexpected answer")
+                        return Json.parseToJsonElement(it.body!!.string()) as? JsonObject ?: throw IOException("unexpected answer")
                     }
                 }
             }
@@ -140,6 +181,7 @@ object SongSaver {
     private fun withKey(url: String, track: TrackInfo): String {
         val b = url.toHttpUrl().newBuilder().addQueryParameter("client_id", clientId)
         track.authorization?.let { b.addQueryParameter("track_authorization", it) }
+        track.secretToken?.let { b.addQueryParameter("secret_token", it) }
         return b.build().toString()
     }
 
