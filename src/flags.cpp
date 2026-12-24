@@ -1,0 +1,105 @@
+#include "flags.h"
+
+#include <cstdlib>
+#include <cstring>
+
+const std::vector<FlagInfo> &knownFlags() {
+    static const std::vector<FlagInfo> flags = {
+        {"FIntDebugForceMSAASamples", "Edge smoothing: 1, 2, 4 or 8 samples. Higher looks smoother and costs frames.", false, 0, 8, "4"},
+        {"DFFlagTextureQualityOverrideEnabled", "Lets the texture quality flag below take effect.", true, 0, 1, "true"},
+        {"DFIntTextureQualityOverride", "Texture quality, from 0 (lowest) to 3 (highest).", false, 0, 3, "3"},
+        {"DFIntDebugFRMQualityLevelOverride", "Locks the graphics quality level, from 1 to 21.", false, 1, 21, nullptr},
+        {"FFlagDebugGraphicsPreferVulkan", "Asks Roblox to draw with Vulkan.", true, 0, 1, nullptr},
+        {"FFlagDebugGraphicsPreferOpenGL", "Asks Roblox to draw with OpenGL.", true, 0, 1, nullptr},
+        {"FFlagDebugGraphicsPreferD3D11", "Asks Roblox to draw with Direct3D 11 (Windows only).", true, 0, 1, nullptr},
+        {"DFFlagDebugPauseVoxelizer", "Stops updating voxel lighting. Faster, but lights and shadows can look wrong.", true, 0, 1, nullptr},
+        {"FFlagDebugSkyGray", "Replaces the sky with plain grey. Hides custom skies too.", true, 0, 1, nullptr},
+        {"DFFlagDisableDPIScale", "Ignores the display's scaling.", true, 0, 1, nullptr},
+        {"FFlagHandleAltEnterFullscreenManually", "Roblox handles Alt+Enter itself.", true, 0, 1, "false"},
+        {"FIntFRMMaxGrassDistance", "How far away grass is drawn at most. 0 turns grass off.", false, 0, 10000, nullptr},
+        {"FIntFRMMinGrassDistance", "How far away grass is drawn at least.", false, 0, 10000, nullptr},
+        {"FIntGrassMovementReducedMotionFactor", "How much grass moves when reduced motion is on.", false, 0, 1000, nullptr},
+        {"DFIntCSGLevelOfDetailSwitchingDistance", "Distance at which built shapes lose detail.", false, 0, 100000, nullptr},
+        {"DFIntCSGLevelOfDetailSwitchingDistanceL12", "Distance for detail step 1 to 2.", false, 0, 100000, nullptr},
+        {"DFIntCSGLevelOfDetailSwitchingDistanceL23", "Distance for detail step 2 to 3.", false, 0, 100000, nullptr},
+        {"DFIntCSGLevelOfDetailSwitchingDistanceL34", "Distance for detail step 3 to 4.", false, 0, 100000, nullptr},
+    };
+    return flags;
+}
+
+const FlagInfo *findFlag(const std::string &name) {
+    for (auto &f : knownFlags())
+        if (name == f.name) return &f;
+    return nullptr;
+}
+
+const std::vector<Preset> &presets() {
+    static const std::vector<Preset> list = {
+        {"Normal", "Roblox's own settings: no flags.", {}},
+        {"Performance", "No edge smoothing, short grass. Textures stay.",
+         {{"FIntDebugForceMSAASamples", "1"}, {"FIntFRMMaxGrassDistance", "0"}, {"FIntFRMMinGrassDistance", "0"}}},
+        {"High Quality", "Smooth edges, best textures, far detail.",
+         {{"FIntDebugForceMSAASamples", "4"}, {"DFFlagTextureQualityOverrideEnabled", "true"}, {"DFIntTextureQualityOverride", "3"},
+          {"DFIntDebugFRMQualityLevelOverride", "21"}}},
+    };
+    return list;
+}
+
+std::string blockedReason(const std::string &name) {
+    // Families of flags used to cheat: moving through walls, desync, flying.
+    static const struct { const char *part, *why; } kBlocked[] = {
+        {"Physics", "changes physics, which people use to cheat"},
+        {"SimRadius", "changes physics, which people use to cheat"},
+        {"WorldStep", "changes physics, which people use to cheat"},
+        {"NonSolidFloor", "lets players through floors"},
+        {"Humanoid", "changes how characters move"},
+        {"Freefall", "changes how characters move"},
+        {"HipHeight", "changes how characters move"},
+        {"Raknet", "changes network traffic, which people use to desync"},
+        {"RakNet", "changes network traffic, which people use to desync"},
+        {"SenderRate", "changes network traffic, which people use to desync"},
+        {"Bandwidth", "changes network traffic, which people use to desync"},
+        {"NetworkOwner", "changes network traffic, which people use to desync"},
+        {"Replicat", "changes network traffic, which people use to desync"},
+        {"InterpolationDelay", "changes network traffic, which people use to desync"},
+        {"Hitreg", "changes how hits are counted"},
+    };
+    if (findFlag(name)) return "";
+    for (auto &b : kBlocked)
+        if (name.find(b.part) != std::string::npos) return b.why;
+    return "";
+}
+
+FlagState flagState(const std::string &name) {
+    if (findFlag(name)) return FlagState::Works;
+    return blockedReason(name).empty() ? FlagState::Ignored : FlagState::Blocked;
+}
+
+bool checkFlag(const std::string &name, const std::string &value, std::string &error) {
+    if (name.empty() || name.size() > 120 ||
+        name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) {
+        error = "That isn't a FastFlag name.";
+        return false;
+    }
+    std::string why = blockedReason(name);
+    if (!why.empty()) {
+        error = "Chablis doesn't set " + name + ": it " + why + ".";
+        return false;
+    }
+    if (value.empty() || value.size() > 200) {
+        error = name + " needs a value.";
+        return false;
+    }
+    const FlagInfo *f = findFlag(name);
+    if (!f) return true;
+    if (f->isSwitch) {
+        if (value == "true" || value == "false") return true;
+        error = name + " must be true or false.";
+        return false;
+    }
+    bool number = value.size() < 9 && value.find_first_not_of("0123456789") == std::string::npos;
+    int n = number ? std::atoi(value.c_str()) : -1;
+    if (number && n >= f->lo && n <= f->hi) return true;
+    error = name + " must be a number from " + std::to_string(f->lo) + " to " + std::to_string(f->hi) + ".";
+    return false;
+}
