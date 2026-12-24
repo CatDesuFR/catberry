@@ -154,8 +154,11 @@ bool decodeKtx(const std::string &k, Image &out) {
     return true;
 }
 
-bool loadImage(const std::string &bytes, Image &out) {
+bool loadImage(const std::string &bytes, Image &out, int most) {
     int w, h, n;
+    // Look at the size before unpacking: a small file can hold a huge picture.
+    if (!stbi_info_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()), int(bytes.size()), &w, &h, &n)) return false;
+    if (w < 1 || h < 1 || w > most || h > most || int64_t(w) * h > 8192 * 4096) return false;
     unsigned char *px = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()), int(bytes.size()), &w, &h, &n, 3);
     if (!px) return false;
     out = {w, h, std::vector<uint8_t>(px, px + size_t(w) * size_t(h) * 3)};
@@ -166,6 +169,7 @@ bool loadImage(const std::string &bytes, Image &out) {
 Image resize(const Image &in, int w, int h) {
     if (in.w == w && in.h == h) return in;
     Image out{w, h, std::vector<uint8_t>(size_t(w) * size_t(h) * 3)};
+    if (in.w < 1 || in.h < 1) return out;
     double sx = double(in.w) / w, sy = double(in.h) / h;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {

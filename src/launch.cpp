@@ -32,9 +32,10 @@ bool startDetached(const std::vector<std::string> &argv) {
 
 bool soberInstalled() { return captureOutputQuiet({"sh", "-c", "flatpak info org.vinegarhq.Sober 2>/dev/null"}); }
 
-bool soberRunning() {
+bool soberRunning(bool *known) {
     std::string out;
-    captureOutput({"sh", "-c", "flatpak ps --columns=application 2>/dev/null"}, out);
+    bool ok = captureOutput({"sh", "-c", "flatpak ps --columns=application 2>/dev/null"}, out);
+    if (known) *known = ok;
     return out.find(kApp) != std::string::npos;
 }
 
@@ -57,7 +58,12 @@ LaunchResult launch(const Paths &paths, const Settings &s, std::string &message)
         message = "Sober isn't installed. Chablis uses it to run Roblox on Linux. Install it with: flatpak install flathub org.vinegarhq.Sober";
         return LaunchResult::NoSober;
     }
-    if (soberRunning()) {
+    bool known = false, running = soberRunning(&known);
+    if (!known) {
+        message = "Couldn't check whether Roblox is open, so nothing was changed.";
+        return LaunchResult::Failed;
+    }
+    if (running) {
         message = "Roblox is already open. Close it first, so your settings can take effect.";
         return LaunchResult::AlreadyRunning;
     }
@@ -73,8 +79,9 @@ LaunchResult launch(const Paths &paths, const Settings &s, std::string &message)
 
 bool undoAll(const Paths &paths, std::string &message) {
     message.clear();
-    if (soberRunning()) {
-        message = "Roblox is open. Close it first.";
+    bool known = false, running = soberRunning(&known);
+    if (running || !known) {
+        message = known ? "Roblox is open. Close it first." : "Couldn't check whether Roblox is open, so nothing was changed.";
         return false;
     }
     removeSky(paths);
@@ -88,9 +95,11 @@ bool undoAll(const Paths &paths, std::string &message) {
     if (fs::exists(old.soberConfig, ec)) {
         Flags flags;
         ok = readFlags(old, flags, error) && setFlags(paths, flags, error);
-        ok = ok && setCloseOnLeave(paths, readCloseOnLeave(old, readCloseOnLeave(paths, true)), error);
+        // The switch may not have been there at all.
+        bool had = readCloseOnLeave(old, true) == readCloseOnLeave(old, false);
+        ok = ok && (had ? setCloseOnLeave(paths, readCloseOnLeave(old, true), error) : unsetCloseOnLeave(paths, error));
     }
-    if (int fps = readFpsCap(old)) ok = setFpsCap(paths, fps, error) && ok;
+    ok = restoreFpsCap(paths, old.basicSettings, error) && ok;
     message = ok ? "Sober's flags, frame rate cap and sky are back to how they were before Chablis." : error;
     return ok;
 }

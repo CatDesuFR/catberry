@@ -48,8 +48,9 @@ int runCommand(const Paths &paths, const std::vector<std::string> &args, std::is
     if (cmd == "--help" || cmd == "-h" || cmd == "help") { out << kHelp; return 0; }
     if (cmd == "--version" || cmd == "-V") { out << "Chablis " CHABLIS_VERSION " (build " CHABLIS_BUILD ")\n"; return 0; }
 
-    Settings s = loadSettings(paths);
-    std::string error;
+    std::string error, heads;
+    Settings s = loadSettings(paths, &heads);
+    if (!heads.empty()) err << heads << "\n";
     auto save = [&](const std::string &done) {
         if (!saveSettings(paths, s)) return fail("Couldn't write to " + paths.data.string());
         out << done << "\n";

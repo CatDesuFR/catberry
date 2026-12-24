@@ -39,11 +39,12 @@ bool g_toastBad = false;
 Clock::time_point g_toastUntil;
 
 // Work that would stall the window runs on its own thread; results come back here.
+const char *kOops = "Something went wrong. Try again.";
 struct Status { bool installed = false, running = false; };
-struct LaunchDone { LaunchResult result; std::string message; };
+struct LaunchDone { LaunchResult result = LaunchResult::Failed; std::string message = kOops; };
 struct PackList { bool ok = false; std::vector<Pack> packs; std::string note; };
-struct PackRules { bool ok = false; Pack pack; std::vector<Rule> rules; std::vector<std::string> notes; std::string error; };
-struct SkyDone { std::string sky, error; };
+struct PackRules { bool ok = false; Pack pack; std::vector<Rule> rules; std::vector<std::string> notes; std::string error = kOops; };
+struct SkyDone { std::string sky, error = kOops; };
 struct Picked { std::string path; bool sky = false; };
 std::future<Status> g_statusJob;
 std::future<LaunchDone> g_launchJob;
@@ -75,6 +76,13 @@ template <class T> bool take(std::future<T> &f, T &out) {
     return true;
 }
 
+// Runs `work` on its own thread. If it fails badly, the result says so instead of ending Chablis.
+template <class F> auto job(F work) -> std::future<decltype(work())> {
+    return std::async(std::launch::async, [work]() mutable {
+        try { return work(); } catch (const std::exception &) { return decltype(work())(); }
+    });
+}
+
 float px(float v) { return std::round(v * g_scale); }
 ImVec4 rgba(uint32_t c, float a = 1) {
     return {float(c >> 24 & 255) / 255, float(c >> 16 & 255) / 255, float(c >> 8 & 255) / 255, float(c & 255) / 255 * a};
@@ -94,7 +102,10 @@ void toast(const std::string &text, bool bad = false) {
 void useTheme(const std::string &name) {
     std::string error;
     g_themeName = name;
-    if (!loadThemeByName(name, g_theme, error)) { toast(error, true); return; }
+    if (!loadThemeByName(name, g_theme, error)) {
+        toast(error, true);
+        g_theme = Theme{};
+    }
     auto &st = ImGui::GetStyle();
     st = ImGuiStyle();
     st.WindowPadding = {18, 14};
@@ -232,7 +243,7 @@ ImTextureID picture(const fs::path &file, int w, int h) {
     Image im;
     if (readFile(file, bytes, 60u << 20) && loadImage(bytes, im)) {
         // The middle part, in the shape asked for.
-        int cw = std::min(im.w, im.h * w / h), ch = std::min(im.h, im.w * h / w), x0 = (im.w - cw) / 2, y0 = (im.h - ch) / 3;
+        int cw = std::max(1, std::min(im.w, im.h * w / h)), ch = std::max(1, std::min(im.h, im.w * h / w)), x0 = (im.w - cw) / 2, y0 = (im.h - ch) / 3;
         Image cut{cw, ch, {}};
         for (int y = 0; y < ch; y++)
             cut.rgb.insert(cut.rgb.end(), im.rgb.begin() + (size_t(y + y0) * size_t(im.w) + size_t(x0)) * 3, im.rgb.begin() + (size_t(y + y0) * size_t(im.w) + size_t(x0 + cw)) * 3);
@@ -264,7 +275,7 @@ void openOutside(const std::string &what) {
 
 void pickFile(bool sky, bool folder) {
     if (busy(g_pickJob)) return;
-    g_pickJob = std::async(std::launch::async, [sky, folder] {
+    g_pickJob = job([sky, folder] {
         Picked p;
         p.sky = sky;
         std::string cmd = folder ? "if command -v kdialog >/dev/null; then kdialog --getexistingdirectory \"$HOME\"; else zenity --file-selection --directory; fi"
@@ -287,8 +298,9 @@ bool save() {
 }
 void startLaunch() {
     if (busy(g_launchJob)) return;
-    g_launchJob = std::async(std::launch::async, [s = g_saved] {
+    g_launchJob = job([s = g_saved] {
         LaunchDone d;
+        d.message.clear();
         d.result = launch(g_paths, s, d.message);
         return d;
     });
@@ -339,7 +351,7 @@ void skyTile(const std::string &sky, const std::string &title, float w) {
 
 void askList() {
     g_listAsked = true;
-    g_listJob = std::async(std::launch::async, [] {
+    g_listJob = job([] {
         PackList l;
         l.ok = listPacks(g_paths, l.packs, l.note);
         return l;
@@ -402,7 +414,7 @@ void pageMods() {
                 g_open = {};
                 g_open.pack = p;
                 g_packOpen = true;
-                g_rulesJob = std::async(std::launch::async, [p] {
+                g_rulesJob = job([p] {
                     PackRules r;
                     r.pack = p;
                     r.ok = fetchRules(p, r.rules, r.notes, r.error);
@@ -452,7 +464,7 @@ void packWindow() {
         if (sky) {
             ImGui::BeginDisabled(busy(g_skyJob));
             if (primary(busy(g_skyJob) ? "Downloading..." : "Use its sky"))
-                g_skyJob = std::async(std::launch::async, [p = g_open.pack, r = g_open.rules] { SkyDone d; d.sky = savePackSky(g_paths, p, r, d.error); return d; });
+                g_skyJob = job([p = g_open.pack, r = g_open.rules] { SkyDone d; d.sky = savePackSky(g_paths, p, r, d.error); return d; });
             ImGui::EndDisabled();
             ImGui::SameLine();
         }
@@ -576,7 +588,7 @@ void pageGlobal() {
 
 void pageSounds() {
     if (g_fleasion < 0 && !busy(g_fleasionJob))
-        g_fleasionJob = std::async(std::launch::async, [] {
+        g_fleasionJob = job([] {
             TempDir tmp;
             fs::path f = fs::path(tmp.path()) / "readme";
             std::string text;
@@ -834,7 +846,7 @@ void collect() {
     }
     if (take(g_statusJob, g_status)) { g_statusKnown = true; g_statusNext = Clock::now() + std::chrono::seconds(4); }
     if (!busy(g_statusJob) && !g_minimized && Clock::now() >= g_statusNext)
-        g_statusJob = std::async(std::launch::async, [] { Status s; s.installed = soberInstalled(); s.running = s.installed && soberRunning(); return s; });
+        g_statusJob = job([] { Status s; s.installed = soberInstalled(); s.running = s.installed && soberRunning(); return s; });
     take(g_listJob, g_list);
     take(g_rulesJob, g_open);
     take(g_fleasionJob, g_fleasion);
@@ -876,7 +888,9 @@ void appInit(float scale) {
     cfg.OversampleH = 2;
     io.FontDefault = io.Fonts->AddFontFromMemoryCompressedTTF(roboto_compressed_data, roboto_compressed_size, 17.f, &cfg);
     g_paths = findPaths(std::getenv("HOME"));
-    g_saved = g_edit = loadSettings(g_paths);
+    std::string heads;
+    g_saved = g_edit = loadSettings(g_paths, &heads);
+    if (!heads.empty()) toast(heads, true);
     useTheme(g_edit.theme);
     if (const char *page = std::getenv("CHABLIS_PAGE"))  // open on a page (for checking the look)
         for (int i = 0; i < PageCount; i++)
@@ -921,6 +935,9 @@ bool appBusy() {
 }
 void appSetMinimized(bool minimized) { g_minimized = minimized; }
 void appShutdown() {
+    // Never stop halfway through changing files; anything else can be left.
+    if (busy(g_launchJob)) g_launchJob.wait();
+    if (busy(g_skyJob)) g_skyJob.wait();
     songShutdown();
     for (auto &[file, tex] : g_pictures) if (tex) platformFreeTexture(tex);
     g_pictures.clear();

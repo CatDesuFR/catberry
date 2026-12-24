@@ -86,8 +86,10 @@ bool checkFlag(const std::string &name, const std::string &value, std::string &e
         error = "Chablis doesn't set " + name + ": it " + why + ".";
         return false;
     }
-    if (value.empty() || value.size() > 200) {
-        error = name + " needs a value.";
+    bool plain = true;
+    for (unsigned char c : value) plain = plain && c >= 32 && c < 127;
+    if (value.empty() || value.size() > 200 || !plain) {
+        error = name + " needs a plain value.";
         return false;
     }
     const FlagInfo *f = findFlag(name);

@@ -1,7 +1,7 @@
 #include "packs.h"
 
 #include "fetch.h"
-#include "json.hpp"
+#include "safejson.h"
 #include "process.h"
 #include "sky.h"
 #include "zip.h"
@@ -18,7 +18,7 @@ constexpr size_t kGalleryLimit = 60u << 20, kConfigLimit = 8u << 20, kPictureLim
 bool curlFetch(const std::string &url, const fs::path &file, size_t limit) {
     if (!safeUrl(url)) return false;
     std::string out;
-    return captureOutput({"curl", "-sfL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "90",
+    return captureOutput({"curl", "-sfL", "--globoff", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "90",
                           "--max-filesize", std::to_string(limit), "-o", file.string(), "--", url}, out) &&
            [&] { std::error_code ec; auto n = fs::file_size(file, ec); return !ec && n <= limit; }();
 }
@@ -105,7 +105,7 @@ bool isAudio(const std::string &b) {
 }
 
 bool parsePack(const std::string &body, Pack &pack) {
-    json j = json::parse(body, nullptr, false);
+    json j = parseUntrusted(body);
     if (!j.is_object() || (j.contains("hidden") && j["hidden"] != false)) return false;
     Pack p;
     p.id = text(j, "id");
@@ -151,7 +151,7 @@ bool readRules(const std::string &body, std::vector<Rule> &rules, std::vector<st
     rules.clear();
     notes.clear();
     error.clear();
-    json j = json::parse(body, nullptr, false);
+    json j = parseUntrusted(body);
     if (!j.is_object() || !j.contains("replacement_rules") || !j["replacement_rules"].is_array()) {
         error = "This isn't a Fleasion pack that Chablis can read.";
         return false;
@@ -194,8 +194,8 @@ std::string savePackSky(const Paths &paths, const Pack &pack, const std::vector<
         fs::path file = fs::path(tmp.path()) / kFaces[size_t(r.face)];
         std::string b;
         Image check;
-        if (!packFetch(r.url, file, kPictureLimit) || !readFile(file, b, kPictureLimit) || !isImage(b) || !loadImage(b, check)) {
-            error = "Couldn't download the sky picture \"" + r.name + "\".";
+        if (!packFetch(r.url, file, kPictureLimit) || !readFile(file, b, kPictureLimit) || !isImage(b) || !loadImage(b, check, 4096) || check.w < 16 || check.h < 16) {
+            error = "Couldn't get a usable sky picture for \"" + r.name + "\".";
             return "";
         }
         bytes[size_t(r.face)] = b;

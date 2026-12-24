@@ -62,6 +62,9 @@ void testSettings() {
         CHECK(!readString(bad, {}, ch, notes, err) && !err.empty() && ch.empty());
     CHECK(!readString("chablis:1:" + std::string(kMaxString, 'A'), {}, ch, notes, err));
 
+    CHECK(readString(pack(R"({"sky":"builtin:nope","theme":"nope"})"), {}, ch, notes, err) && ch.empty() && notes.size() == 2);
+    CHECK(!checkFlag("FIntSomethingElse", "caf\xe9", err) && !checkFlag("FIntSomethingElse", "a\nb", err));
+
     CHECK(conflicts(a).empty());
     a.flags["FFlagDebugSkyGray"] = "true";
     CHECK(conflicts(a).size() == 1);
@@ -78,8 +81,14 @@ void testSettings() {
     CHECK(saveSettings(p, priv));
     Settings l = loadSettings(p);
     CHECK(l.sky == priv.sky && l.theme == priv.theme && l.flags == priv.flags && l.packs == priv.packs && !l.closeOnLeave && l.fps == 144);
+    // A damaged file is kept aside, said out loud, and Sober's settings are used.
+    std::string note;
     writeFile(p.data / "settings.json", "{ broken");
-    CHECK(loadSettings(p).flags.empty());
+    l = loadSettings(p, &note);
+    CHECK(l.flags == (Flags{{"FIntDebugForceMSAASamples", "2"}}) && !note.empty() && slurp(p.data / "settings.json.damaged") == "{ broken" && !fs::exists(p.data / "settings.json"));
+    // Flags Chablis won't take over are named.
+    writeFile(p.soberConfig, R"({"fflags": {"DFIntS2PhysicsSenderRate": 1, "FFlagExample": true}})");
+    CHECK(loadSettings(p, &note).flags.empty() && note.find("DFIntS2PhysicsSenderRate") != std::string::npos && note.find("Example") == std::string::npos);
     writeFile(p.data / "settings.json", R"({"fps":"x","flags":{"DFIntS2PhysicsSenderRate":"1"}})");
     CHECK(loadSettings(p).fps == Settings{}.fps && loadSettings(p).flags.empty());
 }

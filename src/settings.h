@@ -14,5 +14,6 @@ struct Settings {
 };
 
 // Missing or damaged files give the defaults; bad values are dropped.
-Settings loadSettings(const Paths &paths);
+// `note`, if given, says what the user should know (a damaged file, flags left out).
+Settings loadSettings(const Paths &paths, std::string *note = nullptr);
 bool saveSettings(const Paths &paths, const Settings &settings);

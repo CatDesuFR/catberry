@@ -11,5 +11,7 @@ int main(int argc, char **argv) {
         std::cerr << "Chablis can't find your home folder.\n";
         return 1;
     }
-    return runCommand(findPaths(home), {argv + 1, argv + argc}, std::cin, std::cout, std::cerr, runWindow);
+    int code = runCommand(findPaths(home), {argv + 1, argv + argc}, std::cin, std::cout, std::cerr, runWindow);
+    std::cout.flush();
+    std::_Exit(code);  // don't wait for a file picker or a download the closed window had open
 }

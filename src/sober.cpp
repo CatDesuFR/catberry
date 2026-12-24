@@ -10,7 +10,7 @@ using nlohmann::json;
 namespace {
 // Finds the value of a top-level key in JSON text that may hold comments, so
 // it can be replaced without touching anything else. The text must be valid.
-struct Span { size_t start = 0, end = 0; };
+struct Span { size_t start = 0, end = 0, key = 0, comma = std::string::npos; };  // `comma`: the one before the key
 
 size_t skipBlank(const std::string &s, size_t i) {
     while (i < s.size()) {
@@ -52,9 +52,10 @@ bool findKey(const std::string &s, const std::string &key, Span &out) {
     size_t i = skipBlank(s, 0);
     if (i >= s.size() || s[i] != '{') return false;
     ++i;
+    size_t comma = std::string::npos;
     while (true) {
         i = skipBlank(s, i);
-        if (i < s.size() && s[i] == ',') i = skipBlank(s, i + 1);
+        if (i < s.size() && s[i] == ',') { comma = i; i = skipBlank(s, i + 1); }
         if (i >= s.size() || s[i] != '"') return false;
         size_t k = i;
         i = skipString(s, i);
@@ -64,7 +65,7 @@ bool findKey(const std::string &s, const std::string &key, Span &out) {
         i = skipBlank(s, i + 1);
         if (i >= s.size()) return false;
         size_t end = skipValue(s, i);
-        if (match) { out = {i, end}; return true; }
+        if (match) { out = {i, end, k, comma}; return true; }
         i = end;
     }
 }
@@ -77,6 +78,14 @@ bool load(const Paths &paths, std::string &text, json &parsed, std::string &erro
     parsed = json::parse(text, nullptr, false, true);
     if (parsed.is_object()) return true;
     error = "Sober's settings file is damaged, so Chablis left it alone: " + paths.soberConfig.string();
+    return false;
+}
+
+bool writeConfig(const Paths &paths, const std::string &text, const json &want, std::string &error) {
+    // Never write something Sober can't read.
+    if (json::parse(text, nullptr, false, true) != want) error = "Couldn't change Sober's settings safely, so nothing was changed.";
+    else if (!backupOnce(paths.soberConfig, paths.backups()) || !writeFile(paths.soberConfig, text)) error = "Couldn't write " + paths.soberConfig.string();
+    else return true;
     return false;
 }
 
@@ -94,18 +103,8 @@ bool replaceKey(const Paths &paths, const std::string &key, const json &value, s
         size_t open = skipBlank(text, 0);
         text.insert(open + 1, "\n    " + json(key).dump() + ": " + dumped + (parsed.empty() ? "\n" : ","));
     }
-    // Never write something Sober can't read.
-    json check = json::parse(text, nullptr, false, true);
     parsed[key] = value;
-    if (check != parsed) {
-        error = "Couldn't change Sober's settings safely, so nothing was changed.";
-        return false;
-    }
-    if (!backupOnce(paths.soberConfig, paths.backups()) || !writeFile(paths.soberConfig, text)) {
-        error = "Couldn't write " + paths.soberConfig.string();
-        return false;
-    }
-    return true;
+    return writeConfig(paths, text, parsed, error);
 }
 
 bool isWhole(const std::string &v) {
@@ -154,6 +153,22 @@ bool setCloseOnLeave(const Paths &paths, bool on, std::string &error) {
     return replaceKey(paths, "close_on_leave", on, error);
 }
 
+bool unsetCloseOnLeave(const Paths &paths, std::string &error) {
+    std::string text;
+    json j;
+    Span at;
+    if (!load(paths, text, j, error)) return false;
+    if (!findKey(text, "close_on_leave", at)) return true;
+    size_t next = skipBlank(text, at.end);
+    if (next < text.size() && text[next] == ',') text.erase(at.key, next + 1 - at.key);
+    else {
+        text.erase(at.key, at.end - at.key);
+        if (at.comma != std::string::npos) text.erase(at.comma, 1);
+    }
+    j.erase("close_on_leave");
+    return writeConfig(paths, text, j, error);
+}
+
 int readFpsCap(const Paths &paths) {
     std::string xml;
     Span at;
@@ -176,5 +191,17 @@ bool setFpsCap(const Paths &paths, int fps, std::string &error) {
     xml.replace(at.start, at.end - at.start, std::to_string(fps));
     if (backupOnce(paths.basicSettings, paths.backups()) && writeFile(paths.basicSettings, xml)) return true;
     error = "Couldn't write " + paths.basicSettings.string();
+    return false;
+}
+
+bool restoreFpsCap(const Paths &paths, const fs::path &backup, std::string &error) {
+    std::string old, xml;
+    Span from, to;
+    if (!readFile(backup, old) || !findCap(old, from)) return true;  // nothing of ours to undo
+    if (readFile(paths.basicSettings, xml) && findCap(xml, to)) {
+        xml.replace(to.start, to.end - to.start, old.substr(from.start, from.end - from.start));
+        if (writeFile(paths.basicSettings, xml)) return true;
+    }
+    error = "Couldn't put the frame rate cap back in " + paths.basicSettings.string();
     return false;
 }

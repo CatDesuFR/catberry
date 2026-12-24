@@ -40,12 +40,49 @@ std::vector<fs::path> assetFolders() {
     out.push_back(CHABLIS_SHARE);
     return out;
 }
+const std::pair<const char *, const char *> kSkies[] = {
+    {"vineyard-sunset", "Vineyard Sunset"}, {"morning-mist", "Morning Mist"}, {"harvest-moon", "Harvest Moon"},
+    {"northern-lights", "Northern Lights"}, {"clear-day", "Clear Day"}};
+
+fs::path kept(const Paths &p) { return p.backups() / "sky"; }
+bool ours(const Paths &p) { std::error_code ec; return fs::exists(stateFile(p), ec); }
+
+// The folder or picture a sky is made from; empty if there is none.
+fs::path sourceOf(const std::string &sky) {
+    if (sky.rfind("folder:", 0) == 0) return sky.substr(7);
+    if (sky.rfind("image:", 0) == 0) return sky.substr(6);
+    if (sky.rfind("builtin:", 0) == 0)
+        for (auto &b : builtinSkies()) if (b.id == sky.substr(8)) return b.folder;
+    return {};
+}
+
+// Changes when any of the sky's pictures do.
+std::string sourceMark(const std::string &sky) {
+    std::error_code ec;
+    fs::path from = sourceOf(sky);
+    std::vector<std::string> parts;
+    auto add = [&](const fs::path &f) {
+        parts.push_back(std::to_string(fs::file_size(f, ec)) + "-" + std::to_string(fs::last_write_time(f, ec).time_since_epoch().count()));
+    };
+    if (from.empty()) return "";
+    if (!fs::is_directory(from, ec)) add(from);
+    else for (auto &e : fs::directory_iterator(from, ec)) if (e.is_regular_file(ec)) add(e.path());
+    std::sort(parts.begin(), parts.end());
+    std::string out;
+    for (auto &x : parts) out += x + " ";
+    return out;
+}
+
+std::string safeDump(const json &j) { return j.dump(-1, ' ', false, json::error_handler_t::replace) + "\n"; }
+json stateOf(const std::string &sky, const std::string &apk) { return {{"sky", sky}, {"apk", apk}, {"source", sourceMark(sky)}}; }
 } // namespace
 
+bool knownSky(const std::string &id) {
+    for (auto &k : kSkies) if (id == k.first) return true;
+    return false;
+}
+
 std::vector<BuiltinSky> builtinSkies() {
-    static const std::pair<const char *, const char *> kSkies[] = {
-        {"vineyard-sunset", "Vineyard Sunset"}, {"morning-mist", "Morning Mist"}, {"harvest-moon", "Harvest Moon"},
-        {"northern-lights", "Northern Lights"}, {"clear-day", "Clear Day"}};
     std::vector<BuiltinSky> out;
     std::error_code ec;
     for (auto &[id, title] : kSkies)
@@ -87,7 +124,7 @@ bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string 
     if (!fs::is_directory(source, ec)) {
         Image pano;
         if (!readFile(source, bytes, 100u << 20) || !loadImage(bytes, pano)) {
-            message = "Couldn't open " + source.filename().string() + " as a picture. Use a PNG or JPG.";
+            message = "Couldn't open " + source.filename().string() + " as a picture. Use a PNG or JPG, at most 8192 pixels wide.";
             return false;
         }
         int size = std::clamp(pano.w / 4, 256, 2048);
@@ -107,8 +144,8 @@ bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string 
             message = std::string("The sky folder has no picture ending in \"") + kFaces[size_t(i)] + "\". It needs six: ft, bk, lf, rt, up and dn.";
             return false;
         }
-        if (!readFile(found, bytes, 100u << 20) || !loadImage(bytes, faces[size_t(i)])) {
-            message = "Couldn't open " + found.filename().string() + " as a picture. Use PNG or JPG.";
+        if (!readFile(found, bytes, 100u << 20) || !loadImage(bytes, faces[size_t(i)], 4096)) {
+            message = "Couldn't open " + found.filename().string() + " as a picture. Use PNG or JPG, at most 4096 pixels wide.";
             return false;
         }
     }
@@ -116,20 +153,25 @@ bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string 
 }
 
 void removeSky(const Paths &p) {
+    if (!ours(p)) return;
     std::error_code ec;
-    for (int i = 0; i < 6; i++) fs::remove(p.overlay / kFolder / faceFile(i), ec);
+    for (int i = 0; i < 6; i++) {
+        fs::path face = p.overlay / kFolder / faceFile(i), old = kept(p) / faceFile(i);
+        std::string bytes;
+        fs::remove(face, ec);
+        if (readFile(old, bytes) && writeFile(face, bytes)) fs::remove(old, ec);
+    }
+    fs::remove(kept(p), ec);  // only if it is empty
     fs::remove(stateFile(p), ec);
-    // Leave the overlay as empty as we found it.
     for (fs::path dir : {p.overlay / kFolder, p.overlay / "android/textures", p.overlay / "android"})
         if (fs::is_empty(dir, ec) && !ec) fs::remove(dir, ec);
 }
 
 bool skyOutdated(const Paths &p, const std::string &sky) {
-    if (sky.empty()) return applied(p);
+    if (sky.empty()) return ours(p);
     std::string text;
     if (!applied(p) || !readFile(stateFile(p), text)) return true;
-    json j = json::parse(text, nullptr, false);
-    return !j.is_object() || j.value("sky", json()) != sky || j.value("apk", json()) != apkMark(p);
+    return text != safeDump(stateOf(sky, apkMark(p)));
 }
 
 SkyResult applySky(const Paths &p, const std::string &sky, std::string &message) {
@@ -138,11 +180,7 @@ SkyResult applySky(const Paths &p, const std::string &sky, std::string &message)
         removeSky(p);
         return SkyResult::Applied;
     }
-    fs::path source;
-    if (sky.rfind("folder:", 0) == 0) source = sky.substr(7);
-    else if (sky.rfind("image:", 0) == 0) source = sky.substr(6);
-    else if (sky.rfind("builtin:", 0) == 0)
-        for (auto &b : builtinSkies()) if (b.id == sky.substr(8)) source = b.folder;
+    fs::path source = sourceOf(sky);
     if (source.empty()) {
         message = "This Chablis doesn't have that sky.";
         return SkyResult::BadImage;
@@ -158,7 +196,7 @@ SkyResult applySky(const Paths &p, const std::string &sky, std::string &message)
         std::string original;
         if (apk.read("assets/" + std::string(kFolder) + "/" + faceFile(i), original) && readFormat(original, formats[size_t(i)])) continue;
         removeSky(p);
-        message = "Roblox changed how it stores its sky, so Chablis put the normal one back. A Chablis update is needed.";
+        message = "Roblox changed how it stores its sky, so Chablis took its custom sky out. A Chablis update is needed.";
         return SkyResult::UnknownFormat;
     }
     std::array<Image, 6> faces;
@@ -169,12 +207,25 @@ SkyResult applySky(const Paths &p, const std::string &sky, std::string &message)
     for (size_t i = 0; i < 6; i++)
         work.emplace_back([&, i] { encoded[i] = encodeKtx(resize(faces[i], formats[i].size, formats[i].size), formats[i]); });
     for (auto &t : work) t.join();
+    // Keep a sky mod that was there before Chablis, then mark the folder as ours
+    // before the first face is written, so a crash halfway can still be undone.
+    bool ready = true;
+    if (!ours(p))
+        for (int i = 0; i < 6; i++) {
+            std::error_code ec;
+            fs::remove(kept(p) / faceFile(i), ec);
+            ready = ready && backupOnce(p.overlay / kFolder / faceFile(i), kept(p));
+        }
+    if (!ready || !writeFile(stateFile(p), safeDump(stateOf(sky, "")))) {
+        message = "Couldn't write to " + p.data.string();
+        return SkyResult::Failed;
+    }
     for (int i = 0; i < 6; i++)
         if (!writeFile(p.overlay / kFolder / faceFile(i), encoded[size_t(i)])) {
             removeSky(p);
             message = "Couldn't write to Sober's mod folder: " + p.overlay.string();
             return SkyResult::Failed;
         }
-    writeFile(stateFile(p), json{{"sky", sky}, {"apk", apkMark(p)}}.dump() + "\n");
+    writeFile(stateFile(p), safeDump(stateOf(sky, apkMark(p))));
     return SkyResult::Applied;
 }

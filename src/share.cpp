@@ -1,7 +1,9 @@
 #include "share.h"
 
 #include "base64.h"
-#include "json.hpp"
+#include "safejson.h"
+#include "sky.h"
+#include "theme.h"
 
 #include <algorithm>
 #include <set>
@@ -37,7 +39,7 @@ bool readString(const std::string &given, const Settings &now, std::vector<Chang
     if (text.rfind(kPrefix + "1:", 0) != 0) { error = "That string is from a newer Chablis. Update Chablis, then try again."; return false; }
     std::string bytes;
     json j;
-    if (fromBase64(text.substr(kPrefix.size() + 2), bytes)) j = json::parse(bytes, nullptr, false);
+    if (fromBase64(text.substr(kPrefix.size() + 2), bytes)) j = parseUntrusted(bytes);
     if (!j.is_object()) { error = "That string is damaged or incomplete. Copy it again."; return false; }
 
     auto add = [&](const std::string &key, const std::string &before, const std::string &after) {
@@ -53,10 +55,15 @@ bool readString(const std::string &given, const Settings &now, std::vector<Chang
             if (v.is_boolean()) add(key, onOff(now.closeOnLeave), onOff(v));
             else notes.push_back("Left out \"close on leave\": bad value.");
         } else if (key == "sky") {
-            if (v.is_string() && sharedSky(v)) add(key, now.sky, v);
+            if (v.is_string() && sharedSky(v) && !v.get<std::string>().empty() && !knownSky(v.get<std::string>().substr(8)))
+                notes.push_back("Left out the sky: this Chablis doesn't have it.");
+            else if (v.is_string() && sharedSky(v)) add(key, now.sky, v);
             else notes.push_back("Left out the sky: only built-in skies can be shared.");
         } else if (key == "theme") {
-            if (v.is_string() && plainName(v)) add(key, now.theme, v);
+            auto &all = builtinThemes();
+            if (v.is_string() && plainName(v) && std::none_of(all.begin(), all.end(), [&](const BuiltinTheme &t) { return v == t.id; }))
+                notes.push_back("Left out the theme: this Chablis doesn't have it.");
+            else if (v.is_string() && plainName(v)) add(key, now.theme, v);
             else notes.push_back("Left out the theme: only built-in themes can be shared.");
         } else if (v.is_object()) {
             for (auto &[name, value] : v.items()) {

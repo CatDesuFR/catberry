@@ -146,7 +146,7 @@ bool captureOutput(const std::vector<std::string> &argv, std::string &out) {
     out.clear();
     if (argv.empty()) return false;
     int fds[2];
-    if (pipe(fds) != 0) return false;
+    if (pipe2(fds, O_CLOEXEC) != 0) return false;
     std::vector<char *> args = cArgs(argv);
     pid_t pid = fork();
     if (pid < 0) {

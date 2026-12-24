@@ -20,6 +20,9 @@ bool setFlags(const Paths &paths, const Flags &flags, std::string &error);
 bool readCloseOnLeave(const Paths &paths, bool otherwise);
 // Sober's own "close when you leave a game" switch.
 bool setCloseOnLeave(const Paths &paths, bool on, std::string &error);
+bool unsetCloseOnLeave(const Paths &paths, std::string &error);
 // Roblox's frame rate cap; 0 if it can't be read.
 int readFpsCap(const Paths &paths);
 bool setFpsCap(const Paths &paths, int fps, std::string &error);
+// Puts back the cap written in `backup`, exactly as it was there.
+bool restoreFpsCap(const Paths &paths, const fs::path &backup, std::string &error);

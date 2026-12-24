@@ -53,6 +53,13 @@ void testSober() {
     writeFile(p.soberConfig, "{ \"fflags\": { ");
     CHECK(!setFlags(p, {}, err) && !err.empty() && slurp(p.soberConfig) == "{ \"fflags\": { ");
 
+    // Taking a switch out again: first, last and only.
+    for (const char *c : {"{ \"close_on_leave\": true, \"b\": 1 }", "{ \"b\": 1, // note\n \"close_on_leave\": true }", "{ \"close_on_leave\": true }", "{ \"b\": 1 }"}) {
+        writeFile(p.soberConfig, c);
+        CHECK(unsetCloseOnLeave(p, err) && slurp(p.soberConfig).find("close_on_leave") == std::string::npos && readFlags(p, f, err));
+        CHECK((slurp(p.soberConfig).find("\"b\": 1") != std::string::npos) == (std::string(c).find("\"b\"") != std::string::npos));
+    }
+
     CHECK(readFpsCap(p) == 0 && !setFpsCap(p, 60, err));
     writeFile(p.basicSettings, kXml);
     CHECK(readFpsCap(p) == 120);

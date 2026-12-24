@@ -4,20 +4,40 @@
 
 using nlohmann::json;
 
-Settings loadSettings(const Paths &paths) {
+namespace {
+// Start from what Sober already has.
+Settings fromSober(const Paths &paths, std::string &note) {
     Settings s;
+    std::string error, left;
+    Flags have;
+    if (readFlags(paths, have, error))
+        for (auto &[n, v] : have) {
+            if (n == "FFlagExample") continue;
+            if (checkFlag(n, v, error)) s.flags[n] = v;
+            else left += (left.empty() ? "" : ", ") + n;
+        }
+    s.closeOnLeave = readCloseOnLeave(paths, s.closeOnLeave);
+    if (!left.empty()) note += std::string(note.empty() ? "" : " ") + "Chablis won't keep these flags from Sober: " + left + ".";
+    return s;
+}
+} // namespace
+
+Settings loadSettings(const Paths &paths, std::string *noteOut) {
+    Settings s;
+    std::string ignored, &note = noteOut ? *noteOut : ignored;
+    note.clear();
+    fs::path file = paths.data / "settings.json";
     std::string text, error;
-    if (!readFile(paths.data / "settings.json", text, 4 << 20)) {
-        // First time: start from what Sober already has.
-        Flags have;
-        if (readFlags(paths, have, error))
-            for (auto &[n, v] : have)
-                if (n != "FFlagExample" && checkFlag(n, v, error)) s.flags[n] = v;
-        s.closeOnLeave = readCloseOnLeave(paths, s.closeOnLeave);
-        return s;
-    }
+    std::error_code there;
+    if (!fs::exists(file, there)) return fromSober(paths, note);
+    readFile(file, text, 4 << 20);
     json j = json::parse(text, nullptr, false);
-    if (!j.is_object()) return s;
+    if (!j.is_object()) {
+        std::error_code ec;
+        fs::rename(file, paths.data / "settings.json.damaged", ec);
+        note = "Your Chablis settings were damaged, so Chablis started again from Sober's. The old file is settings.json.damaged in " + paths.data.string() + ".";
+        return fromSober(paths, note);
+    }
     auto flag = [&](const char *key, bool &to) { if (j.contains(key) && j[key].is_boolean()) to = j[key]; };
     auto str = [&](const char *key, std::string &to) { if (j.contains(key) && j[key].is_string()) to = j[key]; };
     if (j.contains("fps") && j["fps"].is_number_integer()) {

@@ -25,5 +25,6 @@ std::string encodeKtx(const Image &image, const SkyFormat &format);
 // The largest mip, for checks and previews.
 bool decodeKtx(const std::string &ktx, Image &out);
 
-bool loadImage(const std::string &bytes, Image &out);
+// False if it isn't a picture, or has a side longer than `most`.
+bool loadImage(const std::string &bytes, Image &out, int most = 8192);
 Image resize(const Image &in, int w, int h);

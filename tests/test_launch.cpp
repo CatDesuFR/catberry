@@ -52,6 +52,23 @@ void testLaunch() {
     Flags f;
     CHECK(readFlags(p, f, msg) && f.empty() && slurp(p.soberConfig).find("\"close_on_leave\": false") != std::string::npos);
 
+    // Undo puts back exactly what was there, whatever it was.
+    for (std::string cap : {"-1", "0", "360"}) {
+        fs::remove_all(p.backups());
+        std::string before = "<r><int name=\"FramerateCap\">" + cap + "</int></r>";
+        writeFile(p.basicSettings, before);
+        writeFile(p.soberConfig, "{ \"fflags\": {} }");
+        std::vector<std::string> notes;
+        CHECK(applySettings(p, s, notes, msg) && readFpsCap(p) == kMaxFps);
+        CHECK(undoAll(p, msg) && slurp(p.basicSettings) == before && slurp(p.soberConfig).find("close_on_leave") == std::string::npos);
+    }
+    // When Chablis can't tell whether Roblox is open, it changes nothing.
+    std::string was = slurp(p.soberConfig);
+    writeFile(bin / "flatpak", "#!/bin/sh\ncase $1 in\nps) exit 1;;\nesac\n");
+    fs::permissions(bin / "flatpak", fs::perms::owner_all);
+    CHECK(launch(p, s, msg) == LaunchResult::Failed && !msg.empty() && slurp(p.soberConfig) == was && !undoAll(p, msg));
+    flatpak(true, false);
+
     // Sober was never opened: Chablis still starts it, so it can make its files.
     fs::remove(p.soberConfig);
     fs::remove(p.basicSettings);

@@ -13,11 +13,14 @@ extern const std::array<const char *, 6> kFaces;  // ft bk lf rt up dn
 
 struct BuiltinSky { std::string id, title; fs::path folder; };
 std::vector<BuiltinSky> builtinSkies();
+bool knownSky(const std::string &id);
 
 // `sky` as in Settings::sky. An empty one removes the custom sky.
 SkyResult applySky(const Paths &paths, const std::string &sky, std::string &message);
+// Takes Chablis's sky out, and puts back a sky mod that was there before.
+// Does nothing when the files aren't Chablis's.
 void removeSky(const Paths &paths);
-// Whether Roblox changed since the sky was applied, or the sky is another one.
+// Whether the sky must be applied again: Roblox, the choice or its pictures changed.
 bool skyOutdated(const Paths &paths, const std::string &sky);
 // Six faces from a folder, or cut from one panorama. False with `message`.
 bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string &message);

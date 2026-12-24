@@ -132,6 +132,30 @@ void testSky() {
     CHECK(!skyOutdated(p, ""));
     CHECK(applySky(p, "builtin:../../x", msg) == SkyResult::BadImage);
 
+    // Someone's own sky mod is left alone, and comes back when Chablis's sky goes.
+    fs::path up = p.overlay / "android/textures/sky/sky512_up.tex";
+    removeSky(p);
+    writeFile(ft, "their front");
+    CHECK(!skyOutdated(p, ""));
+    CHECK(applySky(p, "", msg) == SkyResult::Applied && slurp(ft) == "their front");
+    CHECK(applySky(p, sky, msg) == SkyResult::Applied && slurp(ft).size() == k.size() && fs::exists(up));
+    CHECK(applySky(p, sky, msg) == SkyResult::Applied);  // a second time must not back up our own
+    removeSky(p);
+    CHECK(slurp(ft) == "their front" && !fs::exists(up));
+    fs::remove(ft);
+
+    // New pictures under the same name are noticed.
+    CHECK(applySky(p, sky, msg) == SkyResult::Applied && !skyOutdated(p, sky));
+    for (auto face : kFaces) writeFile(six / (std::string("my_") + face + ".ppm"), ppm(flat(9, 30, 200, 30)));
+    CHECK(skyOutdated(p, sky) && applySky(p, sky, msg) == SkyResult::Applied && decodeKtx(slurp(ft), back) && near(back, 8, 8, 30, 200, 30));
+
+    // Odd folder names, tiny pictures and huge ones.
+    fs::path odd = fs::path(tmp.path()) / "caf\xe9";
+    for (auto face : kFaces) writeFile(odd / (std::string(face) + ".ppm"), ppm(flat(8, 9, 9, 9)));
+    CHECK(applySky(p, "folder:" + odd.string(), msg) == SkyResult::Applied);
+    CHECK(resize(Image{}, 4, 4).rgb.size() == 48);
+    CHECK(!loadImage("P6\n16000 16000\n255\n", back) && !loadImage(ppm(flat(64, 1, 1, 1)), back, 32) && loadImage(ppm(flat(64, 1, 1, 1)), back));
+
     // One picture as a panorama
     writeFile(fs::path(tmp.path()) / "pano.ppm", ppm(pano));
     CHECK(applySky(p, "image:" + (fs::path(tmp.path()) / "pano.ppm").string(), msg) == SkyResult::Applied);

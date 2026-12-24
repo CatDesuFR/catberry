@@ -55,6 +55,8 @@ void testPacks() {
     std::string deep = R"({"name":"x","mode":"id","with_id":1})";
     for (int i = 0; i < 100; i++) deep = R"({"type":"group","children":[)" + deep + "]}";
     CHECK(!readRules("{\"replacement_rules\":[" + deep + "]}", rules, notes, err));
+    std::string nested = std::string(100000, '[') + std::string(100000, ']');
+    CHECK(!readRules(R"({"replacement_rules":[{"name":"x","mode":"id","with_id":1,"z":)" + nested + "}]}", rules, notes, err) && !err.empty());
     // Fleasion's own presets are lists to pick from in Fleasion, not rules.
     pack.builtIn = true;
     CHECK(!fetchRules(pack, rules, notes, err) && err.find("inside Fleasion") != std::string::npos);
@@ -68,6 +70,9 @@ void testPacks() {
     for (auto f : kFaces) g_web[std::string("https://e.com/") + f + ".png"] = png;
     g_web["https://e.com/up.png"] = "<html>";
     CHECK(savePackSky(p, pack, rules, err).empty() && !err.empty() && !fs::exists(p.data / "skies/heaven"));
+    g_web["https://e.com/up.png"] = png;
+    g_web["https://e.com/up.png"] = slurp("tests/data/pixel.png");
+    CHECK(savePackSky(p, pack, rules, err).empty() && !err.empty());
     g_web["https://e.com/up.png"] = png;
     std::string sky = savePackSky(p, pack, rules, err);
     std::array<Image, 6> faces;
@@ -92,6 +97,7 @@ void testPacks() {
     for (auto u : {"https://codeload.github.com/fleasion/packs/zip/refs/heads/main"}) g_web[u] = "<html>";
     CHECK(listPacks(p, packs, note) && packs.size() == 2 && !note.empty());
     packFetch = real;
+    CHECK(!packFetch("http://127.0.0.1:9/x", p.data / "x", 10));
 
     // Everything that ships is credited.
     std::string credits = slurp("assets/CREDITS.md");
