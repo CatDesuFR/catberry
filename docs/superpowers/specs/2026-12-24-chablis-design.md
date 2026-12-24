@@ -2,7 +2,7 @@
 
 A Roblox launcher and settings app, as a catberry tool, for Linux and Windows.
 
-Status: draft, waiting for approval. Replaces the earlier version of this file,
+Status: approved to plan on 2026-12-24. Replaces the earlier version of this file,
 whose frame rate section was wrong (see "What changed").
 
 ## Intent
@@ -76,6 +76,13 @@ look, share it as a string, and have it survive Roblox updates.
   and forbid getting around sign-in or paid access. They do not allow another app to
   redistribute the library. It works by decrypting asset traffic with TLS secrets
   from the Roblox process, and says Roblox may restrict accounts for it.
+- **Fleasion's community gallery** (https://github.com/fleasion/packs): 48 packs on
+  2026-12-24, one JSON file each with `title`, `game`, `kind`, `creator`, `source`,
+  `config` (a link) and sometimes `license`. 18 are presets built into Fleasion.
+  Submitters confirm they made the pack or have permission. 13 state a licence,
+  including four RIVALS skies by AbegAshford marked MIT (Heaven, Jungle, Pink,
+  Realistic).
+- **Kenney** Impact Sounds (130 files) and Interface Sounds (100 files) are CC0.
 - **66 MODS files on GitHub** (https://github.com/66buncer; the link to the site is
   not confirmed). Public RIVALS packs as Fleasion configs: `replacement_rules` with
   `name`, `replace_ids`, `mode: "cdn"` and a `cdn_url`. No licence. Magic Redux uses
@@ -102,9 +109,9 @@ look, share it as a string, and have it survive Roblox updates.
    Roblox has just blocked that. Not built.
 
 **Built-in skies and sounds.**
-1. **Our own starter set plus a pack importer (proposed).** Chablis ships original
-   skies and sounds made for it, and reads Fleasion configs the user provides,
-   downloading from the author's own link.
+1. **Community gallery, a small starter set and an importer (chosen by the user).**
+   Chablis lists Fleasion's gallery live and downloads a pack from its creator's
+   link when the user picks it. Only licensed files ship inside Chablis.
 2. Ship 66 Mods content. Only with their written permission, saying which files, and
    not including third-party parts they cannot pass on. Ask them first.
 3. Take files from their launcher or library. Not done: their terms do not allow it.
@@ -124,7 +131,7 @@ Save and Launch.
 | Page | What is on it |
 | --- | --- |
 | Launcher | Close on leave, start hidden, re-apply after updates |
-| Mods | Sky, textures, cursor, packs |
+| Mods | Sky, textures, cursor, community packs |
 | Engine | FastFlag editor, suggested flags, presets, account warning |
 | Global | Frame rate cap |
 | Sounds | Fleasion: status, download page, open |
@@ -191,11 +198,17 @@ the catberry release. Sober updates through Flatpak, and only when the user agre
 3. Windows.
 4. Registration in `src/tools.cpp`, packaging and release (ask first).
 
-## Built-in set (original work)
+## Skies and sounds
 
-- Skies: Vineyard Sunset, Morning Mist, Harvest Moon, Northern Lights, Clear Day.
-- Sounds: hit, headshot, kill, click, win and lose. Playing them in a game needs
-  Fleasion, so they are saved as a ready-made Fleasion config.
+- **Community:** Fleasion presets and fan-made packs, filtered by game and kind, with
+  creator, link and licence. Packs without a licence are hidden until the user turns
+  on "Show packs with no stated licence".
+- **Starter skies:** the four MIT skies above, if checking each image's origin raises
+  no doubt; otherwise original ones.
+- **Starter sounds:** hit, headshot, kill, click, win and lose, from Kenney's CC0 packs.
+- **My files:** a private folder. Never uploaded, never put in a string.
+- Every shipped file is listed in `assets/CREDITS.md` with source and licence.
+- 66 Mods skies can join the starter set once there is written permission.
 
 ## Left to the builder
 
