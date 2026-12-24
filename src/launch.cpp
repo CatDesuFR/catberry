@@ -3,8 +3,6 @@
 #include "process.h"
 #include "sky.h"
 
-#include "json.hpp"
-
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -85,15 +83,12 @@ bool undoAll(const Paths &paths, std::string &message) {
     old.soberConfig = paths.backups() / paths.soberConfig.filename();
     old.basicSettings = paths.backups() / paths.basicSettings.filename();
     std::error_code ec;
-    std::string error, text;
+    std::string error;
     bool ok = true;
     if (fs::exists(old.soberConfig, ec)) {
         Flags flags;
         ok = readFlags(old, flags, error) && setFlags(paths, flags, error);
-        readFile(old.soberConfig, text);
-        auto j = nlohmann::json::parse(text, nullptr, false, true);
-        if (ok && j.is_object() && j.contains("close_on_leave") && j["close_on_leave"].is_boolean())
-            ok = setCloseOnLeave(paths, j["close_on_leave"], error);
+        ok = ok && setCloseOnLeave(paths, readCloseOnLeave(old, readCloseOnLeave(paths, true)), error);
     }
     if (int fps = readFpsCap(old)) ok = setFpsCap(paths, fps, error) && ok;
     message = ok ? "Sober's flags, frame rate cap and sky are back to how they were before Chablis." : error;

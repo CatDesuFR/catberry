@@ -143,6 +143,13 @@ bool setFlags(const Paths &paths, const Flags &flags, std::string &error) {
     return replaceKey(paths, "fflags", j, error);
 }
 
+bool readCloseOnLeave(const Paths &paths, bool otherwise) {
+    std::string text, error;
+    json j;
+    if (!load(paths, text, j, error) || !j.contains("close_on_leave") || !j["close_on_leave"].is_boolean()) return otherwise;
+    return j["close_on_leave"];
+}
+
 bool setCloseOnLeave(const Paths &paths, bool on, std::string &error) {
     return replaceKey(paths, "close_on_leave", on, error);
 }

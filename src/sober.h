@@ -16,6 +16,8 @@ constexpr int kMaxFps = 240;  // the highest Roblox is known to accept
 bool readFlags(const Paths &paths, Flags &flags, std::string &error);
 // Replaces the FastFlags in Sober's config with `flags`.
 bool setFlags(const Paths &paths, const Flags &flags, std::string &error);
+// Reads Sober's "close when you leave a game" switch; `otherwise` if it isn't there.
+bool readCloseOnLeave(const Paths &paths, bool otherwise);
 // Sober's own "close when you leave a game" switch.
 bool setCloseOnLeave(const Paths &paths, bool on, std::string &error);
 // Roblox's frame rate cap; 0 if it can't be read.

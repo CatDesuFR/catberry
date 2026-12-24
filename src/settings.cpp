@@ -13,6 +13,7 @@ Settings loadSettings(const Paths &paths) {
         if (readFlags(paths, have, error))
             for (auto &[n, v] : have)
                 if (n != "FFlagExample" && checkFlag(n, v, error)) s.flags[n] = v;
+        s.closeOnLeave = readCloseOnLeave(paths, s.closeOnLeave);
         return s;
     }
     json j = json::parse(text, nullptr, false);
