@@ -1,0 +1,15 @@
+#pragma once
+#include "test.h"
+#include "../src/fetch.h"
+#include "../src/files.h"
+#include "../src/paths.h"
+#include <string>
+
+void testSober();
+void testSettings();
+void testSky();
+void testPacks();
+void testLaunch();
+void testTheme();
+
+inline std::string slurp(const fs::path &p) { std::string s; readFile(p, s); return s; }

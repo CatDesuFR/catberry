@@ -1,0 +1,6 @@
+/catberry-chablis
+/dist/
+/tests/run-tests
+/packaging/arch/pkg/
+/packaging/arch/src/
+/packaging/arch/*.pkg.tar.zst
