@@ -725,12 +725,10 @@ void pageEngine() {
 
 void pageGlobal() {
     beginCard("fps");
-    ImGui::TextUnformatted("Frame rate cap");
-    muted("Chablis sets Roblox's own cap. " + std::to_string(kMaxFps) + " is the most Roblox allows: it holds the game there even if a file asks for more.");
-    ImGui::SetNextItemWidth(std::max(px(160), ImGui::GetContentRegionAvail().x - px(110)));
-    ImGui::SliderInt("##fps", &g_edit.fps, 30, kMaxFps, "%d FPS", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SameLine();
-    if (g_edit.fps == kMaxFps ? primary("Max", {px(90), 0}) : ImGui::Button("Max", {px(90), 0})) g_edit.fps = kMaxFps;
+    // Lower only when an imported string or "chablis fps" says so.
+    ImGui::Text("Frame rate cap: %d FPS", g_edit.fps);
+    muted("Chablis sets the highest cap for you every time you launch. " + std::to_string(kMaxFps) + " is the most Roblox allows.");
+    if (g_edit.fps != kMaxFps && primary(("Back to " + std::to_string(kMaxFps)).c_str())) g_edit.fps = kMaxFps;
     endCard();
 }
 

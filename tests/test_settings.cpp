@@ -16,7 +16,7 @@ void testSettings() {
     CHECK(!checkFlag("FFlagDebugSkyGray", "4", err) && checkFlag("FFlagDebugSkyGray", "true", err));
     CHECK(!checkFlag("bad name\"", "1", err) && !checkFlag("", "1", err));
     CHECK(checkFlag("FIntSomethingElse", "12", err));  // ignored by Roblox, but harmless
-    CHECK(presets().size() == 4 && std::string(presets()[2].name) == "Extreme Performance" && presets()[2].flags.at("DFIntDebugFRMQualityLevelOverride") == "1");
+    CHECK(presets().size() == 5 && std::string(presets()[3].name) == "Blurry" && presets()[3].flags.at("DFIntTextureQualityOverride") == "0" && presets()[3].flags.at("DFFlagTextureQualityOverrideEnabled") == "true" && std::string(presets()[2].name) == "Extreme Performance" && presets()[2].flags.at("DFIntDebugFRMQualityLevelOverride") == "1");
     for (auto &p : presets())
         for (auto &[n, v] : p.flags) CHECK(flagState(n) == FlagState::Works && checkFlag(n, v, err));
     for (auto &k : knownFlags()) CHECK(!k.suggest || checkFlag(k.name, k.suggest, err));
