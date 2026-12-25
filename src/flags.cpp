@@ -5,7 +5,7 @@
 
 const std::vector<FlagInfo> &knownFlags() {
     static const std::vector<FlagInfo> flags = {
-        {"FIntDebugForceMSAASamples", "Edge smoothing: 1, 2, 4 or 8 samples. Higher looks smoother and costs frames.", false, 0, 8, "4"},
+        {"FIntDebugForceMSAASamples", "Edge smoothing: 1, 2 or 4 samples. Higher looks smoother and costs frames.", false, 1, 4, "4"},
         {"DFFlagTextureQualityOverrideEnabled", "Lets the texture quality flag below take effect.", true, 0, 1, "true"},
         {"DFIntTextureQualityOverride", "Texture quality, from 0 (lowest) to 3 (highest).", false, 0, 3, "3"},
         {"DFIntDebugFRMQualityLevelOverride", "Locks the graphics quality level, from 1 to 21.", false, 1, 21, nullptr},
@@ -72,7 +72,7 @@ const std::vector<FlagSetting> &flagSettings() {
             level.push_back({"Level " + std::to_string(i) + (i == 1 ? " (lowest)" : i == 21 ? " (highest)" : ""), {{"DFIntDebugFRMQualityLevelOverride", std::to_string(i)}}});
         return std::vector<FlagSetting>{
             {"Rendering", "Antialiasing quality (MSAA)", "Smooths jagged edges. Higher costs frames.", false, {"FIntDebugForceMSAASamples"},
-             numbered("FIntDebugForceMSAASamples", {{"1x (off)", "1"}, {"2x", "2"}, {"4x", "4"}, {"8x", "8"}})},
+             numbered("FIntDebugForceMSAASamples", {{"1x (off)", "1"}, {"2x", "2"}, {"4x", "4"}})},
             {"Rendering", "Texture quality", "How sharp surfaces look, whatever the graphics level is.", false,
              {"DFFlagTextureQualityOverrideEnabled", "DFIntTextureQualityOverride"}, texture},
             {"Rendering", "Graphics quality level", "Locks Roblox's graphics level. Low levels also shorten how far you can see.", false,
