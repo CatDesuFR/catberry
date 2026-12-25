@@ -5,7 +5,7 @@ Launch Roblox with your own look and settings. On Linux it runs Roblox through [
     catberry chablis run
 
 - **Skies:** five original ones, or your own panorama or six pictures. They show in games that use Roblox's default sky; games with their own sky keep it. Rebuilt when Roblox updates.
-- **FastFlags:** the ones Roblox accepts, with presets. Flags people use to cheat are refused.
+- **FastFlags:** the ones Roblox accepts, with presets. Type or paste your own, and save and load sets of them by name. Flags people use to cheat are refused.
 - **Frame rate cap:** set to the highest value Roblox is known to accept.
 - **Share strings:** export your settings as one `chablis:` string. Importing shows every change with a checkbox first.
 - **Themes:** Chablis Dark, White Wine, Rosé, Cellar, or your own `.css`.

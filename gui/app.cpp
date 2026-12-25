@@ -9,6 +9,7 @@
 #include "../src/share.h"
 #include "../src/sky.h"
 #include "../src/theme.h"
+#include "../src/flagsets.h"
 #include "stb_image.h"
 
 #include <algorithm>
@@ -64,7 +65,10 @@ PackRules g_open;
 bool g_packOpen = false;
 int g_fleasion = -1;  // -1 unknown, 0 blocked, 1 looks fine
 
-char g_search[80] = "", g_flagName[140] = "", g_flagValue[210] = "", g_flagSearch[80] = "";
+char g_search[80] = "", g_flagText[16384] = "", g_setName[41] = "", g_flagSearch[80] = "";
+FlagSets g_flagSets;
+bool g_flagSetsRead = false;
+std::string g_setToDelete;
 std::string g_import(kMaxString + 1, '\0');
 std::vector<Change> g_changes;
 std::vector<std::string> g_importNotes;
@@ -558,17 +562,122 @@ void packWindow() {
     ImGui::EndPopup();
 }
 
+// Typing or pasting flags, and saving and loading sets of them.
+void customFlags() {
+    section("Custom FastFlags");
+    beginCard("custom");
+    muted("Type one flag per line, like FIntDebugForceMSAASamples = 1, or paste a JSON list from another launcher.");
+    ImGui::InputTextMultiline("##flagtext", g_flagText, sizeof g_flagText, {-1, px(92)});
+    if (primary("Add to my flags")) {
+        Flags read;
+        std::vector<std::string> notes;
+        std::string error;
+        if (readFlagText(g_flagText, read, notes, error)) {
+            size_t ignored = 0;
+            for (auto &[name, value] : read) {
+                g_edit.flags[name] = value;
+                if (!findFlag(name)) ++ignored;
+            }
+            std::string said = "Added " + std::to_string(read.size()) + (read.size() == 1 ? " flag." : " flags.");
+            if (ignored) said += " Roblox ignores " + std::to_string(ignored) + " of them.";
+            if (!notes.empty()) said += " Left out " + std::to_string(notes.size()) + ": " + notes[0];
+            toast(said, !notes.empty());
+            g_flagText[0] = 0;
+        } else toast(error, true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Paste")) {
+        const char *clip = ImGui::GetClipboardText();
+        if (clip && std::strlen(clip) < sizeof g_flagText) std::snprintf(g_flagText, sizeof g_flagText, "%s", clip);
+        else toast(clip ? "That is too long to be a list of flags." : "There is nothing to paste.", true);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_edit.flags.empty());
+    if (ImGui::Button("Copy my flags")) { ImGui::SetClipboardText(flagsToJson(g_edit.flags).c_str()); toast("Copied."); }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear my flags")) g_edit.flags.clear();
+    ImGui::EndDisabled();
+
+    // Flags outside Roblox's list have no row of their own below.
+    std::string gone;
+    for (auto &[name, value] : g_edit.flags) {
+        if (findFlag(name)) continue;
+        ImGui::PushID(name.c_str());
+        ImGui::Separator();
+        ImGui::BeginGroup();
+        ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - px(130));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(2)});
+        ImGui::TextWrapped("%s = %s", name.c_str(), value.c_str());
+        coloured(g_theme.warning, "Ignored by Roblox");
+        ImGui::PopStyleVar();
+        ImGui::PopTextWrapPos();
+        ImGui::EndGroup();
+        ImGui::SameLine();
+        rightSide(px(90));
+        if (ImGui::Button("Remove", {px(90), 0})) gone = name;
+        ImGui::PopID();
+    }
+    if (!gone.empty()) g_edit.flags.erase(gone);
+    endCard();
+
+    beginCard("sets");
+    ImGui::TextUnformatted("Saved flag sets");
+    muted("Keep the flags you have now under a name, and load them again later.");
+    ImGui::SetNextItemWidth(px(300));
+    bool enter = ImGui::InputTextWithHint("##setname", "Name, like Obby", g_setName, sizeof g_setName, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    std::string error;
+    if (ImGui::Button(g_flagSets.count(g_setName) ? "Replace" : "Save current flags") || enter) {
+        if (saveFlagSet(g_paths, g_setName, g_edit.flags, error)) {
+            toast("Saved " + std::string(g_setName) + ".");
+            g_setName[0] = 0;
+            g_flagSetsRead = false;
+        } else toast(error, true);
+    }
+    for (auto &[name, flags] : g_flagSets) {
+        ImGui::PushID(name.c_str());
+        ImGui::Separator();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%s", name.c_str());
+        ImGui::SameLine();
+        muted(std::to_string(flags.size()) + (flags.size() == 1 ? " flag" : " flags"));
+        ImGui::SameLine();
+        rightSide(px(80) * 2 + px(100) + px(20));
+        if (ImGui::Button(g_edit.flags == flags ? "Loaded" : "Load", {px(80), 0})) {
+            g_edit.flags = flags;
+            toast("Loaded " + name + ". Press Save to keep it.");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Copy", {px(80), 0})) { ImGui::SetClipboardText(flagsToJson(flags).c_str()); toast("Copied."); }
+        ImGui::SameLine();
+        // Deleting asks once more, on the same button.
+        if (ImGui::Button(g_setToDelete == name ? "Really?" : "Delete", {px(100), 0})) {
+            if (g_setToDelete != name) g_setToDelete = name;
+            else {
+                g_setToDelete.clear();
+                if (removeFlagSet(g_paths, name, error)) g_flagSetsRead = false;
+                else toast(error, true);
+            }
+        }
+        ImGui::PopID();
+    }
+    endCard();
+}
+
 void pageEngine() {
     beginCard("notice");
     coloured(g_theme.warning, "Use FastFlags with care");
-    muted("Roblox only accepts the flags listed here and ignores the rest. Chablis refuses flags people use to cheat. Changing flags is at your own risk: "
+    muted("Roblox only accepts the flags listed below and ignores the rest. Chablis refuses flags people use to cheat. Changing flags is at your own risk: "
           "Roblox decides what is allowed, and can act on accounts.");
     endCard();
     for (auto &c : conflicts(g_edit)) coloured(g_theme.warning, c);
 
+    if (!g_flagSetsRead) { g_flagSets = loadFlagSets(g_paths); g_flagSetsRead = true; }
     std::string now = "Custom";
+    for (auto &[name, flags] : g_flagSets) if (g_edit.flags == flags) now = name;
     for (auto &p : presets()) if (g_edit.flags == p.flags) now = p.name;
     std::string about = "Your own mix of flags.";
+    if (g_flagSets.count(now)) about = "One of your saved flag sets.";
     for (auto &p : presets()) if (now == p.name) about = p.about;
     beginRow("preset", "Preset", about, px(190));
     if (ImGui::BeginCombo("##preset", now.c_str())) {
@@ -576,9 +685,14 @@ void pageEngine() {
             if (ImGui::Selectable(p.name, now == p.name)) g_edit.flags = p.flags;
             ImGui::SetItemTooltip("%s", p.about);
         }
+        if (!g_flagSets.empty()) ImGui::SeparatorText("Saved");
+        for (auto &[name, flags] : g_flagSets)
+            if (ImGui::Selectable((name + "##saved").c_str(), now == name)) g_edit.flags = flags;
         ImGui::EndCombo();
     }
     endRow();
+
+    customFlags();
 
     section("Flags Roblox accepts");
     ImGui::SetNextItemWidth(-1);
@@ -607,36 +721,6 @@ void pageEngine() {
         }
         endRow();
     }
-
-    section("Other flags");
-    beginCard("own");
-    muted("You can keep other flags here, but Roblox ignores them today.");
-    std::string gone;
-    for (auto &[name, value] : g_edit.flags) {
-        if (findFlag(name)) continue;
-        ImGui::PushID(name.c_str());
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextWrapped("%s = %s", name.c_str(), value.c_str());
-        rightSide(px(90));
-        if (ImGui::Button("Remove", {px(90), 0})) gone = name;
-        coloured(g_theme.warning, "Ignored by Roblox");
-        ImGui::PopID();
-    }
-    if (!gone.empty()) g_edit.flags.erase(gone);
-    ImGui::SetNextItemWidth(px(330));
-    ImGui::InputTextWithHint("##name", "Flag name", g_flagName, sizeof g_flagName);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(px(130));
-    ImGui::InputTextWithHint("##val", "Value", g_flagValue, sizeof g_flagValue);
-    ImGui::SameLine();
-    if (ImGui::Button("Add")) {
-        std::string error;
-        if (checkFlag(g_flagName, g_flagValue, error)) {
-            g_edit.flags[g_flagName] = g_flagValue;
-            g_flagName[0] = g_flagValue[0] = 0;
-        } else toast(error, true);
-    }
-    endCard();
 }
 
 void pageGlobal() {

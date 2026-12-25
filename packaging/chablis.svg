@@ -1,18 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
-  <!-- Chablis: a tilted glass block of white wine. Original artwork by CatDesuFR. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Chablis: a tilted block, split across the middle with a square window, full of white wine. Drawn by CatDesuFR. -->
   <defs>
-    <linearGradient id="wine" x1="0" y1="170" x2="0" y2="430" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fbe88f"/><stop offset=".55" stop-color="#edc64f"/><stop offset="1" stop-color="#cf9a24"/></linearGradient>
-    <linearGradient id="glass" x1="0" y1="90" x2="0" y2="420" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#eef3ea"/><stop offset="1" stop-color="#dfe8da"/></linearGradient>
-    <clipPath id="block"><rect x="96" y="96" width="320" height="320" rx="52" transform="rotate(15 256 256)"/></clipPath>
+    <linearGradient id="wine" x1="0" y1="150" x2="0" y2="450" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fbe58a"/><stop offset=".5" stop-color="#ecc34a"/><stop offset="1" stop-color="#c98f1c"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="60" x2="0" y2="220" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#dfe9da"/><stop offset="1" stop-color="#cfdcc9"/></linearGradient>
+    <mask id="shape">
+      <g transform="rotate(15 256 256)">
+        <rect x="82" y="82" width="348" height="348" rx="40" fill="#fff"/>
+        <rect x="70" y="247" width="372" height="18" fill="#000"/>
+        <rect x="201" y="201" width="110" height="110" rx="20" fill="#000"/>
+      </g>
+    </mask>
   </defs>
-  <rect width="512" height="512" rx="112" fill="#ffffff"/>
-  <g clip-path="url(#block)">
+  <rect width="512" height="512" rx="112" fill="#fff"/>
+  <g mask="url(#shape)">
     <rect width="512" height="512" fill="url(#glass)"/>
-    <path d="M0 196 C60 176 110 176 170 196 S280 218 340 198 S450 178 512 198 V512 H0Z" fill="#fff3b8"/>
-    <path d="M0 212 C60 192 110 192 170 212 S280 234 340 214 S450 194 512 214 V512 H0Z" fill="url(#wine)"/>
-    <g fill="#ffffff" fill-opacity=".75"><circle cx="140" cy="300" r="9"/><circle cx="166" cy="352" r="6"/><circle cx="366" cy="282" r="8"/><circle cx="346" cy="368" r="10"/><circle cx="384" cy="330" r="5"/><circle cx="190" cy="258" r="5"/></g>
+    <path d="M0 158 C60 138 110 138 170 158 S280 180 340 160 S450 140 512 160 V512 H0Z" fill="#fff2b0"/>
+    <path d="M0 174 C60 154 110 154 170 174 S280 196 340 176 S450 156 512 176 V512 H0Z" fill="url(#wine)"/>
+    <g fill="#fff" fill-opacity=".8"><circle cx="122" cy="330" r="10"/><circle cx="160" cy="382" r="7"/><circle cx="392" cy="250" r="8"/><circle cx="352" cy="392" r="11"/><circle cx="388" cy="344" r="6"/><circle cx="176" cy="204" r="6"/><circle cx="262" cy="372" r="7"/></g>
+    <path d="M178 100 L262 122" stroke="#fff" stroke-width="15" stroke-linecap="round"/>
   </g>
-  <rect x="96" y="96" width="320" height="320" rx="52" transform="rotate(15 256 256)" fill="none" stroke="#b8892a" stroke-width="13"/>
-  <path d="M166 128 L238 147" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-opacity=".95"/>
-  <path d="M220 192 H292 C300 232 300 282 263 291 V330 H286 A7 7 0 0 1 286 345 H226 A7 7 0 0 1 226 330 H249 V291 C212 282 212 232 220 192Z" fill="#ffffff" stroke="#b8892a" stroke-width="5" stroke-linejoin="round"/>
+  <!-- the glass in the window -->
+  <path d="M233 214 H279 C285 240 284 269 260 274 V293 H273 A4 4 0 0 1 273 301 H239 A4 4 0 0 1 239 293 H252 V274 C228 269 227 240 233 214Z" fill="#fff" stroke="#b8892a" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M233.500 239 H278.500 C279 256 273 267 256 268 C239 267 233 256 233.500 239Z" fill="#ecc34a"/>
 </svg>
