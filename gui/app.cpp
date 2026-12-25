@@ -9,6 +9,7 @@
 #include "../src/share.h"
 #include "../src/sky.h"
 #include "../src/theme.h"
+#include "../src/assets.h"
 #include "../src/flagsets.h"
 #include "stb_image.h"
 
@@ -48,7 +49,7 @@ struct LaunchDone { LaunchResult result = LaunchResult::Failed; std::string mess
 struct PackList { bool ok = false; std::vector<Pack> packs; std::string note; };
 struct PackRules { bool ok = false; Pack pack; std::vector<Rule> rules; std::vector<std::string> notes; std::string error = kOops; };
 struct SkyDone { std::string sky, error = kOops; };
-struct Picked { std::string path; bool sky = false; };
+struct Picked { std::string path; bool sky = false; std::string asset; };
 std::future<Status> g_statusJob;
 std::future<LaunchDone> g_launchJob;
 std::future<PackList> g_listJob;
@@ -68,6 +69,8 @@ int g_fleasion = -1;  // -1 unknown, 0 blocked, 1 looks fine
 char g_search[80] = "", g_flagText[16384] = "", g_setName[41] = "";
 FlagSets g_flagSets;
 bool g_flagSetsRead = false;
+std::vector<AssetReplacement> g_repl;
+bool g_replRead = false;
 std::string g_setToDelete;
 std::string g_import(kMaxString + 1, '\0');
 std::vector<Change> g_changes;
@@ -355,6 +358,18 @@ void pickFile(bool sky, bool folder) {
     });
 }
 
+void pickAsset(const std::string &apkPath) {
+    if (busy(g_pickJob)) return;
+    g_pickJob = job([apkPath] {
+        Picked p;
+        p.asset = apkPath;
+        std::string cmd = "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'PNG images (*.png)'; else zenity --file-selection; fi";
+        captureOutput({"sh", "-c", cmd + " 2>/dev/null"}, p.path);
+        while (!p.path.empty() && (p.path.back() == '\n' || p.path.back() == '\r')) p.path.pop_back();
+        return p;
+    });
+}
+
 bool sameSettings(const Settings &a, const Settings &b) {
     return a.fps == b.fps && a.flags == b.flags && a.sky == b.sky && a.theme == b.theme && a.packs == b.packs && a.closeOnLeave == b.closeOnLeave &&
            a.unlicensed == b.unlicensed;
@@ -450,6 +465,70 @@ void pageMods() {
     ImGui::SameLine();
     if (ImGui::Button("Use six pictures...")) pickFile(true, true);
     for (auto &c : conflicts(g_edit)) if (c.find("sky") != std::string::npos) coloured(g_theme.warning, c);
+    endCard();
+
+    beginCard("textures");
+    ImGui::TextUnformatted("Custom textures");
+    muted("Swap one of Roblox's own textures for your own PNG. It stays through Roblox updates, like your sky, and takes effect the next time Roblox starts.");
+    if (!g_replRead) {
+        g_repl = loadReplacements(g_paths);
+        g_replRead = true;
+    }
+    auto sourceFor = [](const std::string &apkPath) -> const std::string * {
+        for (auto &r : g_repl)
+            if (r.apkPath == apkPath) return &r.source;
+        return nullptr;
+    };
+    for (auto &t : replaceableAssets()) {
+        ImGui::PushID(t.id.c_str());
+        ImGui::Separator();
+        const std::string *src = sourceFor(t.apkPath);
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted(t.title.c_str());
+        ImGui::PushFont(nullptr, g_theme.fontSize - 2);
+        if (src) coloured(g_theme.good, "Using " + fs::path(*src).filename().string());
+        else muted(t.about);
+        ImGui::PopFont();
+        ImGui::EndGroup();
+        rightSide(src ? px(180) : px(96));
+        if (ImGui::Button(src ? "Change..." : "Replace...", {px(96), 0})) pickAsset(t.apkPath);
+        if (src) {
+            ImGui::SameLine();
+            if (ImGui::Button("Reset", {px(76), 0})) {
+                std::string error;
+                if (removeReplacement(g_paths, t.apkPath, error)) {
+                    toast("Back to Roblox's own texture.");
+                    g_replRead = false;
+                } else toast(error, true);
+            }
+        }
+        ImGui::PopID();
+    }
+    // Anything replaced that isn't one of the named textures above.
+    for (auto &r : g_repl) {
+        if (findAsset(r.apkPath)) continue;  // findAsset is by id; paths never match, so list every extra below
+        bool curated = false;
+        for (auto &t : replaceableAssets())
+            if (t.apkPath == r.apkPath) { curated = true; break; }
+        if (curated) continue;
+        ImGui::PushID(r.apkPath.c_str());
+        ImGui::Separator();
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted(r.apkPath.c_str());
+        ImGui::PushFont(nullptr, g_theme.fontSize - 2);
+        coloured(g_theme.good, "Using " + fs::path(r.source).filename().string());
+        ImGui::PopFont();
+        ImGui::EndGroup();
+        rightSide(px(76));
+        if (ImGui::Button("Reset", {px(76), 0})) {
+            std::string error;
+            if (removeReplacement(g_paths, r.apkPath, error)) {
+                toast("Texture reset.");
+                g_replRead = false;
+            } else toast(error, true);
+        }
+        ImGui::PopID();
+    }
     endCard();
 
     beginCard("packs");
@@ -1029,7 +1108,11 @@ void collect() {
     Picked p;
     if (take(g_pickJob, p) && !p.path.empty()) {
         std::string error;
-        if (p.sky) {
+        if (!p.asset.empty()) {
+            if (replaceAsset(g_paths, p.asset, p.path, error)) toast("Texture replaced. It takes effect the next time Roblox starts.");
+            else toast(error, true);
+            g_replRead = false;
+        } else if (p.sky) {
             std::array<Image, 6> faces;
             std::error_code ec;
             if (loadFaces(p.path, faces, error)) g_edit.sky = (fs::is_directory(p.path, ec) ? "folder:" : "image:") + p.path;
