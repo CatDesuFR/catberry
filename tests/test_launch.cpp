@@ -76,7 +76,7 @@ void testLaunch() {
 
     // Commands
     CHECK(run(p, {}).code == 0 && run(p, {"run"}).code == 0 && g_windows == 2);
-    CHECK(run(p, {"set", "FIntDebugForceMSAASamples", "8"}).code == 0 && loadSettings(p).flags["FIntDebugForceMSAASamples"] == "8");
+    CHECK(run(p, {"set", "FIntDebugForceMSAASamples", "2"}).code == 0 && loadSettings(p).flags["FIntDebugForceMSAASamples"] == "2");
     CHECK(run(p, {"set", "DFIntS2PhysicsSenderRate", "1"}).code == 1 && loadSettings(p).flags.size() == 1);
     Result r = run(p, {"set", "FIntWhatever", "1"});
     CHECK(r.code == 0 && r.out.find("ignore") != std::string::npos);
