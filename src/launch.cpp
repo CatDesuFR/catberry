@@ -1,6 +1,7 @@
 #include "launch.h"
 
 #include "process.h"
+#include "assets.h"
 #include "sky.h"
 
 #include <fcntl.h>
@@ -85,6 +86,7 @@ bool undoAll(const Paths &paths, std::string &message) {
         return false;
     }
     removeSky(paths);
+    removeAllAssets(paths);
     // Only Chablis's own changes are undone; anything else set in Sober since then stays.
     Paths old = paths;
     old.soberConfig = paths.backups() / paths.soberConfig.filename();
@@ -100,6 +102,6 @@ bool undoAll(const Paths &paths, std::string &message) {
         ok = ok && (had ? setCloseOnLeave(paths, readCloseOnLeave(old, true), error) : unsetCloseOnLeave(paths, error));
     }
     ok = restoreFpsCap(paths, old.basicSettings, error) && ok;
-    message = ok ? "Sober's flags, frame rate cap and sky are back to how they were before Chablis." : error;
+    message = ok ? "Sober's flags, frame rate cap, sky and textures are back to how they were before Chablis." : error;
     return ok;
 }

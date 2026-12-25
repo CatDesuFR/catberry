@@ -13,5 +13,6 @@ void testLaunch();
 void testTheme();
 void testFlagSets();
 void testFlagSettings();
+void testAssets();
 
 inline std::string slurp(const fs::path &p) { std::string s; readFile(p, s); return s; }

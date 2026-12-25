@@ -871,7 +871,7 @@ void pageAbout() {
     endCard();
     beginCard("undo");
     ImGui::TextUnformatted("Undo everything");
-    muted("Puts Sober's flags, frame rate cap and sky back to how they were before Chablis. Your Chablis settings stay.");
+    muted("Puts Sober's flags, frame rate cap, sky and textures back to how they were before Chablis. Your Chablis settings stay.");
     if (ImGui::Button("Undo Chablis's changes")) {
         std::string message;
         bool ok = undoAll(g_paths, message);
