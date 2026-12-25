@@ -10,7 +10,7 @@
 using Flags = std::map<std::string, std::string>;
 
 constexpr int kMinFps = 1;
-constexpr int kMaxFps = 240;  // the highest Roblox is known to accept
+constexpr int kMaxFps = 240;  // Roblox holds the game at 240 whatever the file says (devforum.roblox.com/t/4451048)
 
 // The FastFlags in Sober's config. False (with `error`) if it can't be read.
 bool readFlags(const Paths &paths, Flags &flags, std::string &error);

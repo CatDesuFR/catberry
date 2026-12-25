@@ -726,7 +726,7 @@ void pageEngine() {
 void pageGlobal() {
     beginCard("fps");
     ImGui::TextUnformatted("Frame rate cap");
-    muted("Chablis sets Roblox's own cap. " + std::to_string(kMaxFps) + " is the highest it is known to accept.");
+    muted("Chablis sets Roblox's own cap. " + std::to_string(kMaxFps) + " is the most Roblox allows: it holds the game there even if a file asks for more.");
     ImGui::SetNextItemWidth(std::max(px(160), ImGui::GetContentRegionAvail().x - px(110)));
     ImGui::SliderInt("##fps", &g_edit.fps, 30, kMaxFps, "%d FPS", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SameLine();
