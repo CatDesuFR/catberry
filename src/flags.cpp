@@ -56,6 +56,56 @@ const std::vector<Preset> &presets() {
     return list;
 }
 
+const std::vector<FlagSetting> &flagSettings() {
+    static const std::vector<FlagSetting> list = [] {
+        auto numbered = [](const char *flag, std::vector<std::pair<const char *, const char *>> values) {
+            std::vector<FlagOption> out{{"Automatic", {}}};
+            for (auto &[title, value] : values) out.push_back({title, {{flag, value}}});
+            return out;
+        };
+        auto onOff = [](Flags on) { return std::vector<FlagOption>{{"Off", {}}, {"On", on}}; };
+        const std::string far = "DFIntCSGLevelOfDetailSwitchingDistance";
+        std::vector<FlagOption> texture{{"Automatic", {}}}, level{{"Automatic", {}}};
+        for (auto &[title, value] : std::vector<std::pair<const char *, const char *>>{{"Lowest (blurry)", "0"}, {"Low", "1"}, {"Medium", "2"}, {"Highest", "3"}})
+            texture.push_back({title, {{"DFFlagTextureQualityOverrideEnabled", "true"}, {"DFIntTextureQualityOverride", value}}});
+        for (int i = 1; i <= 21; i++)
+            level.push_back({"Level " + std::to_string(i) + (i == 1 ? " (lowest)" : i == 21 ? " (highest)" : ""), {{"DFIntDebugFRMQualityLevelOverride", std::to_string(i)}}});
+        return std::vector<FlagSetting>{
+            {"Rendering", "Antialiasing quality (MSAA)", "Smooths jagged edges. Higher costs frames.", false, {"FIntDebugForceMSAASamples"},
+             numbered("FIntDebugForceMSAASamples", {{"1x (off)", "1"}, {"2x", "2"}, {"4x", "4"}, {"8x", "8"}})},
+            {"Rendering", "Texture quality", "How sharp surfaces look, whatever the graphics level is.", false,
+             {"DFFlagTextureQualityOverrideEnabled", "DFIntTextureQualityOverride"}, texture},
+            {"Rendering", "Graphics quality level", "Locks Roblox's graphics level. Low levels also shorten how far you can see.", false,
+             {"DFIntDebugFRMQualityLevelOverride"}, level},
+            {"Rendering", "Rendering mode", "What Roblox draws with. Leave it on Automatic unless something looks broken.", false,
+             {"FFlagDebugGraphicsPreferVulkan", "FFlagDebugGraphicsPreferOpenGL"},
+             {{"Automatic", {}}, {"Vulkan", {{"FFlagDebugGraphicsPreferVulkan", "true"}}}, {"OpenGL", {{"FFlagDebugGraphicsPreferOpenGL", "true"}}}}},
+            {"Rendering", "Pause light updates", "Faster, but lights and shadows can look wrong.", true, {"DFFlagDebugPauseVoxelizer"}, onOff({{"DFFlagDebugPauseVoxelizer", "true"}})},
+            {"Rendering", "Ignore display scaling", "Keeps Roblox at full sharpness on a scaled screen.", true, {"DFFlagDisableDPIScale"}, onOff({{"DFFlagDisableDPIScale", "true"}})},
+            {"Rendering", "Grey sky", "Replaces every sky with plain grey, your custom sky too.", true, {"FFlagDebugSkyGray"}, onOff({{"FFlagDebugSkyGray", "true"}})},
+            {"Geometry", "Low detail shapes", "Built shapes switch to their simple version right away.", true, {far, far + "L12", far + "L23", far + "L34"},
+             onOff({{far, "0"}, {far + "L12", "0"}, {far + "L23", "0"}, {far + "L34", "0"}})},
+            {"Geometry", "Remove grass", "Hides the grass on terrain.", true, {"FIntFRMMaxGrassDistance", "FIntFRMMinGrassDistance"},
+             onOff({{"FIntFRMMaxGrassDistance", "0"}, {"FIntFRMMinGrassDistance", "0"}})},
+        };
+    }();
+    return list;
+}
+
+int chosen(const FlagSetting &setting, const Flags &flags) {
+    Flags mine;
+    for (auto &n : setting.names)
+        if (auto it = flags.find(n); it != flags.end()) mine.insert(*it);
+    for (size_t i = 0; i < setting.options.size(); i++)
+        if (setting.options[i].flags == mine) return int(i);
+    return -1;
+}
+
+void choose(const FlagSetting &setting, size_t option, Flags &flags) {
+    for (auto &n : setting.names) flags.erase(n);
+    for (auto &f : setting.options.at(option).flags) flags.insert(f);
+}
+
 std::string blockedReason(const std::string &name) {
     // Families of flags used to cheat: moving through walls, desync, flying.
     static const struct { const char *part, *why; } kBlocked[] = {

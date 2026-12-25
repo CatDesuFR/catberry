@@ -27,6 +27,19 @@ const std::vector<FlagInfo> &knownFlags();
 const FlagInfo *findFlag(const std::string &name);
 const std::vector<Preset> &presets();
 
+// A setting in plain words, made of one or more flags.
+struct FlagOption { std::string name; Flags flags; };
+struct FlagSetting {
+    const char *group, *title, *about;
+    bool isSwitch;                    // two options: off (Roblox's own choice) and on
+    std::vector<std::string> names;   // every flag it uses
+    std::vector<FlagOption> options;  // the first is Roblox's own choice: no flags
+};
+const std::vector<FlagSetting> &flagSettings();
+// The option these flags match, or -1 when they match none.
+int chosen(const FlagSetting &setting, const Flags &flags);
+void choose(const FlagSetting &setting, size_t option, Flags &flags);
+
 FlagState flagState(const std::string &name);
 // Why a flag is blocked ("" if it isn't).
 std::string blockedReason(const std::string &name);

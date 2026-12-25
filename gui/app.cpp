@@ -25,7 +25,7 @@ using Clock = std::chrono::steady_clock;
 enum Page { Launcher, Mods, Engine, Global, Sounds, Appearance, Share, About, PageCount };
 const char *kPages[PageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Appearance", "Share", "About"};
 const char *kPageAbout[PageCount] = {
-    "How Roblox starts and closes.", "Skies and community packs.", "FastFlags: Roblox's own hidden switches.", "Settings Roblox keeps for every game.",
+    "How Roblox starts and closes.", "Skies and community packs.", "Graphics settings and FastFlags.", "Settings Roblox keeps for every game.",
     "Sound packs, through Fleasion.", "How Chablis looks.", "Pass your settings to a friend.", "Versions, credits and undo."};
 
 Paths g_paths;
@@ -65,7 +65,7 @@ PackRules g_open;
 bool g_packOpen = false;
 int g_fleasion = -1;  // -1 unknown, 0 blocked, 1 looks fine
 
-char g_search[80] = "", g_flagText[16384] = "", g_setName[41] = "", g_flagSearch[80] = "";
+char g_search[80] = "", g_flagText[16384] = "", g_setName[41] = "";
 FlagSets g_flagSets;
 bool g_flagSetsRead = false;
 std::string g_setToDelete;
@@ -563,62 +563,71 @@ void packWindow() {
 }
 
 // Typing or pasting flags, and saving and loading sets of them.
-void customFlags() {
-    section("Custom FastFlags");
-    beginCard("custom");
-    muted("Type one flag per line, like FIntDebugForceMSAASamples = 1, or paste a JSON list from another launcher.");
-    ImGui::InputTextMultiline("##flagtext", g_flagText, sizeof g_flagText, {-1, px(92)});
-    if (primary("Add to my flags")) {
-        Flags read;
-        std::vector<std::string> notes;
-        std::string error;
-        if (readFlagText(g_flagText, read, notes, error)) {
-            size_t ignored = 0;
-            for (auto &[name, value] : read) {
-                g_edit.flags[name] = value;
-                if (!findFlag(name)) ++ignored;
-            }
-            std::string said = "Added " + std::to_string(read.size()) + (read.size() == 1 ? " flag." : " flags.");
-            if (ignored) said += " Roblox ignores " + std::to_string(ignored) + " of them.";
-            if (!notes.empty()) said += " Left out " + std::to_string(notes.size()) + ": " + notes[0];
-            toast(said, !notes.empty());
-            g_flagText[0] = 0;
-        } else toast(error, true);
-    }
-    ImGui::SameLine();
+void addFlagPopup() {
+    ImGui::SetNextWindowSize({px(560), 0});
+    if (!ImGui::BeginPopupModal("Add a flag", nullptr, ImGuiWindowFlags_NoResize)) return;
+    muted("Type one flag per line, like FIntDebugForceMSAASamples = 1, or paste a JSON list from another launcher such as Bloxstrap.");
+    ImGui::InputTextMultiline("##flagtext", g_flagText, sizeof g_flagText, {-1, px(150)});
     if (ImGui::Button("Paste")) {
         const char *clip = ImGui::GetClipboardText();
         if (clip && std::strlen(clip) < sizeof g_flagText) std::snprintf(g_flagText, sizeof g_flagText, "%s", clip);
         else toast(clip ? "That is too long to be a list of flags." : "There is nothing to paste.", true);
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(g_edit.flags.empty());
-    if (ImGui::Button("Copy my flags")) { ImGui::SetClipboardText(flagsToJson(g_edit.flags).c_str()); toast("Copied."); }
+    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - px(100) - px(160) - ImGui::GetStyle().ItemSpacing.x - ImGui::GetStyle().WindowPadding.x);
+    if (ImGui::Button("Cancel", {px(100), 0})) { g_flagText[0] = 0; ImGui::CloseCurrentPopup(); }
     ImGui::SameLine();
-    if (ImGui::Button("Clear my flags")) g_edit.flags.clear();
+    if (primary("Add these flags", {px(160), 0})) {
+        Flags read;
+        std::vector<std::string> notes;
+        std::string error;
+        if (readFlagText(g_flagText, read, notes, error)) {
+            size_t ignored = 0;
+            for (auto &[name, value] : read) { g_edit.flags[name] = value; if (!findFlag(name)) ++ignored; }
+            std::string said = "Added " + std::to_string(read.size()) + (read.size() == 1 ? " flag." : " flags.");
+            if (ignored) said += " Roblox ignores " + std::to_string(ignored) + ".";
+            if (!notes.empty()) said += " Left out " + std::to_string(notes.size()) + ": " + notes[0];
+            toast(said, !notes.empty());
+            g_flagText[0] = 0;
+            ImGui::CloseCurrentPopup();
+        } else toast(error, true);
+    }
+    ImGui::EndPopup();
+}
+
+void customFlags() {
+    section("All your FastFlags");
+    beginCard("custom");
+    muted("Everything the choices above set, plus any flag you add yourself. Roblox ignores flags that aren't on its list.");
+    if (primary("Add or paste a flag")) ImGui::OpenPopup("Add a flag");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_edit.flags.empty());
+    if (ImGui::Button("Copy all")) { ImGui::SetClipboardText(flagsToJson(g_edit.flags).c_str()); toast("Copied " + std::to_string(g_edit.flags.size()) + " flags."); }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear all")) g_edit.flags.clear();
     ImGui::EndDisabled();
 
-    // Flags outside Roblox's list have no row of their own below.
+    if (g_edit.flags.empty()) muted("No flags yet.");
     std::string gone;
     for (auto &[name, value] : g_edit.flags) {
-        if (findFlag(name)) continue;
+        bool known = findFlag(name);
         ImGui::PushID(name.c_str());
         ImGui::Separator();
         ImGui::BeginGroup();
-        ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - px(130));
+        ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - px(170));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(2)});
         ImGui::TextWrapped("%s = %s", name.c_str(), value.c_str());
-        coloured(g_theme.warning, "Ignored by Roblox");
+        coloured(known ? g_theme.good : g_theme.warning, known ? "Roblox accepts this" : "Ignored by Roblox");
         ImGui::PopStyleVar();
         ImGui::PopTextWrapPos();
         ImGui::EndGroup();
-        ImGui::SameLine();
         rightSide(px(90));
         if (ImGui::Button("Remove", {px(90), 0})) gone = name;
         ImGui::PopID();
     }
     if (!gone.empty()) g_edit.flags.erase(gone);
     endCard();
+    addFlagPopup();
 
     beginCard("sets");
     ImGui::TextUnformatted("Saved flag sets");
@@ -650,7 +659,6 @@ void customFlags() {
         ImGui::SameLine();
         if (ImGui::Button("Copy", {px(80), 0})) { ImGui::SetClipboardText(flagsToJson(flags).c_str()); toast("Copied."); }
         ImGui::SameLine();
-        // Deleting asks once more, on the same button.
         if (ImGui::Button(g_setToDelete == name ? "Really?" : "Delete", {px(100), 0})) {
             if (g_setToDelete != name) g_setToDelete = name;
             else {
@@ -664,10 +672,23 @@ void customFlags() {
     endCard();
 }
 
+void comboRow(const FlagSetting &set) {
+    int now = chosen(set, g_edit.flags);
+    std::string value = now < 0 ? "Custom" : set.options[size_t(now)].name;
+    beginRow(set.title, set.title, set.about, px(210));
+    if (ImGui::BeginCombo((std::string("##") + set.title).c_str(), value.c_str())) {
+        for (size_t i = 0; i < set.options.size(); i++)
+            if (ImGui::Selectable(set.options[i].name.c_str(), now == int(i))) choose(set, i, g_edit.flags);
+        if (now < 0) ImGui::Selectable("Custom", true);
+        ImGui::EndCombo();
+    }
+    endRow();
+}
+
 void pageEngine() {
     beginCard("notice");
     coloured(g_theme.warning, "Use FastFlags with care");
-    muted("Roblox only accepts the flags listed below and ignores the rest. Chablis refuses flags people use to cheat. Changing flags is at your own risk: "
+    muted("FastFlags are Roblox's own hidden switches. Chablis refuses flags people use to cheat. Changing flags is at your own risk: "
           "Roblox decides what is allowed, and can act on accounts.");
     endCard();
     for (auto &c : conflicts(g_edit)) coloured(g_theme.warning, c);
@@ -679,7 +700,7 @@ void pageEngine() {
     std::string about = "Your own mix of flags.";
     if (g_flagSets.count(now)) about = "One of your saved flag sets.";
     for (auto &p : presets()) if (now == p.name) about = p.about;
-    beginRow("preset", "Preset", about, px(190));
+    beginRow("preset", "Preset", about, px(210));
     if (ImGui::BeginCombo("##preset", now.c_str())) {
         for (auto &p : presets()) {
             if (ImGui::Selectable(p.name, now == p.name)) g_edit.flags = p.flags;
@@ -692,35 +713,13 @@ void pageEngine() {
     }
     endRow();
 
-    customFlags();
-
-    section("Flags Roblox accepts");
-    ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##flagsearch", "Search flags", g_flagSearch, sizeof g_flagSearch);
-    std::string want = g_flagSearch;
-    auto low = [](std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return s; };
-    for (auto &f : knownFlags()) {
-        if (low(std::string(f.name) + f.about).find(low(want)) == std::string::npos) continue;
-        auto it = g_edit.flags.find(f.name);
-        beginRow(f.name, f.name, std::string(f.about) + (f.suggest ? std::string(" Suggested: ") + f.suggest + "." : ""), px(160));
-        if (f.isSwitch) {
-            int value = it == g_edit.flags.end() ? 0 : it->second == "true" ? 1 : 2;
-            if (ImGui::Combo("##value", &value, "Not set\0On\0Off\0")) {
-                if (value) g_edit.flags[f.name] = value == 1 ? "true" : "false";
-                else g_edit.flags.erase(f.name);
-            }
-        } else {
-            char value[12] = "";
-            if (it != g_edit.flags.end()) std::snprintf(value, sizeof value, "%s", it->second.c_str());
-            std::string hint = "Not set (" + std::to_string(f.lo) + "-" + std::to_string(f.hi) + ")", error;
-            if (ImGui::InputTextWithHint("##value", hint.c_str(), value, sizeof value, ImGuiInputTextFlags_CharsDecimal)) {
-                if (!*value) g_edit.flags.erase(f.name);
-                else if (checkFlag(f.name, value, error)) g_edit.flags[f.name] = value;
-                else toast(error, true);
-            }
-        }
-        endRow();
+    const char *group = nullptr;
+    for (auto &set : flagSettings()) {
+        if (!group || std::string(group) != set.group) { section(set.group); group = set.group; }
+        comboRow(set);
     }
+
+    customFlags();
 }
 
 void pageGlobal() {
