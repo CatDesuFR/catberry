@@ -496,7 +496,7 @@ void pageMods() {
             ImGui::SameLine();
             if (ImGui::Button("Reset", {px(76), 0})) {
                 std::string error;
-                if (removeReplacement(g_paths, t.apkPath, error)) {
+                if (removeReplacementSafely(g_paths, t.apkPath, error)) {
                     toast("Back to Roblox's own texture.");
                     g_replRead = false;
                 } else toast(error, true);
@@ -522,7 +522,7 @@ void pageMods() {
         rightSide(px(76));
         if (ImGui::Button("Reset", {px(76), 0})) {
             std::string error;
-            if (removeReplacement(g_paths, r.apkPath, error)) {
+            if (removeReplacementSafely(g_paths, r.apkPath, error)) {
                 toast("Texture reset.");
                 g_replRead = false;
             } else toast(error, true);
@@ -1109,7 +1109,7 @@ void collect() {
     if (take(g_pickJob, p) && !p.path.empty()) {
         std::string error;
         if (!p.asset.empty()) {
-            if (replaceAsset(g_paths, p.asset, p.path, error)) toast("Texture replaced. It takes effect the next time Roblox starts.");
+            if (replaceAssetSafely(g_paths, p.asset, p.path, error)) toast("Texture replaced. It takes effect the next time Roblox starts.");
             else toast(error, true);
             g_replRead = false;
         } else if (p.sky) {

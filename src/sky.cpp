@@ -158,19 +158,27 @@ bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string 
     return true;
 }
 
-void removeSky(const Paths &p) {
-    if (!ours(p)) return;
+bool removeSky(const Paths &p) {
+    if (!ours(p)) return true;
     std::error_code ec;
+    bool ok = true;
     for (int i = 0; i < 6; i++) {
         fs::path face = p.overlay / kFolder / faceFile(i), old = kept(p) / faceFile(i);
         std::string bytes;
-        fs::remove(face, ec);
-        if (readFile(old, bytes) && writeFile(face, bytes)) fs::remove(old, ec);
+        if (fs::exists(old, ec)) {
+            // A sky mod was there before Chablis: put it back before dropping ours.
+            if (readFile(old, bytes) && writeFile(face, bytes)) fs::remove(old, ec);
+            else ok = false;  // keep our face and the backup so the undo can be retried
+        } else {
+            fs::remove(face, ec);  // nothing was there before; removing ours restores it
+        }
     }
+    if (!ok) return false;  // leave the state file in place so the undo can be tried again
     fs::remove(kept(p), ec);  // only if it is empty
     fs::remove(stateFile(p), ec);
     for (fs::path dir : {p.overlay / kFolder, p.overlay / "android/textures", p.overlay / "android"})
         if (fs::is_empty(dir, ec) && !ec) fs::remove(dir, ec);
+    return true;
 }
 
 bool skyOutdated(const Paths &p, const std::string &sky) {
@@ -183,7 +191,10 @@ bool skyOutdated(const Paths &p, const std::string &sky) {
 SkyResult applySky(const Paths &p, const std::string &sky, std::string &message) {
     message.clear();
     if (sky.empty()) {
-        removeSky(p);
+        if (!removeSky(p)) {
+            message = "Couldn't put back the sky that was there before Chablis.";
+            return SkyResult::Failed;
+        }
         return SkyResult::Applied;
     }
     fs::path source = sourceOf(sky);

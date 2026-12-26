@@ -110,21 +110,32 @@ bool replaceAsset(const Paths &paths, const std::string &apkPath, const fs::path
     json state = readState(paths);
     fs::path over = paths.overlay / apkPath;
     std::error_code ec;
-    // Back up a file that was there before Chablis, once.
     bool mine = state.contains(apkPath);
     bool backedUp = mine && state[apkPath].value("backedUp", false);
+    // Protect a file that was there before Chablis. If it can't be safely backed
+    // up, refuse rather than overwrite it.
     if (!mine && fs::exists(over, ec)) {
         std::string old;
         fs::create_directories(backupOf(paths, apkPath).parent_path(), ec);
-        if (readFile(over, old) && writeFile(backupOf(paths, apkPath), old)) backedUp = true;
+        if (!readFile(over, old) || !writeFile(backupOf(paths, apkPath), old)) {
+            error = "Couldn't back up the texture already at " + apkPath + ", so Chablis left it alone. Nothing was changed.";
+            return false;
+        }
+        backedUp = true;
     }
+    // Record how to undo before overwriting, so an interrupted write never leaves
+    // a replaced file with no way back.
+    json previous = state;
+    state[apkPath] = {{"source", source.string()}, {"backedUp", backedUp}};
+    if (!writeState(paths, state, error)) return false;
     fs::create_directories(over.parent_path(), ec);
     if (!writeFile(over, bytes)) {
         error = "Couldn't write to " + over.string() + ".";
+        std::string ignore;
+        writeState(paths, previous, ignore);  // the original is untouched; drop the record
         return false;
     }
-    state[apkPath] = {{"source", source.string()}, {"backedUp", backedUp}};
-    return writeState(paths, state, error);
+    return true;
 }
 
 bool removeReplacement(const Paths &paths, const std::string &apkPath, std::string &error) {
@@ -132,14 +143,35 @@ bool removeReplacement(const Paths &paths, const std::string &apkPath, std::stri
     if (!state.contains(apkPath)) return true;
     std::error_code ec;
     fs::path over = paths.overlay / apkPath, backup = backupOf(paths, apkPath);
-    std::string old;
-    if (state[apkPath].value("backedUp", false) && readFile(backup, old) && writeFile(over, old)) fs::remove(backup, ec);
-    else fs::remove(over, ec);
+    if (state[apkPath].value("backedUp", false)) {
+        // Put the user's original back. If that fails, keep the record and the
+        // backup so the undo can be tried again instead of losing the original.
+        std::string old;
+        if (!readFile(backup, old) || !writeFile(over, old)) {
+            error = "Couldn't restore the original texture for " + apkPath + ". Chablis kept its backup, so you can try again.";
+            return false;
+        }
+        fs::remove(backup, ec);
+    } else {
+        // Nothing was there before Chablis; removing our overlay file is the restore.
+        fs::remove(over, ec);
+        if (fs::exists(over, ec)) {
+            error = "Couldn't remove the Chablis texture at " + apkPath + ".";
+            return false;
+        }
+    }
     state.erase(apkPath);
     return writeState(paths, state, error);
 }
 
-void removeAllAssets(const Paths &paths) {
-    std::string error;
-    for (auto &r : loadReplacements(paths)) removeReplacement(paths, r.apkPath, error);
+bool removeAllAssets(const Paths &paths, std::string &error) {
+    bool ok = true;
+    for (auto &r : loadReplacements(paths)) {
+        std::string e;
+        if (!removeReplacement(paths, r.apkPath, e)) {
+            ok = false;
+            if (error.empty()) error = e;
+        }
+    }
+    return ok;
 }

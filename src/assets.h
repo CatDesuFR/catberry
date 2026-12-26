@@ -9,4 +9,4 @@ struct AssetReplacement { std::string apkPath, source; };
 std::vector<AssetReplacement> loadReplacements(const Paths &paths);
 bool replaceAsset(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error);
 bool removeReplacement(const Paths &paths, const std::string &apkPath, std::string &error);
-void removeAllAssets(const Paths &paths);
+bool removeAllAssets(const Paths &paths, std::string &error);

@@ -14,3 +14,7 @@ bool applySettings(const Paths &paths, const Settings &settings, std::vector<std
 LaunchResult launch(const Paths &paths, const Settings &settings, std::string &message);
 // Puts Sober's flags, frame rate cap and sky back as they were before Chablis.
 bool undoAll(const Paths &paths, std::string &message);
+// Texture replace/reset, refused while Roblox is open or its state can't be
+// checked, so Chablis never changes Sober's files mid-game.
+bool replaceAssetSafely(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error);
+bool removeReplacementSafely(const Paths &paths, const std::string &apkPath, std::string &error);

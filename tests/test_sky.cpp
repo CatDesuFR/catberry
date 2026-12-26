@@ -159,4 +159,18 @@ void testSky() {
     // One picture as a panorama
     writeFile(fs::path(tmp.path()) / "pano.ppm", ppm(pano));
     CHECK(applySky(p, "image:" + (fs::path(tmp.path()) / "pano.ppm").string(), msg) == SkyResult::Applied);
+
+    // If a sky mod that was there before can't be restored, undo refuses and keeps
+    // the record, rather than dropping the way back to it.
+    installApk(p, f);
+    removeSky(p);
+    writeFile(ft, "prior mod");
+    CHECK(applySky(p, sky, msg) == SkyResult::Applied);  // backs "prior mod" up
+    fs::path keptFt = p.backups() / "sky" / "sky512_ft.tex";
+    CHECK(fs::exists(keptFt));
+    fs::permissions(keptFt, fs::perms::none);  // the backup can't be read
+    CHECK(!removeSky(p));                       // so undo refuses
+    CHECK(fs::exists(p.data / "sky-applied.json"));  // and keeps the record for a retry
+    fs::permissions(keptFt, fs::perms::owner_all);
+    CHECK(removeSky(p) && slurp(ft) == "prior mod");  // the retry succeeds
 }

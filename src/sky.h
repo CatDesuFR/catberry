@@ -19,9 +19,10 @@ bool knownSky(const std::string &id);
 
 // `sky` as in Settings::sky. An empty one removes the custom sky.
 SkyResult applySky(const Paths &paths, const std::string &sky, std::string &message);
-// Takes Chablis's sky out, and puts back a sky mod that was there before.
-// Does nothing when the files aren't Chablis's.
-void removeSky(const Paths &paths);
+// Takes Chablis's sky out, and puts back a sky mod that was there before. Does
+// nothing (and succeeds) when the files aren't Chablis's. False, with the state
+// kept for a retry, when a sky mod that was there before can't be restored.
+bool removeSky(const Paths &paths);
 // Whether the sky must be applied again: Roblox, the choice or its pictures changed.
 bool skyOutdated(const Paths &paths, const std::string &sky);
 // Six faces from a folder, or cut from one panorama. False with `message`.

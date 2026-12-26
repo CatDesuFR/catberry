@@ -85,23 +85,59 @@ bool undoAll(const Paths &paths, std::string &message) {
         message = known ? "Roblox is open. Close it first." : "Couldn't check whether Roblox is open, so nothing was changed.";
         return false;
     }
-    removeSky(paths);
-    removeAllAssets(paths);
+    bool skyOk = removeSky(paths);
+    std::string texError;
+    bool texOk = removeAllAssets(paths, texError);
     // Only Chablis's own changes are undone; anything else set in Sober since then stays.
     Paths old = paths;
     old.soberConfig = paths.backups() / paths.soberConfig.filename();
     old.basicSettings = paths.backups() / paths.basicSettings.filename();
     std::error_code ec;
     std::string error;
-    bool ok = true;
+    bool settingsOk = true;
     if (fs::exists(old.soberConfig, ec)) {
         Flags flags;
-        ok = readFlags(old, flags, error) && setFlags(paths, flags, error);
+        settingsOk = readFlags(old, flags, error) && setFlags(paths, flags, error);
         // The switch may not have been there at all.
         bool had = readCloseOnLeave(old, true) == readCloseOnLeave(old, false);
-        ok = ok && (had ? setCloseOnLeave(paths, readCloseOnLeave(old, true), error) : unsetCloseOnLeave(paths, error));
+        settingsOk = settingsOk && (had ? setCloseOnLeave(paths, readCloseOnLeave(old, true), error) : unsetCloseOnLeave(paths, error));
     }
-    ok = restoreFpsCap(paths, old.basicSettings, error) && ok;
-    message = ok ? "Sober's flags, frame rate cap, sky and textures are back to how they were before Chablis." : error;
+    settingsOk = restoreFpsCap(paths, old.basicSettings, error) && settingsOk;
+    bool ok = skyOk && texOk && settingsOk;
+    if (ok)
+        message = "Sober's flags, frame rate cap, sky and textures are back to how they were before Chablis.";
+    else if (!settingsOk && !error.empty())
+        message = error;
+    else if (!texOk && !texError.empty())
+        message = texError;
+    else
+        message = "Couldn't put the sky back. Close Roblox if it's open, then try the undo again.";
     return ok;
+}
+
+namespace {
+// True (with a message) when Chablis must not touch Sober's files: Roblox is open
+// or its state can't be checked.
+bool blockedWhileRunning(std::string &message) {
+    bool known = false, running = soberRunning(&known);
+    if (running) {
+        message = "Roblox is open. Close it first, so Chablis can change its files safely.";
+        return true;
+    }
+    if (!known) {
+        message = "Couldn't check whether Roblox is open, so nothing was changed.";
+        return true;
+    }
+    return false;
+}
+} // namespace
+
+bool replaceAssetSafely(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error) {
+    if (blockedWhileRunning(error)) return false;
+    return replaceAsset(paths, apkPath, source, error);
+}
+
+bool removeReplacementSafely(const Paths &paths, const std::string &apkPath, std::string &error) {
+    if (blockedWhileRunning(error)) return false;
+    return removeReplacement(paths, apkPath, error);
 }

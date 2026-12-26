@@ -97,5 +97,26 @@ void testLaunch() {
     CHECK(run(p, {"import", str, "--yes"}).code == 0 && loadSettings(p).fps == kMaxFps && loadSettings(p).flags.size() == 1);
     CHECK(run(p, {"import", "nonsense", "--yes"}).code == 1);
     CHECK(run(p, {"dance"}).code == 2 && run(p, {"set", "a"}).code == 2 && run(p, {"--help"}).code == 0 && run(p, {"--version"}).code == 0);
+
+    // Texture changes are refused while Roblox is open, or when its state is unknown.
+    std::string terr;
+    writeFile(p.overlay / "content/keep.png", "mine");
+    flatpak(true, true);  // running
+    CHECK(!replaceAssetSafely(p, "content/keep.png", "/whatever.png", terr) && !terr.empty());
+    CHECK(!removeReplacementSafely(p, "content/keep.png", terr) && !terr.empty());
+    writeFile(bin / "flatpak", "#!/bin/sh\ncase $1 in\nps) exit 1;;\nesac\n");  // unknown
+    fs::permissions(bin / "flatpak", fs::perms::owner_all);
+    CHECK(!replaceAssetSafely(p, "content/keep.png", "/whatever.png", terr) && !terr.empty());
+    CHECK(slurp(p.overlay / "content/keep.png") == "mine");  // nothing was touched
+    flatpak(true, false);  // not running: the guard lets the operation through
+    CHECK(removeReplacementSafely(p, "content/notthere.png", terr));
+
+    // Undo reports failure, and keeps the record, when a texture can't be restored.
+    fs::remove_all(p.data);
+    writeFile(p.overlay / "content/x.png", "chablis");
+    writeFile(p.data / "asset-overlay.json", "{\n  \"content/x.png\": {\n    \"source\": \"/src.png\",\n    \"backedUp\": true\n  }\n}\n");
+    CHECK(!undoAll(p, msg) && !msg.empty());  // the backup is missing, so it can't restore
+    CHECK(slurp(p.data / "asset-overlay.json").find("content/x.png") != std::string::npos);  // record kept
+
     setenv("PATH", old.c_str(), 1);
 }

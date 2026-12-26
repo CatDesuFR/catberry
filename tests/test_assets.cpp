@@ -57,7 +57,27 @@ void testAssets() {
     fs::remove(over, ec);  // the cursor starts with nothing of its own
     writeFile(p.overlay / "content/textures/ui/LoadingScreen/LoadingSpinner.png", "keep");
     CHECK(replaceAsset(p, cur, "tests/data/dot.png", err));
-    removeAllAssets(p);
+    CHECK(removeAllAssets(p, err));
     CHECK(loadReplacements(p).empty() && !fs::exists(over));
     CHECK(readFile(p.overlay / "content/textures/ui/LoadingScreen/LoadingSpinner.png", text) && text == "keep");
+
+    // P0 — a pre-existing file must never be overwritten when its backup can't be made.
+    fs::remove_all(p.data, ec);
+    fs::remove(over, ec);
+    fs::create_directories(p.backups(), ec);
+    writeFile(p.backups() / "assetoverlay", "block");  // a plain file where the backup tree must go
+    writeFile(over, "mine");
+    CHECK(!replaceAsset(p, cur, "tests/data/dot.png", err) && !err.empty());
+    CHECK(readFile(over, text) && text == "mine");  // the original is left untouched
+    CHECK(loadReplacements(p).empty());             // and no record was written
+    fs::remove(p.backups() / "assetoverlay", ec);
+
+    // P0 — when the original can't be restored, keep the record instead of losing it.
+    fs::remove_all(p.data, ec);
+    writeFile(over, "mine");
+    CHECK(replaceAsset(p, cur, "tests/data/dot.png", err));  // backs "mine" up
+    fs::remove(p.backups() / "assetoverlay" / cur, ec);      // the backup disappears
+    CHECK(!removeReplacement(p, cur, err) && !err.empty());  // can't restore -> refuse
+    CHECK(loadReplacements(p).size() == 1);                  // record kept for a retry
+    CHECK(readFile(over, text) && text == png);              // and the replacement is left in place
 }
