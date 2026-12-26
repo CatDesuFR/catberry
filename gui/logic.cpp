@@ -22,7 +22,7 @@ Prompt detectPrompt(const std::string &output) {
 bool toolOnPlatform(const std::string &tool, bool windows) {
     if (tool == "catberry") return false;
     if (tool == "scan") return windows;
-    if (tool == "roofce" || tool == "vskm") return !windows;
+    if (tool == "roofce" || tool == "vskm" || tool == "chablis") return !windows;
     return tool == "ac" || tool == "mtools" || tool == "cbmm" || tool == "spotifyao";
 }
 
@@ -30,6 +30,8 @@ std::vector<ToolAction> toolActions(const std::string &tool, bool windows, const
     std::vector<ToolAction> out;
     if (tool == "ac" || tool == "mtools" || tool == "roofce") {
         out.push_back({"Open", {tool, "gui"}, true});
+    } else if (tool == "chablis" && !windows) {
+        out.push_back({"Open", {tool, "run"}, true});
     } else if (tool == "cbmm") {
         out.push_back({"Load", {"cbmm", "load"}, false});
         out.push_back({"Unload", {"cbmm", "unload"}, false});

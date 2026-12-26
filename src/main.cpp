@@ -37,7 +37,7 @@ void usage(FILE *out) {
                  "  catberry -gui                   open the catberry window: install, update and open the tools\n"
                  "\n"
                  "  catberry install TOOL [VERSION] install a tool, or another version of it (default: latest)\n"
-                 "                                  TOOL is ac, mtools, roofce, cbmm, vskm, scan, spotifyao or\n"
+                 "                                  TOOL is ac, mtools, roofce, cbmm, vskm, scan, spotifyao, chablis or\n"
                  "                                  catberry; add --reinstall\n"
                  "                                  to install the same version again\n"
                  "  catberry uninstall TOOL         remove a tool, then choose whether to keep its settings\n"
@@ -70,6 +70,9 @@ void usage(FILE *out) {
                  "  catberry scan GAME              PC check for cheats (Windows): GAME is roblox, cs2 or ezac\n"
                  "                                  (Easy Anti-Cheat games); writes a signed results_scan_<id>.txt\n"
                  "  catberry scan verify FILE       check a results file was not edited\n"
+                 "  catberry chablis run            open Chablis (Linux, uses Sober for Roblox)\n"
+                 "  catberry chablis launch         start Roblox with your Chablis settings\n"
+                 "  catberry chablis -v             print the Chablis version\n"
                  "\n"
                  "Releases: %s/releases\n",
                  kVersion, kRepo);
@@ -158,6 +161,8 @@ int printVersions() {
         if (std::string(tool.name) == "catberry") continue;
 #ifndef _WIN32
         if (std::string(tool.name) == "scan") continue; // Windows only
+#else
+        if (std::string(tool.name) == "chablis") continue; // Linux only
 #endif
         std::string path = findTool(tool.program);
         std::string version = path.empty() ? "" : toolVersion(path);
@@ -183,6 +188,12 @@ int main(int argc, char **argv) {
 #ifndef _WIN32
     if (command.tool == "scan" && command.kind != Command::ListVersions && command.kind != Command::Help) {
         std::fprintf(stderr, "scan is Windows only (a PC check for Roblox, CS2 and Easy Anti-Cheat games).\n");
+        return 1;
+    }
+#endif
+#ifdef _WIN32
+    if (command.tool == "chablis" && command.kind == Command::RunTool) {
+        std::fprintf(stderr, "Chablis is currently available on Linux.\n");
         return 1;
     }
 #endif

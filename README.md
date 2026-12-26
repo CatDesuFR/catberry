@@ -12,6 +12,7 @@
 | `catberry cbmm` | [`cbmm`](https://github.com/CatDesuFR/catberry/tree/cbmm) | 1.1.12 | Catberry's Mod Menu for Geometry Dash (Geode): `catberry cbmm load` puts it into the game |
 | `catberry vskm` | [`vskm`](https://github.com/CatDesuFR/catberry/tree/vskm) | 1.0.3 | Vencord plugins for Vesktop: `catberry vskm load NAME` (Linux) |
 | — | [`spotifyao`](https://github.com/CatDesuFR/catberry/tree/spotifyao) | 1.1.2 | Spotify add-ons: import songs and SoundCloud links into playlists, local-only songs and edits, CSS themes; no commands, it starts with Spotify |
+| `catberry chablis` | [`chablis`](https://github.com/CatDesuFR/catberry/tree/chablis) | — | Roblox launcher and settings for Sober (Linux) |
 | `catberry scan` | [`scan`](https://github.com/CatDesuFR/catberry/tree/scan) | 1.0.2 | PC check for cheats (Roblox, CS2, Easy Anti-Cheat games) with a signed report: `catberry scan roblox` (Windows) |
 
 Install this launcher once; it then installs, updates and removes the tools.
@@ -61,6 +62,7 @@ catberry install roofce      # the wallpaper manager (Linux, Wayland)
 catberry install cbmm        # Catberry's Mod Menu for Geometry Dash
 catberry install vskm        # Vencord plugins for Vesktop (Linux)
 catberry install spotifyao   # Spotify add-ons (open Spotify as usual afterwards)
+catberry install chablis     # Roblox launcher and settings for Sober (Linux)
 catberry install scan        # PC check for cheats (Windows)
 ```
 
@@ -80,6 +82,8 @@ catberry uninstall catberry       remove the launcher (and ac and mtools, which 
 
 `catberry TOOL install`, `catberry TOOL uninstall`, `catberry TOOL versions` and
 `catberry TOOL update` work too.
+
+#Chablis installs from a published `chablis-v<VERSION>` release with a Linux package for your distro and a matching `SHA256SUMS`. Install Sober separately to launch Roblox. To restore Sober settings and assets before removing Chablis, run `catberry chablis undo` while Roblox is closed.
 
 ### Build it yourself (Arch-based)
 
@@ -126,7 +130,7 @@ open it on the phone (allow installing apps from your browser or file
 manager when Android asks). In the app, open **Tools**, tap **Choose Geode's
 folder**, pick `Android/media/com.geode.launcher`, then **Install** cbmm.
 
-The PC tools (spotifyao, vskm, ac, mtools, roofce, scan) are PC only.
+The PC tools (spotifyao, vskm, ac, mtools, roofce, chablis, scan) are PC only.
 
 ## Use
 
@@ -170,6 +174,9 @@ catberry vskm -list             list the Vencord plugins for Vesktop (Linux)
 catberry vskm load NAME         switch a plugin on (MF, TS, ACA or OD)
 catberry vskm unload NAME       switch it off (or: unload all)
 catberry vskm -v                print the plugins' version
+catberry chablis run            open Chablis (Linux)
+catberry chablis launch         start Roblox through Sober
+catberry chablis -v             show the Chablis version
 catberry scan GAME              PC check for cheats (Windows): GAME is roblox, cs2 or ezac
 catberry scan verify FILE       check a results_scan_<id>.txt was not edited
 ```
@@ -202,7 +209,7 @@ tools work.
 | Windows package | `make windows` | `dist/catberry-windows.zip` |
 | Arch package | `cd packaging/arch && makepkg` | `catberry-1.4.2-1-x86_64.pkg.tar.zst` |
 | Unit tests | `make test` | |
-| Every package, tested and published | `ci/release-local.sh catberry` (or `ac`, `mtools`, `roofce`, `cbmm`, `vskm`, `scan`, `spotifyao`; podman) | a GitHub Release |
+| Every package, tested and published | `ci/release-local.sh catberry` (or `ac`, `mtools`, `roofce`, `cbmm`, `vskm`, `scan`, `spotifyao`, `chablis`; podman) | a GitHub Release |
 | install/uninstall on every distro | `ci/test-install-local.sh` (podman) | |
 
 Ready-built downloads are on the [Releases](https://github.com/CatDesuFR/catberry/releases)

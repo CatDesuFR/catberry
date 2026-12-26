@@ -1,4 +1,5 @@
 #include "args.h"
+#include "tools.h"
 
 #include <vector>
 
@@ -41,8 +42,7 @@ bool isVerb(const std::string &w) { return w == "install" || w == "uninstall" ||
 
 } // namespace
 
-bool isToolName(const std::string &name) { return name == "ac" || name == "mtools" || name == "roofce" || name == "cbmm" || name == "vskm" || name == "scan" ||
-                                                  name == "spotifyao"; }
+bool isToolName(const std::string &name) { return name != "catberry" && toolByName(name); }
 
 Command parseCommand(int argc, char **argv) {
     std::vector<std::string> a(argv + 1, argv + argc);

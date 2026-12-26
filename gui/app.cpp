@@ -61,6 +61,7 @@ const ToolInfo kToolInfo[] = {
     {"vskm", "vskm", "Vencord plugins for Vesktop."},
     {"scan", "scan", "PC check for cheats: Roblox, CS2 and Easy Anti-Cheat games."},
     {"spotifyao", "spotifyao", "Spotify add-ons: import songs, SoundCloud links, local edits, themes."},
+    {"chablis", "Chablis", "Launch Roblox through Sober and customize its settings."},
 };
 
 enum class Tab { Dashboard, Tools, Creators };

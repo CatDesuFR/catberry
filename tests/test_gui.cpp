@@ -112,6 +112,11 @@ void testGui() {
     CHECK(toolOnPlatform("ac", true) && toolOnPlatform("ac", false));
     CHECK(!toolOnPlatform("catberry", false));  // the launcher has no card
 
+    CHECK(toolOnPlatform("chablis", false) && !toolOnPlatform("chablis", true));
+    auto chablis = toolActions("chablis", false, "");
+    CHECK(chablis.size() == 1 && chablis[0].detached && hasAction(chablis, "Open", {"chablis", "run"}));
+    CHECK(toolActions("chablis", true, "").empty());
+
     auto cbmm = toolActions("cbmm", false, "");
     CHECK(hasAction(cbmm, "Load", {"cbmm", "load"}));
     CHECK(hasAction(cbmm, "Unload", {"cbmm", "unload"}));

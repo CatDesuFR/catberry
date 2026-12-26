@@ -51,6 +51,18 @@ void testArgs() {
     CHECK(c.kind == Command::Install && c.tool == "spotifyao" && c.version == "latest");
     c = parse({"spotifyao", "uninstall"});
     CHECK(c.kind == Command::Uninstall && c.tool == "spotifyao");
+    c = parse({"install", "chablis", "v0.1.0", "--reinstall"});
+    CHECK(c.kind == Command::Install && c.tool == "chablis" && c.version == "v0.1.0" && c.reinstall);
+    c = parse({"chablis", "install"});
+    CHECK(c.kind == Command::Install && c.tool == "chablis" && c.version == "latest");
+    c = parse({"chablis", "uninstall"});
+    CHECK(c.kind == Command::Uninstall && c.tool == "chablis");
+    c = parse({"chablis", "update"});
+    CHECK(c.kind == Command::Update && c.tool == "chablis");
+    c = parse({"versions", "chablis"});
+    CHECK(c.kind == Command::ListVersions && c.tool == "chablis");
+    c = parse({"chablis", "run"});
+    CHECK(c.kind == Command::RunTool && c.tool == "chablis" && c.toolArgStart == 2);
     c = parse({"roofce", "gui"});
     CHECK(c.kind == Command::RunTool && c.tool == "roofce" && c.toolArgStart == 2);
     c = parse({"roofce"});

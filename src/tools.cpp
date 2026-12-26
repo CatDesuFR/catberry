@@ -17,13 +17,14 @@
 const char *const kVersion = "1.4.2";
 const char *const kRepo = "https://github.com/CatDesuFR/catberry";
 
-const Tool kTools[8] = {{"ac", "catberry-ac", "ac"},
+const Tool kTools[9] = {{"ac", "catberry-ac", "ac"},
                         {"mtools", "catberry-mtools", "mtools"},
                         {"roofce", "catberry-roofce", "roof-carton-engine"},
                         {"cbmm", "catberry-cbmm", "cbmm"},
                         {"vskm", "catberry-vskm", "vskm"},
                         {"scan", "catberry-scan", "scan"},
                         {"spotifyao", "catberry-spotifyao", "spotifyao"},
+                        {"chablis", "catberry-chablis", "chablis"},
                         {"catberry", "catberry", "main"}};
 
 const Tool *toolByName(const std::string &name) {

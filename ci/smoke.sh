@@ -72,6 +72,14 @@ if [ "$PROGRAM" = catberry-spotifyao ]; then
     grep -q "Spotify isn't installed" <<<"$setup" || { echo "setup without Spotify said: $setup" >&2; exit 1; }
 fi
 
+if [ "$PROGRAM" = catberry-chablis ]; then
+    test -s /usr/share/catberry-chablis/logo.png
+    test -s /usr/share/icons/hicolor/scalable/apps/chablis.svg
+    test -s /usr/share/applications/chablis.desktop
+    sky_list=$(HOME=$(mktemp -d) "$PROGRAM" sky)
+    grep -q "vineyard-sunset" <<<"$sky_list"
+fi
+
 out=$(QT_QPA_PLATFORM=offscreen "$PROGRAM" -v 2>&1)
 echo "$out"
 grep -q "$VERSION" <<<"$out" || { echo "$PROGRAM -v does not print $VERSION" >&2; exit 1; }
