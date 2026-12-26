@@ -1,6 +1,7 @@
 #include "tests.h"
 #include "../src/cli.h"
 #include "../src/launch.h"
+#include "../src/share.h"
 
 #include <cstdlib>
 #include <sstream>
@@ -52,6 +53,17 @@ void testLaunch() {
     Flags f;
     CHECK(readFlags(p, f, msg) && f.empty() && slurp(p.soberConfig).find("\"close_on_leave\": false") != std::string::npos);
 
+    // A shared custom cap survives saving and reaches the normal launch settings.
+    Settings custom;
+    custom.fps = 137;
+    std::vector<Change> changes;
+    std::vector<std::string> warnings;
+    CHECK(readString(exportString(custom), {}, changes, warnings, msg));
+    CHECK(saveSettings(p, applyTicked({}, changes)));
+    CHECK(applySettings(p, loadSettings(p), warnings, msg) && readFpsCap(p) == 137);
+    CHECK(undoAll(p, msg) && slurp(p.basicSettings) == xml);
+    CHECK(saveSettings(p, Settings{}));
+
     // Undo puts back exactly what was there, whatever it was.
     for (std::string cap : {"-1", "0", "360"}) {
         fs::remove_all(p.backups());
@@ -76,12 +88,27 @@ void testLaunch() {
 
     // Commands
     CHECK(run(p, {}).code == 0 && run(p, {"run"}).code == 0 && g_windows == 2);
+    CHECK(run(p, {"gui"}).code == 0 && run(p, {"run", "extra"}).code == 2 && g_windows == 3);
+    for (const char *flag : {"-v", "-V", "--version"}) {
+        Result version = run(p, {flag});
+        CHECK(version.code == 0 && version.out.rfind("Chablis " CHABLIS_VERSION "\n", 0) == 0);
+    }
+
     CHECK(run(p, {"set", "FIntDebugForceMSAASamples", "2"}).code == 0 && loadSettings(p).flags["FIntDebugForceMSAASamples"] == "2");
     CHECK(run(p, {"set", "DFIntS2PhysicsSenderRate", "1"}).code == 1 && loadSettings(p).flags.size() == 1);
     Result r = run(p, {"set", "FIntWhatever", "1"});
     CHECK(r.code == 0 && r.out.find("ignore") != std::string::npos);
     CHECK(run(p, {"unset", "FIntWhatever"}).code == 0 && run(p, {"unset", "FIntWhatever"}).code == 1);
     CHECK(run(p, {"fps", "144"}).code == 0 && loadSettings(p).fps == 144 && run(p, {"fps", "9999"}).code == 1 && run(p, {"fps", "abc"}).code == 1);
+    r = run(p, {"fps"});
+    CHECK(r.code == 0 && r.out.find("Saved cap: 144 FPS") != std::string::npos);
+    for (int cap : kFpsPresets) CHECK(r.out.find(" " + std::to_string(cap)) != std::string::npos);
+    for (auto invalid : {"0", "241", "360", "480", "720", "-1", "60.5"})
+        CHECK(run(p, {"fps", invalid}).code == 1 && loadSettings(p).fps == 144);
+    CHECK(run(p, {"fps", "reset", "extra"}).code == 2 && loadSettings(p).fps == 144);
+    CHECK(run(p, {"fps", "reset"}).code == 0 && loadSettings(p).fps == 240);
+    CHECK(loadSettings(p).flags.size() == 1 && g_windows == 3 && !fs::exists(p.basicSettings));
+    CHECK(run(p, {"fps", "1"}).code == 0 && loadSettings(p).fps == 1);
     CHECK(run(p, {"fps", "max"}).code == 0 && loadSettings(p).fps == kMaxFps);
     CHECK(run(p, {"sky", "/nowhere"}).code == 1 && run(p, {"sky", "off"}).code == 0);
     CHECK(run(p, {"theme", "/nowhere.css"}).code == 1);
@@ -117,6 +144,35 @@ void testLaunch() {
     writeFile(p.data / "asset-overlay.json", "{\n  \"content/x.png\": {\n    \"source\": \"/src.png\",\n    \"backedUp\": true\n  }\n}\n");
     CHECK(!undoAll(p, msg) && !msg.empty());  // the backup is missing, so it can't restore
     CHECK(slurp(p.data / "asset-overlay.json").find("content/x.png") != std::string::npos);  // record kept
+
+    // The asset-only command checks Sober before clearing the sky or touching files.
+    fs::path settings = p.data / "settings.json", skyState = p.data / "sky-applied.json";
+    fs::path face = p.overlay / "android/textures/sky/sky512_ft.tex";
+    fs::path tile = p.overlay / "content/x.png";
+    const std::string saved = R"({"sky":"builtin:clear-day","fps":137,"futureSetting":true})";
+    writeFile(settings, saved);
+    writeFile(skyState, "{}");
+    writeFile(face, "changed sky");
+    writeFile(p.backups() / "sky/sky512_ft.tex", "prior sky");
+    writeFile(p.soberConfig, config);
+    writeFile(p.basicSettings, xml);
+    flatpak(true, true);
+    CHECK(run(p, {"restore-assets"}).code == 1 && slurp(settings) == saved && slurp(face) == "changed sky");
+    writeFile(bin / "flatpak", "#!/bin/sh\nexit 1\n");
+    CHECK(run(p, {"restore-assets"}).code == 1 && slurp(settings) == saved && slurp(face) == "changed sky");
+    flatpak(true, false);
+
+    // A missing texture backup doesn't prevent sky recovery or erase the texture record.
+    CHECK(run(p, {"restore-assets", "extra"}).code == 2 && slurp(settings) == saved);
+    CHECK(run(p, {"restore-assets"}).code == 1 && !fs::exists(skyState) && slurp(face) == "prior sky");
+    CHECK(loadSettings(p).sky.empty() && loadSettings(p).fps == 137 && slurp(settings).find("futureSetting") != std::string::npos);
+    CHECK(slurp(tile) == "chablis" && slurp(p.data / "asset-overlay.json").find("content/x.png") != std::string::npos);
+    writeFile(p.backups() / "assetoverlay/content/x.png", "prior texture");
+    CHECK(run(p, {"restore-assets"}).code == 0 && slurp(tile) == "prior texture");
+    CHECK(run(p, {"restore-assets"}).code == 0 && slurp(tile) == "prior texture" && slurp(face) == "prior sky");
+    CHECK(slurp(p.soberConfig) == config && slurp(p.basicSettings) == xml && slurp(p.overlay / "content/keep.png") == "mine");
+    std::vector<std::string> notes;
+    CHECK(applySettings(p, loadSettings(p), notes, msg) && slurp(face) == "prior sky" && !fs::exists(skyState));
 
     setenv("PATH", old.c_str(), 1);
 }

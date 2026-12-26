@@ -10,18 +10,21 @@
 namespace {
 const char *kHelp = R"(chablis: launch Roblox your way (on Linux, through Sober)
 
-  chablis run                    open the window
+  chablis run (or gui)           open the window
+  chablis -v                     print the version
   chablis launch                 start Roblox with your settings
   chablis status                 show your settings
   chablis set FLAG VALUE         set a FastFlag
   chablis unset FLAG             remove a FastFlag
   chablis flags                  list the FastFlags Roblox accepts
-  chablis fps N|max              set the frame rate cap
+  chablis fps                    show the saved cap and presets
+  chablis fps N|max|reset        save a cap for the next Chablis launch
   chablis sky NAME|FOLDER|IMAGE|off
                                  choose a sky (chablis sky lists the built-in ones)
   chablis theme NAME|FILE.css    choose a theme
   chablis export                 print your settings as a string
   chablis import STRING [--yes]  use someone's settings, after you pick which
+  chablis restore-assets         restore all Chablis sky and texture changes
   chablis undo                   put Sober back as it was before Chablis
 
 Through catberry, add "catberry" in front: catberry chablis run
@@ -44,9 +47,18 @@ int runCommand(const Paths &paths, const std::vector<std::string> &args, std::is
     const size_t n = args.empty() ? 0 : args.size() - 1;
     auto fail = [&](const std::string &why) { err << why << "\n"; return 1; };
     auto usage = [&](const char *how) { err << "Usage: chablis " << how << "\n"; return 2; };
-    if (cmd == "run") return window();
+    if (cmd == "run" || cmd == "gui") return n == 0 ? window() : usage("run");
     if (cmd == "--help" || cmd == "-h" || cmd == "help") { out << kHelp; return 0; }
-    if (cmd == "--version" || cmd == "-V") { out << "Chablis " CHABLIS_VERSION " (build " CHABLIS_BUILD ")\n"; return 0; }
+    if (cmd == "-v" || cmd == "-V" || cmd == "--version") {
+        out << "Chablis " CHABLIS_VERSION "\nBuild " CHABLIS_BUILD "\n";
+        return 0;
+    }
+
+    if (cmd == "restore-assets") {
+        if (n != 0) return usage("restore-assets");
+        std::string message;
+        return restoreAllAssets(paths, message) ? (out << message << "\n", 0) : fail(message);
+    }
 
     std::string error, heads;
     Settings s = loadSettings(paths, &heads);
@@ -90,7 +102,19 @@ int runCommand(const Paths &paths, const std::vector<std::string> &args, std::is
         return save("Removed " + args[1]);
     }
     if (cmd == "fps") {
-        if (n != 1) return usage("fps N|max");
+        if (n == 0) {
+            out << "Saved cap: " << s.fps << " FPS\nPresets:";
+            for (int cap : kFpsPresets) out << " " << cap;
+            out << "\nChoose " << kMinFps << " to " << kMaxFps
+                << " FPS with chablis fps N, or use chablis fps reset.\n"
+                << "Applies on the next Chablis launch. Actual FPS can be lower.\n";
+            return 0;
+        }
+        if (n != 1) return usage("fps [N|max|reset]");
+        if (args[1] == "reset") {
+            s.fps = Settings{}.fps;
+            return save("Frame rate cap: " + std::to_string(s.fps));
+        }
         bool number = args[1].size() < 6 && !args[1].empty() && args[1].find_first_not_of("0123456789") == std::string::npos;
         int fps = args[1] == "max" ? kMaxFps : number ? std::stoi(args[1]) : 0;
         if (fps < kMinFps || fps > kMaxFps)

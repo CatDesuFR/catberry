@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "font.h"
+#include "sound_library.h"
 #include "../src/fetch.h"
 #include "../src/launch.h"
 #include "../src/packs.h"
@@ -16,26 +17,35 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <future>
+#include <initializer_list>
 #include <map>
 
 namespace {
 using Clock = std::chrono::steady_clock;
-enum Page { Launcher, Mods, Engine, Global, Sounds, Appearance, Share, About, PageCount };
-const char *kPages[PageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Appearance", "Share", "About"};
-const char *kPageAbout[PageCount] = {
-    "How Roblox starts and closes.", "Skies and community packs.", "Graphics settings and FastFlags.", "Settings Roblox keeps for every game.",
-    "Sound packs, through Fleasion.", "How Chablis looks.", "Pass your settings to a friend.", "Versions, credits and undo."};
+enum Page { Launcher, Mods, Engine, Global, Sounds, Appearance, Share, About };
+constexpr int kPageCount = About + 1;
+const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Appearance", "Share", "About"};
+const char *kPageAbout[kPageCount] = {
+    "Check Sober and choose what happens when you leave a game.",
+    "Change the default sky, replace textures, and browse community packs.",
+    "Tune Roblox graphics with presets and custom FastFlags.",
+    "Set the frame rate cap Roblox uses across games.",
+    "Import and preview your own sounds.",
+    "Choose a built-in theme or load your own CSS.",
+    "Export a settings string or review changes before importing one.",
+    "Find version details, project links, and restore options."};
 
 Paths g_paths;
 Settings g_saved, g_edit;
 Theme g_theme;
 std::string g_themeName;
 float g_scale = 1;
-bool g_home = true, g_minimized = false;
-int g_page = Launcher;
+bool g_minimized = false;
+Page g_page = Launcher;
 
 std::string g_toast;
 bool g_toastBad = false;
@@ -49,13 +59,15 @@ struct LaunchDone { LaunchResult result = LaunchResult::Failed; std::string mess
 struct PackList { bool ok = false; std::vector<Pack> packs; std::string note; };
 struct PackRules { bool ok = false; Pack pack; std::vector<Rule> rules; std::vector<std::string> notes; std::string error = kOops; };
 struct SkyDone { std::string sky, error = kOops; };
-struct Picked { std::string path; bool sky = false; std::string asset; };
+struct Picked { std::string path; bool sky = false, sound = false; std::string asset, error; };
+struct SoundDone { bool ok = false; std::string error = kOops; };
 std::future<Status> g_statusJob;
 std::future<LaunchDone> g_launchJob;
 std::future<PackList> g_listJob;
 std::future<PackRules> g_rulesJob;
 std::future<SkyDone> g_skyJob;
 std::future<Picked> g_pickJob;
+std::future<SoundDone> g_soundJob;
 std::future<int> g_fleasionJob;
 Status g_status;
 bool g_statusKnown = false;
@@ -71,6 +83,9 @@ FlagSets g_flagSets;
 bool g_flagSetsRead = false;
 std::vector<AssetReplacement> g_repl;
 bool g_replRead = false;
+std::vector<fs::path> g_soundNames;
+std::string g_soundListError;
+bool g_soundsRead = false;
 std::string g_setToDelete;
 std::string g_import(kMaxString + 1, '\0');
 std::vector<Change> g_changes;
@@ -179,7 +194,8 @@ bool primary(const char *text, ImVec2 size = {0, 0}) {
 }
 void beginCard(const char *id) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, rgba(g_theme.card));
-    ImGui::BeginChild(id, {0, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::BeginChild(id, {0, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY |
+                      ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened);
 }
 void endCard() {
     ImGui::EndChild();
@@ -223,8 +239,8 @@ bool tick(const char *label, bool *on) {
     return hit;
 }
 
-// Small line icons for the sidebar and the home screen, in a box of side `s`.
-enum Icon { IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo, IGear, IArrow };
+// Small line icons for navigation and page headers.
+enum Icon { IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo };
 void icon(Icon which, ImVec2 at, float s, ImU32 c) {
     auto *d = ImGui::GetWindowDrawList();
     float t = std::max(1.4f, s * .085f);
@@ -269,14 +285,6 @@ void icon(Icon which, ImVec2 at, float s, ImU32 c) {
         d->AddCircleFilled(P(.5f, .31f), s * .055f, c);
         line(.5f, .45f, .5f, .72f);
         break;
-    case IGear:
-        d->AddCircle(P(.5f, .5f), s * .27f, c, 24, t * 1.3f);
-        for (int i = 0; i < 8; i++) {
-            float a = float(i) * .7854f, x = std::cos(a), y = std::sin(a);
-            d->AddLine(P(.5f + x * .30f, .5f + y * .30f), P(.5f + x * .44f, .5f + y * .44f), c, t * 1.7f);
-        }
-        break;
-    case IArrow: d->PathLineTo(P(.35f, .18f)); d->PathLineTo(P(.67f, .5f)); d->PathLineTo(P(.35f, .82f)); d->PathStroke(c, 0, t); break;
     }
 }
 
@@ -370,6 +378,26 @@ void pickAsset(const std::string &apkPath) {
     });
 }
 
+void pickSound() {
+    if (busy(g_pickJob) || busy(g_soundJob)) return;
+    g_pickJob = job([] {
+        Picked p;
+        p.sound = true;
+        if (!captureOutputQuiet({"sh", "-c", "command -v kdialog || command -v zenity"})) {
+            p.error = "Install KDialog or Zenity to choose an audio file.";
+            return p;
+        }
+        const char *cmd =
+            "if command -v kdialog >/dev/null; then "
+            "kdialog --getopenfilename \"$HOME\" 'Audio (*.wav *.mp3 *.flac *.WAV *.MP3 *.FLAC)'; "
+            "else zenity --file-selection --title='Import sound' "
+            "--file-filter='Audio | *.wav *.mp3 *.flac *.WAV *.MP3 *.FLAC' --file-filter='All files | *'; fi";
+        if (!captureOutput({"sh", "-c", std::string(cmd) + " 2>/dev/null"}, p.path)) p.path.clear();
+        while (!p.path.empty() && (p.path.back() == '\n' || p.path.back() == '\r')) p.path.pop_back();
+        return p;
+    });
+}
+
 bool sameSettings(const Settings &a, const Settings &b) {
     return a.fps == b.fps && a.flags == b.flags && a.sky == b.sky && a.theme == b.theme && a.packs == b.packs && a.closeOnLeave == b.closeOnLeave &&
            a.unlicensed == b.unlicensed;
@@ -406,6 +434,24 @@ void pageLauncher() {
         coloured(g_theme.warning, "Not installed. Chablis uses Sober to run Roblox on Linux.");
         if (ImGui::Button("Get Sober")) openOutside("https://sober.vinegarhq.org/");
     } else coloured(g_theme.good, g_status.running ? "Installed. Roblox is open: changes take effect the next time it starts." : "Installed and ready.");
+    endCard();
+    beginCard("launch-settings");
+    ImGui::TextUnformatted("Launch settings");
+    std::string sky = g_edit.sky.empty() ? "Roblox default" : "Custom sky";
+    for (const auto &builtin : builtinSkies())
+        if (g_edit.sky == "builtin:" + builtin.id) sky = builtin.title;
+    if (ImGui::BeginTable("summary", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX)) {
+        ImGui::TableNextColumn();
+        muted("Frame rate cap");
+        ImGui::Text("%d FPS", g_edit.fps);
+        ImGui::TableNextColumn();
+        muted("Sky");
+        ImGui::TextWrapped("%s", sky.c_str());
+        ImGui::TableNextColumn();
+        muted("FastFlags");
+        ImGui::Text("%zu", g_edit.flags.size());
+        ImGui::EndTable();
+    }
     endCard();
     switchCard("Close on leave", "Close Roblox when you leave a game, instead of showing Roblox's home page.", &g_edit.closeOnLeave);
     beginCard("again");
@@ -450,6 +496,23 @@ void askList() {
 }
 
 void pageMods() {
+    beginCard("restore-assets");
+    muted("Restore the sky and textures Chablis changed, and clear the saved sky choice.");
+    ImGui::BeginDisabled(busy(g_launchJob) || busy(g_pickJob) || busy(g_skyJob));
+    if (ImGui::Button("Restore All Assets")) {
+        std::string message;
+        bool skyCleared = false;
+        bool ok = restoreAllAssets(g_paths, message, &skyCleared);
+        if (skyCleared) {
+            g_saved.sky.clear();
+            g_edit.sky.clear();
+        }
+        g_replRead = false;
+        toast(message, !ok);
+    }
+    ImGui::EndDisabled();
+    endCard();
+
     beginCard("sky");
     ImGui::TextUnformatted("Sky");
     muted("Shows in games that use Roblox's default sky. Games with their own sky, like RIVALS, keep it.");
@@ -803,15 +866,70 @@ void pageEngine() {
 
 void pageGlobal() {
     beginCard("fps");
-    // Lower only when an imported string or "chablis fps" says so.
-    ImGui::Text("Frame rate cap: %d FPS", g_edit.fps);
-    muted("Chablis sets the highest cap for you every time you launch. " + std::to_string(kMaxFps) + " is the most Roblox allows.");
-    if (g_edit.fps != kMaxFps && primary(("Back to " + std::to_string(kMaxFps)).c_str())) g_edit.fps = kMaxFps;
+    ImGui::TextUnformatted("FPS Unlocker");
+    muted("Chablis sets Roblox's frame rate cap through Sober at launch. Caps above " +
+          std::to_string(kMaxFps) + " FPS are unsupported. Actual FPS can be lower.");
+    ImGui::Spacing();
+    std::string preview = "Custom";
+    for (int cap : kFpsPresets)
+        if (g_edit.fps == cap) preview = std::to_string(cap) + " FPS";
+    if (ImGui::BeginCombo("Preset", preview.c_str())) {
+        for (int cap : kFpsPresets) {
+            bool selected = g_edit.fps == cap;
+            if (ImGui::Selectable((std::to_string(cap) + " FPS").c_str(), selected)) g_edit.fps = cap;
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SliderInt("Custom cap", &g_edit.fps, kMinFps, kMaxFps, "%d FPS", ImGuiSliderFlags_AlwaysClamp);
+    muted("Drag the slider or Ctrl-click it to type a whole number from " +
+          std::to_string(kMinFps) + " to " + std::to_string(kMaxFps) + ".");
+    if (ImGui::Button(("Reset to " + std::to_string(kMaxFps) + " FPS").c_str())) g_edit.fps = kMaxFps;
     endCard();
 }
 
 void pageSounds() {
-    if (g_fleasion < 0 && !busy(g_fleasionJob))
+    beginCard("sound-library");
+    ImGui::TextUnformatted("My sounds");
+    muted("Import WAV, MP3 or FLAC audio you own, up to 20 MiB and 2 minutes per file. Copies stay on this device and save automatically.");
+    muted("Preview here, or see the README for using your audio in a Roblox experience you can edit.");
+    ImGui::BeginDisabled(busy(g_pickJob) || busy(g_soundJob));
+    if (ImGui::Button("Import sound...")) pickSound();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Stop preview")) songStop();
+    if (busy(g_soundJob)) muted("Checking and importing audio...");
+
+    if (!g_soundsRead) {
+        g_soundNames = listSounds(g_paths, g_soundListError);
+        g_soundsRead = true;
+    }
+    if (!g_soundListError.empty()) coloured(g_theme.warning, g_soundListError);
+    else if (g_soundNames.empty()) muted("Your library is empty.");
+    if (!g_soundNames.empty()) muted("Remove copy deletes only the Chablis library copy.");
+    for (const auto &name : g_soundNames) {
+        ImGui::PushID(name.string().c_str());
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", name.string().c_str());
+        if (ImGui::Button("Preview")) {
+            const auto file = librarySoundPath(g_paths, name);
+            if (file.empty() || !songPlay(file.string())) toast("Couldn't preview that sound. Check that the library copy and an audio device are available.", true);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Remove copy")) {
+            songStop(librarySoundPath(g_paths, name).string());
+            if (removeSound(g_paths, name)) toast("Removed the Chablis copy.");
+            else toast("Couldn't remove the Chablis copy.", true);
+            g_soundsRead = false;
+        }
+        ImGui::PopID();
+    }
+    endCard();
+
+    beginCard("fleasion");
+    ImGui::TextUnformatted("Fleasion community packs");
+    ImGui::BeginDisabled(busy(g_fleasionJob));
+    if (ImGui::Button("Check Fleasion status"))
         g_fleasionJob = job([] {
             TempDir tmp;
             fs::path f = fs::path(tmp.path()) / "readme";
@@ -819,13 +937,11 @@ void pageSounds() {
             if (!packFetch("https://raw.githubusercontent.com/fleasion/Fleasion/HEAD/README.md", f, 4 << 20) || !readFile(f, text)) return 2;
             return text.find("currently does not work") == std::string::npos ? 1 : 0;
         });
-    beginCard("fleasion");
-    ImGui::TextUnformatted("Fleasion");
-    muted("Games download their sounds while you play, so changing them needs Fleasion, a separate app.");
-    if (g_fleasion < 0) muted("Checking whether it works...");
+    ImGui::EndDisabled();
+    if (busy(g_fleasionJob)) muted("Checking whether it works...");
     else if (g_fleasion == 0) coloured(g_theme.warning, "Not working right now: its makers say Roblox has blocked it. You can still save packs for later.");
     else if (g_fleasion == 1) coloured(g_theme.good, "Its makers no longer say it is blocked.");
-    else muted("Couldn't check whether it works. Look on its page.");
+    else if (g_fleasion == 2) muted("Couldn't check whether it works. Look on its page.");
     if (ImGui::Button("Open Fleasion's page")) openOutside("https://github.com/fleasion/Fleasion");
     ImGui::SameLine();
     if (ImGui::Button("Open my saved packs")) {
@@ -836,7 +952,7 @@ void pageSounds() {
     endCard();
     beginCard("starter");
     ImGui::TextUnformatted("Starter sounds");
-    muted("Original sounds that come with Chablis, for your own Fleasion setup.");
+    muted("Original sounds that come with Chablis.");
     auto skies = builtinSkies();
     fs::path folder = skies.empty() ? fs::path() : skies[0].folder.parent_path().parent_path() / "sounds";
     static const std::pair<const char *, const char *> kSounds[] = {{"hit", "Hit"}, {"headshot", "Headshot"}, {"kill", "Kill"}, {"click", "Click"}, {"win", "Win"}, {"lose", "Lose"}};
@@ -951,136 +1067,166 @@ void pageAbout() {
     beginCard("undo");
     ImGui::TextUnformatted("Undo everything");
     muted("Puts Sober's flags, frame rate cap, sky and textures back to how they were before Chablis. Your Chablis settings stay.");
+    ImGui::BeginDisabled(busy(g_launchJob));
     if (ImGui::Button("Undo Chablis's changes")) {
         std::string message;
         bool ok = undoAll(g_paths, message);
+        g_replRead = false;
         toast(message, !ok);
     }
+    ImGui::EndDisabled();
     endCard();
 }
 
-// ---- the two screens ----
-// A wide button with an icon, a title, a line about it and an arrow.
-bool menuButton(const char *id, Icon which, const char *title, const std::string &about, float w, bool main) {
-    float h = px(78);
-    ImVec2 at = ImGui::GetCursorScreenPos();
-    bool hit = ImGui::InvisibleButton(id, {w, h}, ImGuiButtonFlags_EnableNav);
-    bool hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible), down = ImGui::IsItemActive();
-    float dim = ImGui::GetStyle().Alpha;  // lower while disabled
-    ImVec4 back = main ? blend(g_theme.accent, down ? 0x000000FF : 0xFFFFFFFF, down ? .12f : hot ? .14f : 0) : blend(g_theme.card, g_theme.muted, down ? .22f : hot ? .12f : 0);
-    back.w = dim;
-    uint32_t fg = main ? g_theme.accentText : g_theme.text;
-    auto *d = ImGui::GetWindowDrawList();
-    float r = g_theme.radius * g_scale;
-    d->AddRectFilled(at, {at.x + w, at.y + h}, ImGui::ColorConvertFloat4ToU32(back), r);
-    if (!main) d->AddRect(at, {at.x + w, at.y + h}, col(g_theme.border), r);
-    icon(which, {at.x + px(20), at.y + (h - px(26)) / 2}, px(26), col(fg, dim));
-    icon(IArrow, {at.x + w - px(32), at.y + (h - px(16)) / 2}, px(16), col(fg, dim * .8f));
-    ImFont *f = ImGui::GetFont();
-    float x = at.x + px(64), big = px(19), small = px(14);
-    d->AddText(f, big, {x, at.y + px(16)}, col(fg, dim), title);
-    d->PushClipRect(at, {at.x + w - px(40), at.y + h}, true);
-    d->AddText(f, small, {x, at.y + px(43)}, col(main ? g_theme.accentText : g_theme.muted, dim * (main ? .85f : 1)), about.c_str());
-    d->PopClipRect();
-    return hit;
-}
+// ---- settings workspace ----
+constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo};
 
-void screenHome() {
-    ImVec2 view = ImGui::GetWindowSize(), at = ImGui::GetWindowPos();
-    float half = std::round(view.x * .42f), size = std::min(px(190), half * .6f), top = (view.y - size) / 2 - px(56);
-    ImGui::GetWindowDrawList()->AddRectFilled(at, {at.x + half, at.y + view.y}, col(g_theme.sidebar));
-    drawLogo({at.x + (half - size) / 2, at.y + top}, size);
-    auto centred = [&](const char *text, float font, float y, uint32_t c) {
-        ImGui::PushFont(nullptr, font);
-        ImGui::SetCursorPos({(half - ImGui::CalcTextSize(text).x) / 2, y});
-        ImGui::PushStyleColor(ImGuiCol_Text, rgba(c));
-        ImGui::TextUnformatted(text);
-        ImGui::PopStyleColor();
-        ImGui::PopFont();
-    };
-    centred("Chablis", 36, top + size + px(16), g_theme.text);
-    centred("Roblox, your way", 15, top + size + px(62), g_theme.muted);
-    centred("Build " CHABLIS_BUILD "    Ver " CHABLIS_VERSION, 14, view.y - px(40), g_theme.muted);
+void sidebarGroup(const char *label, std::initializer_list<Page> pages) {
+    ImGui::Spacing();
+    ImGui::PushFont(nullptr, g_theme.fontSize - 2);
+    ImGui::Indent(px(10));
+    muted(label);
+    ImGui::Unindent(px(10));
+    ImGui::PopFont();
 
-    bool open = g_statusKnown && g_status.running, missing = g_statusKnown && !g_status.installed;
-    float x = half + px(44), w = view.x - x - px(44), y = (view.y - px(78) * 2 - px(12)) / 2;
-    std::string sky = g_saved.sky.empty() ? "Roblox's own sky" : "Your own sky";
-    for (auto &b : builtinSkies()) if (g_saved.sky == "builtin:" + b.id) sky = b.title;
-    std::string mine = sky + "  |  " + std::to_string(g_saved.fps) + " FPS cap  |  " + std::to_string(g_saved.flags.size()) + (g_saved.flags.size() == 1 ? " flag" : " flags");
-    ImGui::SetCursorPos({x, y});
-    ImGui::BeginDisabled(busy(g_launchJob) || open);
-    if (menuButton("launch", IPlay, busy(g_launchJob) ? "Starting..." : open ? "Roblox is open" : "Launch Roblox",
-                   open ? "Close it to launch with new settings" : missing ? "Sober isn't installed yet. See Settings." : mine, w, true)) startLaunch();
-    ImGui::EndDisabled();
-    ImGui::SetCursorPos({x, y + px(90)});
-    if (menuButton("settings", IGear, "Settings", "Skies, FastFlags, frame rate, themes and sharing", w, false)) g_home = false;
-}
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0, .5f});
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {px(34), px(4)});
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
+    for (Page page : pages) {
+        bool selected = g_page == page;
+        ImGui::PushStyleColor(ImGuiCol_Button, rgba(g_theme.accent, selected ? .18f : 0));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(g_theme.accent, selected ? .24f : .10f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(g_theme.accent, .30f));
+        if (ImGui::Button(kPages[page], {-FLT_MIN, std::max(px(30), ImGui::GetFrameHeight())})) g_page = page;
+        ImGui::PopStyleColor(3);
 
-void screenSettings() {
-    static const Icon kIcons[PageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo};
-    float side = px(210), foot = px(62), row = px(38);
-    ImVec2 view = ImGui::GetWindowSize(), at = ImGui::GetWindowPos();
-    auto *d = ImGui::GetWindowDrawList();
-    d->AddRectFilled(at, {at.x + side, at.y + view.y}, col(g_theme.sidebar));
-    drawLogo({at.x + px(16), at.y + px(16)}, px(38));
-    ImGui::SetCursorPos({px(64), px(22)});
-    big("Chablis", 21);
-    for (int i = 0; i < PageCount; i++) {
-        // About sits at the bottom, apart from the settings.
-        ImGui::SetCursorPos({px(8), i == About ? view.y - row - px(12) : px(74) + float(i) * (row + px(4))});
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        float w = side - px(16);
-        ImGui::PushID(i);
-        if (ImGui::InvisibleButton("page", {w, row}, ImGuiButtonFlags_EnableNav)) g_page = i;
-        bool on = g_page == i, hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible);
-        ImGui::PopID();
-        float r = std::min(g_theme.radius, 9.f) * g_scale;
-        if (on || hot) d->AddRectFilled(p, {p.x + w, p.y + row}, col(g_theme.muted, on ? .20f : .11f), r);
-        if (on) d->AddRectFilled({p.x, p.y + row * .27f}, {p.x + px(3), p.y + row * .73f}, col(g_theme.accent), px(2));
-        icon(kIcons[i], {p.x + px(14), p.y + (row - px(17)) / 2}, px(17), col(on ? g_theme.accent : g_theme.text, on ? 1 : .85f));
-        d->AddText({p.x + px(44), p.y + (row - ImGui::GetTextLineHeight()) / 2}, col(g_theme.text), kPages[i]);
+        ImVec2 p = ImGui::GetItemRectMin();
+        float h = ImGui::GetItemRectSize().y;
+        selected = g_page == page;
+        if (selected)
+            ImGui::GetWindowDrawList()->AddRectFilled({p.x + px(1), p.y + h * .25f},
+                                                     {p.x + px(4), p.y + h * .75f}, col(g_theme.accent), px(2));
+        icon(kPageIcons[page], {p.x + px(11), p.y + (h - px(16)) / 2}, px(16),
+             col(selected ? g_theme.text : g_theme.muted));
     }
+    ImGui::PopStyleVar(3);
+}
 
-    ImGui::SetCursorPos({side + px(8), px(6)});
-    ImGui::BeginChild("page", {view.x - side - px(8), view.y - foot - px(6)}, ImGuiChildFlags_AlwaysUseWindowPadding);
+void sidebar(float width, float height) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, rgba(g_theme.sidebar));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {px(12), px(14)});
+    ImGui::BeginChild("navigation", {width, height}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+
+    ImVec2 brand = ImGui::GetCursorScreenPos();
+    drawLogo(brand, px(42));
+    ImGui::Dummy({px(42), px(42)});
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(8));
+    big("Chablis", 22);
+    ImGui::Spacing();
+    ImGui::Separator();
+
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(8), px(3)});
+    sidebarGroup("Roblox", {Launcher, Global, Engine});
+    sidebarGroup("Customization", {Mods, Sounds, Appearance});
+    sidebarGroup("Manage", {Share, About});
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+}
+
+void pageHeader() {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float badge = px(42);
+    ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + badge, p.y + badge},
+                                              col(g_theme.accent, .14f), ImGui::GetStyle().FrameRounding);
+    icon(kPageIcons[g_page], {p.x + px(11), p.y + px(11)}, px(20), col(g_theme.text));
+    ImGui::Dummy({badge, badge});
+    ImGui::SameLine(0, px(13));
+    ImGui::BeginGroup();
     big(kPages[g_page], 28);
     muted(kPageAbout[g_page]);
-    ImGui::PushID(g_page);
-    switch (g_page) {
-    case Launcher: pageLauncher(); break;
-    case Mods: pageMods(); break;
-    case Engine: pageEngine(); break;
-    case Global: pageGlobal(); break;
-    case Sounds: pageSounds(); break;
-    case Appearance: pageAppearance(); break;
-    case Share: pageShare(); break;
-    default: pageAbout();
-    }
-    ImGui::PopID();
-    ImGui::EndChild();
-    packWindow();
+    ImGui::EndGroup();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+}
 
-    d->AddRectFilled({at.x + side, at.y + view.y - foot}, {at.x + view.x, at.y + view.y}, col(g_theme.sidebar));
-    d->AddLine({at.x + side, at.y + view.y - foot}, {at.x + view.x, at.y + view.y - foot}, col(g_theme.border));
-    bool dirty = !sameSettings(g_edit, g_saved);
-    ImGui::SetCursorPos({side + px(26), view.y - foot + px(13)});
-    ImGui::AlignTextToFramePadding();
-    if (dirty) { ImGui::PushStyleColor(ImGuiCol_Text, rgba(g_theme.warning)); ImGui::TextUnformatted("Not saved yet"); ImGui::PopStyleColor(); }
-    else ImGui::TextDisabled("Saved");
-    float bw[3] = {px(90), px(90), px(160)}, gap = ImGui::GetStyle().ItemSpacing.x;
-    ImGui::SameLine(view.x - bw[0] - bw[1] - bw[2] - gap * 2 - px(26));
-    if (ImGui::Button(dirty ? "Discard" : "Close", {bw[0], 0})) {
-        g_edit = g_saved;
-        g_home = !dirty;
+void settingsPage(float width, float height) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {px(24), px(18)});
+    ImGui::BeginChild("workspace", {width, height}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    pageHeader();
+
+    // Each page keeps its own scroll position when switching sections.
+    if (ImGui::BeginChild(kPages[g_page], {}, ImGuiChildFlags_NavFlattened)) {
+        switch (g_page) {
+        case Launcher: pageLauncher(); break;
+        case Mods: pageMods(); break;
+        case Engine: pageEngine(); break;
+        case Global: pageGlobal(); break;
+        case Sounds: pageSounds(); break;
+        case Appearance: pageAppearance(); break;
+        case Share: pageShare(); break;
+        case About: pageAbout(); break;
+        }
     }
-    ImGui::SameLine();
+    ImGui::EndChild();
+    ImGui::EndChild();
+}
+
+void settingsFooter(float height) {
+    auto *d = ImGui::GetWindowDrawList();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float width = ImGui::GetWindowWidth();
+    d->AddRectFilled(p, {p.x + width, p.y + height}, col(g_theme.sidebar));
+    d->AddLine(p, {p.x + width, p.y}, col(g_theme.border));
+
+    const auto &style = ImGui::GetStyle();
+    float gap = style.ItemSpacing.x;
+    float padding = px(18);
+    float y = ImGui::GetCursorPosY() + std::floor((height - ImGui::GetFrameHeight()) / 2);
+    bool dirty = !sameSettings(g_edit, g_saved);
+    ImGui::SetCursorPos({padding + px(16), y});
+    ImGui::AlignTextToFramePadding();
+    d->AddCircleFilled({p.x + padding + px(4), p.y + height / 2}, px(4),
+                       col(dirty ? g_theme.warning : g_theme.good));
+    ImGui::PushStyleColor(ImGuiCol_Text, rgba(dirty ? g_theme.warning : g_theme.muted));
+    ImGui::TextUnformatted(dirty ? "Unsaved changes" : "Settings saved");
+    ImGui::PopStyleColor();
+
+    float discardWidth = ImGui::CalcTextSize("Discard").x + style.FramePadding.x * 2;
+    float saveWidth = ImGui::CalcTextSize("Save").x + style.FramePadding.x * 2;
+    float launchWidth = std::max(ImGui::CalcTextSize("Save and Launch").x, ImGui::CalcTextSize("Starting...").x)
+                        + style.FramePadding.x * 2 + px(12);
+    ImGui::SetCursorPos({width - padding - discardWidth - saveWidth - launchWidth - gap * 2, y});
     ImGui::BeginDisabled(!dirty);
-    if (ImGui::Button("Save", {bw[1], 0}) && save()) toast(g_status.running ? "Saved. It takes effect the next time Roblox starts." : "Saved.");
+    if (ImGui::Button("Discard", {discardWidth, 0})) g_edit = g_saved;
+    ImGui::SameLine();
+    if (ImGui::Button("Save", {saveWidth, 0}) && save())
+        toast(g_status.running ? "Saved. It takes effect the next time Roblox starts." : "Saved.");
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(busy(g_launchJob));
-    if (primary("Save and Launch", {bw[2], 0}) && save()) startLaunch();
+    if (primary(busy(g_launchJob) ? "Starting...###launch" : "Save and Launch###launch", {launchWidth, 0}) && save()) startLaunch();
     ImGui::EndDisabled();
+}
+
+void screenSettings(float footerHeight) {
+    ImVec2 view = ImGui::GetWindowSize(), origin = ImGui::GetWindowPos();
+    float side = px(184 + std::max(0.f, g_theme.fontSize - 16) * 4);
+    float body = view.y - footerHeight;
+    sidebar(side, body);
+    ImGui::SameLine(0, 0);
+    settingsPage(view.x - side, body);
+    ImGui::GetWindowDrawList()->AddLine({origin.x + side, origin.y}, {origin.x + side, origin.y + body}, col(g_theme.border));
+
+    ImGui::SetCursorPos({0, body});
+    settingsFooter(footerHeight);
+    packWindow();
 }
 
 void collect() {
@@ -1096,6 +1242,13 @@ void collect() {
     take(g_listJob, g_list);
     take(g_rulesJob, g_open);
     take(g_fleasionJob, g_fleasion);
+    SoundDone sound;
+    if (take(g_soundJob, sound)) {
+        if (sound.ok) {
+            g_soundsRead = false;
+            toast("Sound added to your library.");
+        } else toast(sound.error, true);
+    }
     SkyDone sky;
     if (take(g_skyJob, sky)) {
         if (sky.sky.empty()) toast(sky.error, true);
@@ -1106,9 +1259,16 @@ void collect() {
         }
     }
     Picked p;
-    if (take(g_pickJob, p) && !p.path.empty()) {
+    if (take(g_pickJob, p) && !p.error.empty()) toast(p.error, true);
+    if (!p.path.empty()) {
         std::string error;
-        if (!p.asset.empty()) {
+        if (p.sound) {
+            g_soundJob = job([source = fs::path(p.path)] {
+                SoundDone d;
+                d.ok = importSound(g_paths, source, d.error);
+                return d;
+            });
+        } else if (!p.asset.empty()) {
             if (replaceAssetSafely(g_paths, p.asset, p.path, error)) toast("Texture replaced. It takes effect the next time Roblox starts.");
             else toast(error, true);
             g_replRead = false;
@@ -1143,8 +1303,8 @@ void appInit(float scale) {
     if (!heads.empty()) toast(heads, true);
     useTheme(g_edit.theme);
     if (const char *page = std::getenv("CHABLIS_PAGE"))  // open on a page (for checking the look)
-        for (int i = 0; i < PageCount; i++)
-            if (std::string(page) == kPages[i]) { g_home = false; g_page = i; }
+        for (int i = 0; i < kPageCount; i++)
+            if (std::strcmp(page, kPages[i]) == 0) g_page = static_cast<Page>(i);
     if (const char *text = std::getenv("CHABLIS_IMPORT")) {
         std::snprintf(&g_import[0], g_import.size(), "%s", text);
         readString(text, g_edit, g_changes, g_importNotes, g_importError);
@@ -1158,21 +1318,24 @@ void appFrame() {
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-    ImGui::Begin("main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::Begin("main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(2);
     if (!g_theme.backgroundImage.empty())
         if (ImTextureID t = picture(g_theme.backgroundImage, 1600, 1000)) {
             ImGui::GetWindowDrawList()->AddImage(t, vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y});
             ImGui::GetWindowDrawList()->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y}, col(g_theme.background, .82f));
         }
-    if (g_home) screenHome();
-    else screenSettings();
+    float footerHeight = ImGui::GetFrameHeight() + px(22);
+    screenSettings(footerHeight);
     ImGui::End();
 
     if (!g_toast.empty() && Clock::now() < g_toastUntil) {
         float w = std::min(px(560), vp->Size.x * .8f);
         ImVec2 ts = ImGui::CalcTextSize(g_toast.c_str(), nullptr, false, w);
-        ImVec2 pad{px(18), px(12)}, a{(vp->Size.x - ts.x) / 2 - pad.x, px(20)}, b{a.x + ts.x + pad.x * 2, a.y + ts.y + pad.y * 2};
+        ImVec2 pad{px(18), px(12)};
+        ImVec2 a{vp->Pos.x + vp->Size.x - ts.x - pad.x * 2 - px(18),
+                 vp->Pos.y + vp->Size.y - footerHeight - ts.y - pad.y * 2 - px(12)};
+        ImVec2 b{a.x + ts.x + pad.x * 2, a.y + ts.y + pad.y * 2};
         auto *d = ImGui::GetForegroundDrawList();
         d->AddRectFilled(a, b, col(g_theme.card), px(10));
         d->AddRect(a, b, col(g_toastBad ? g_theme.bad : g_theme.good), px(10), 0, px(2));
@@ -1181,13 +1344,15 @@ void appFrame() {
 }
 
 bool appBusy() {
-    return busy(g_launchJob) || busy(g_listJob) || busy(g_rulesJob) || busy(g_skyJob) || busy(g_fleasionJob) || (!g_statusKnown && busy(g_statusJob));
+    return busy(g_launchJob) || busy(g_listJob) || busy(g_rulesJob) || busy(g_skyJob) ||
+           busy(g_fleasionJob) || busy(g_soundJob) || (!g_statusKnown && busy(g_statusJob));
 }
 void appSetMinimized(bool minimized) { g_minimized = minimized; }
 void appShutdown() {
     // Never stop halfway through changing files; anything else can be left.
     if (busy(g_launchJob)) g_launchJob.wait();
     if (busy(g_skyJob)) g_skyJob.wait();
+    if (busy(g_soundJob)) g_soundJob.wait();
     songShutdown();
     for (auto &[file, tex] : g_pictures) if (tex) platformFreeTexture(tex);
     g_pictures.clear();

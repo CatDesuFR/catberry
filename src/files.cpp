@@ -39,6 +39,15 @@ bool writeFile(const fs::path &file, const std::string &content) {
     return false;
 }
 
+bool removeRegularFile(const fs::path &file) {
+    std::error_code ec;
+    auto status = fs::symlink_status(file, ec);
+    if (status.type() == fs::file_type::not_found) return true;
+    if (ec || !fs::is_regular_file(status)) return false;
+    fs::remove(file, ec);
+    return !ec;
+}
+
 bool backupOnce(const fs::path &file, const fs::path &folder) {
     std::error_code ec;
     if (!fs::exists(file, ec)) return true;

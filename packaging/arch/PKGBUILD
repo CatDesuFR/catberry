@@ -1,1 +1,30 @@
+pkgname=catberry-chablis
 pkgver=0.1.0
+pkgrel=1
+pkgdesc='Roblox launcher and settings for Sober'
+arch=('x86_64')
+url='https://github.com/CatDesuFR/catberry/tree/chablis'
+license=('LicenseRef-custom')
+depends=('gcc-libs' 'glibc' 'glfw' 'libglvnd' 'curl')
+makedepends=('gcc' 'make' 'pkgconf')
+optdepends=('flatpak: run the Sober app'
+            'xdg-utils: open project links'
+            'zenity: graphical file picker (or kdialog)'
+            'kdialog: graphical file picker (or zenity)')
+options=('!debug')
+source=()
+
+build() {
+    local top="$startdir/../.."
+    mkdir -p "$srcdir/$pkgname/packaging/arch"
+    cd "$srcdir/$pkgname"
+    cp -R "$top"/{Makefile,README.md,assets,gui,src,third_party} .
+    cp "$top"/packaging/{chablis.desktop,chablis.svg,stage.sh} packaging/
+    cp "$startdir/PKGBUILD" packaging/arch/
+    make PREFIX=/usr catberry-chablis
+}
+
+package() {
+    cd "$srcdir/$pkgname"
+    packaging/stage.sh "$pkgdir"
+}

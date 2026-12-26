@@ -50,9 +50,8 @@ void unload() {
 
 bool songPlay(const std::string &file) {
     if (g_soundLoaded && g_file == file) {
-        ma_sound_seek_to_pcm_frame(&g_sound, 0);
-        ma_sound_start(&g_sound);
-        return true;
+        return ma_sound_seek_to_pcm_frame(&g_sound, 0) == MA_SUCCESS &&
+               ma_sound_start(&g_sound) == MA_SUCCESS;
     }
     unload();
     if (!engine()) return false;
@@ -70,11 +69,50 @@ bool songPlay(const std::string &file) {
     g_file = file;
     ma_sound_set_looping(&g_sound, MA_FALSE);
     ma_sound_set_volume(&g_sound, g_muted ? 0.f : 1.f);
-    ma_sound_start(&g_sound);
-    return true;
+    return ma_sound_start(&g_sound) == MA_SUCCESS;
 }
 
 void songStop() { unload(); }
+
+void songStop(const std::string &file) {
+    if (g_file == file) unload();
+}
+
+bool soundDecodes(const std::string &bytes, const std::string &extension, std::string &error) {
+    auto config = ma_decoder_config_init(ma_format_f32, 0, 0);
+    if (extension == ".wav") config.encodingFormat = ma_encoding_format_wav;
+    else if (extension == ".mp3") config.encodingFormat = ma_encoding_format_mp3;
+    else if (extension == ".flac") config.encodingFormat = ma_encoding_format_flac;
+    else return false;
+
+    error = "Couldn't decode that audio. Check that the file is complete and matches its extension.";
+    ma_decoder decoder{};
+    if (ma_decoder_init_memory(bytes.data(), bytes.size(), &config, &decoder) != MA_SUCCESS) return false;
+    const ma_uint32 channels = decoder.outputChannels;
+    const ma_uint32 rate = decoder.outputSampleRate;
+    const ma_uint64 limit = ma_uint64(rate) * 120;
+    ma_uint64 frames = 0, expected = 0;
+    ma_result result = MA_ERROR;
+    if (channels >= 1 && channels <= 2 && rate > 0 && rate <= 192000) {
+        ma_decoder_get_length_in_pcm_frames(&decoder, &expected);  // zero if unknown
+        if (expected <= limit) {
+            float pcm[4096 * 2];
+            do {
+                ma_uint64 read = 0;
+                result = ma_decoder_read_pcm_frames(&decoder, pcm, 4096, &read);
+                frames += read;
+                if (!read) break;
+            } while (result == MA_SUCCESS && frames <= limit);
+        }
+    } else error = "Use mono or stereo audio with a sample rate up to 192 kHz.";
+    ma_decoder_uninit(&decoder);
+    if (frames > limit || expected > limit) error = "Choose audio no longer than 2 minutes.";
+    else if (result == MA_AT_END && frames > 0 && (expected == 0 || frames == expected)) {
+        error.clear();
+        return true;
+    }
+    return false;
+}
 
 void songSetMuted(bool muted) {
     g_muted = muted;

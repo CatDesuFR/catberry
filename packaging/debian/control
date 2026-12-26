@@ -1,0 +1,10 @@
+Package: catberry-chablis
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Catberry maintainers
+Depends: @SHLIBS@, curl
+Suggests: flatpak, xdg-utils, zenity | kdialog
+Homepage: https://github.com/CatDesuFR/catberry/tree/chablis
+Description: Roblox launcher and settings for Sober
+ Chablis launches Roblox through Sober and manages its settings and local
+ customization from a graphical workspace.

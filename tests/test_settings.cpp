@@ -33,6 +33,19 @@ void testSettings() {
     a.sky = "builtin:vineyard-sunset";
     std::vector<Change> ch;
     std::vector<std::string> notes;
+    int previous = 0;
+    for (int cap : kFpsPresets) {
+        CHECK(cap > previous && cap >= kMinFps && cap <= kMaxFps);
+        Settings preset;
+        preset.fps = cap;
+        Settings current;
+        current.fps = kMinFps;
+        CHECK(readString(exportString(preset), current, ch, notes, err) && notes.empty());
+        CHECK(applyTicked(current, ch).fps == cap);
+        previous = cap;
+    }
+    CHECK(previous == Settings{}.fps && previous == kMaxFps);
+    CHECK(readString(pack(R"({"fps":241})"), {}, ch, notes, err) && ch.empty() && notes.size() == 1);
     std::string s = exportString(a);
     CHECK(s.rfind("chablis:1:", 0) == 0);
     CHECK(readString(s, a, ch, notes, err) && ch.empty() && notes.empty());

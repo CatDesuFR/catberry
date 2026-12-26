@@ -56,6 +56,23 @@ Settings loadSettings(const Paths &paths, std::string *noteOut) {
     return s;
 }
 
+bool clearSavedSky(const Paths &paths, std::string &error) {
+    fs::path file = paths.data / "settings.json";
+    std::error_code ec;
+    if (!fs::exists(file, ec) && !ec) return true;
+    std::string text;
+    if (readFile(file, text, 4 << 20)) {
+        json j = json::parse(text, nullptr, false);
+        if (j.is_object()) {
+            if (!j.contains("sky") || j["sky"] == "") return true;
+            j["sky"] = "";
+            if (writeFile(file, j.dump(2, ' ', false, json::error_handler_t::replace) + "\n")) return true;
+        }
+    }
+    error = "Couldn't clear the saved sky in " + file.string() + ".";
+    return false;
+}
+
 bool saveSettings(const Paths &paths, const Settings &s) {
     json j = {{"fps", s.fps}, {"flags", s.flags}, {"sky", s.sky}, {"theme", s.theme}, {"packs", s.packs},
               {"closeOnLeave", s.closeOnLeave}, {"unlicensed", s.unlicensed}};

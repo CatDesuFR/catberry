@@ -7,7 +7,7 @@
 // goes away.
 class TempDir {
 public:
-    TempDir();
+    explicit TempDir(const std::string &parent = {});
     ~TempDir();
     TempDir(const TempDir &) = delete;
     TempDir &operator=(const TempDir &) = delete;

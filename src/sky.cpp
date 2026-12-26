@@ -159,23 +159,28 @@ bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string 
 }
 
 bool removeSky(const Paths &p) {
-    if (!ours(p)) return true;
     std::error_code ec;
+    auto status = fs::symlink_status(stateFile(p), ec);
+    if (status.type() == fs::file_type::not_found) return true;
+    if (ec || !fs::is_regular_file(status)) return false;
     bool ok = true;
     for (int i = 0; i < 6; i++) {
         fs::path face = p.overlay / kFolder / faceFile(i), old = kept(p) / faceFile(i);
         std::string bytes;
-        if (fs::exists(old, ec)) {
-            // A sky mod was there before Chablis: put it back before dropping ours.
-            if (readFile(old, bytes) && writeFile(face, bytes)) fs::remove(old, ec);
-            else ok = false;  // keep our face and the backup so the undo can be retried
+        bool hadOriginal = fs::exists(old, ec);
+        if (ec) {
+            ok = false;
+        } else if (hadOriginal) {
+            if (!readFile(old, bytes) || !writeFile(face, bytes)) ok = false;
         } else {
-            fs::remove(face, ec);  // nothing was there before; removing ours restores it
+            if (!removeRegularFile(face)) ok = false;
         }
     }
-    if (!ok) return false;  // leave the state file in place so the undo can be tried again
+    // Keep every original until recovery is complete. A retry must be able to
+    // distinguish an already restored original from a face it should remove.
+    if (!ok || !removeRegularFile(stateFile(p))) return false;
+    for (int i = 0; i < 6; i++) fs::remove(kept(p) / faceFile(i), ec);
     fs::remove(kept(p), ec);  // only if it is empty
-    fs::remove(stateFile(p), ec);
     for (fs::path dir : {p.overlay / kFolder, p.overlay / "android/textures", p.overlay / "android"})
         if (fs::is_empty(dir, ec) && !ec) fs::remove(dir, ec);
     return true;

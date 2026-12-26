@@ -1,5 +1,5 @@
-// The Chablis window: Home and Settings, drawn with Dear ImGui. The platform
-// file makes the window and calls these.
+// The Chablis settings workspace, drawn with Dear ImGui. The platform file
+// makes the window and calls these.
 #pragma once
 
 #include <imgui.h>

@@ -1,25 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Chablis: a tilted block, split across the middle with a square window, full of white wine. Drawn by CatDesuFR. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Chablis's tilted split block and central cutout. Original mark by CatDesuFR. -->
   <defs>
-    <linearGradient id="wine" x1="0" y1="150" x2="0" y2="450" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fbe58a"/><stop offset=".5" stop-color="#ecc34a"/><stop offset="1" stop-color="#c98f1c"/></linearGradient>
-    <linearGradient id="glass" x1="0" y1="60" x2="0" y2="220" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#dfe9da"/><stop offset="1" stop-color="#cfdcc9"/></linearGradient>
-    <mask id="shape">
-      <g transform="rotate(15 256 256)">
-        <rect x="82" y="82" width="348" height="348" rx="40" fill="#fff"/>
-        <rect x="70" y="247" width="372" height="18" fill="#000"/>
-        <rect x="201" y="201" width="110" height="110" rx="20" fill="#000"/>
-      </g>
-    </mask>
+    <clipPath id="block">
+      <path transform="rotate(15 256 256)" d="M114 82H398Q430 82 430 114V242H312V210Q312 198 300 198H212Q200 198 200 210V242H82V114Q82 82 114 82Z"/>
+      <path transform="rotate(15 256 256)" d="M82 270H200V302Q200 314 212 314H300Q312 314 312 302V270H430V398Q430 430 398 430H114Q82 430 82 398Z"/>
+    </clipPath>
   </defs>
-  <rect width="512" height="512" rx="112" fill="#fff"/>
-  <g mask="url(#shape)">
-    <rect width="512" height="512" fill="url(#glass)"/>
-    <path d="M0 158 C60 138 110 138 170 158 S280 180 340 160 S450 140 512 160 V512 H0Z" fill="#fff2b0"/>
-    <path d="M0 174 C60 154 110 154 170 174 S280 196 340 176 S450 156 512 176 V512 H0Z" fill="url(#wine)"/>
-    <g fill="#fff" fill-opacity=".8"><circle cx="122" cy="330" r="10"/><circle cx="160" cy="382" r="7"/><circle cx="392" cy="250" r="8"/><circle cx="352" cy="392" r="11"/><circle cx="388" cy="344" r="6"/><circle cx="176" cy="204" r="6"/><circle cx="262" cy="372" r="7"/></g>
-    <path d="M178 100 L262 122" stroke="#fff" stroke-width="15" stroke-linecap="round"/>
+  <rect width="512" height="512" rx="112" fill="#FAF7ED"/>
+  <g clip-path="url(#block)">
+    <rect width="512" height="512" fill="#D2DDCA"/>
+    <path d="M0 176C100 176 135 160 204 164S326 187 394 180S470 170 512 172V512H0Z" fill="#DBB954"/>
   </g>
-  <!-- the glass in the window -->
-  <path d="M233 214 H279 C285 240 284 269 260 274 V293 H273 A4 4 0 0 1 273 301 H239 A4 4 0 0 1 239 293 H252 V274 C228 269 227 240 233 214Z" fill="#fff" stroke="#b8892a" stroke-width="6" stroke-linejoin="round"/>
-  <path d="M233.500 239 H278.500 C279 256 273 267 256 268 C239 267 233 256 233.500 239Z" fill="#ecc34a"/>
 </svg>

@@ -18,10 +18,10 @@
 
 namespace fs = std::filesystem;
 
-TempDir::TempDir() {
+TempDir::TempDir(const std::string &parent) {
 #ifdef _WIN32
     std::error_code ec;
-    fs::path base = fs::temp_directory_path(ec);
+    fs::path base = parent.empty() ? fs::temp_directory_path(ec) : fs::path(parent);
     for (int i = 0; i < 100 && path_.empty(); ++i) {
         fs::path p = base / ("catberry-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount()) +
                              "-" + std::to_string(i));
@@ -29,7 +29,7 @@ TempDir::TempDir() {
     }
 #else
     const char *tmp = std::getenv("TMPDIR");
-    std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") + "/catberry-XXXXXX";
+    std::string pattern = (parent.empty() ? std::string(tmp && *tmp ? tmp : "/tmp") : parent) + "/catberry-XXXXXX";
     std::vector<char> buf(pattern.begin(), pattern.end());
     buf.push_back('\0');
     if (mkdtemp(buf.data())) path_ = buf.data();

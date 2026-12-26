@@ -80,4 +80,12 @@ void testAssets() {
     CHECK(!removeReplacement(p, cur, err) && !err.empty());  // can't restore -> refuse
     CHECK(loadReplacements(p).size() == 1);                  // record kept for a retry
     CHECK(readFile(over, text) && text == png);              // and the replacement is left in place
+
+    fs::path backup = p.backups() / "assetoverlay" / cur;
+    writeFile(backup, "mine");
+    fs::path stateTemp = p.data / "asset-overlay.json.chablis-tmp";
+    fs::create_directory(stateTemp);
+    CHECK(!removeAllAssets(p, err) && slurp(backup) == "mine" && loadReplacements(p).size() == 1);
+    fs::remove(stateTemp);
+    CHECK(removeAllAssets(p, err) && slurp(over) == "mine" && loadReplacements(p).empty());
 }

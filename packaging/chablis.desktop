@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Chablis
+Comment=Launch and customize Roblox through Sober
+Exec=/usr/bin/catberry-chablis run
+TryExec=/usr/bin/catberry-chablis
+Icon=chablis
+Terminal=false
+Categories=Game;
+Keywords=Roblox;Sober;launcher;
+StartupWMClass=chablis

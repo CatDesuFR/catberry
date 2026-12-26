@@ -5,6 +5,7 @@ CXXFLAGS += -Wno-maybe-uninitialized
 PREFIX ?= $(HOME)/.local
 
 PROGRAM = catberry-chablis
+TEST_PROGRAM = tests/run-tests
 .DEFAULT_GOAL := $(PROGRAM)
 VERSION := $(shell sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD 2>/dev/null)
 BUILD := $(shell git rev-parse --short HEAD 2>/dev/null || echo release)
@@ -41,13 +42,13 @@ $(OBJ)/third_party/%.o: third_party/%.cpp
 $(PROGRAM): $(LIB_OBJS) $(OBJ)/main.o $(GUI_OBJS)
 	$(CXX) $^ $$(pkg-config --libs glfw3 gl) -pthread -ldl -lm -o $@
 
-test: tests/run-tests
-	./tests/run-tests
+test: $(TEST_PROGRAM)
+	$(TEST_PROGRAM)
 
-tests/run-tests: $(LIB_OBJS) $(TEST_OBJS)
-	$(CXX) $^ -o $@ -pthread -ldl
+$(TEST_PROGRAM): $(LIB_OBJS) $(TEST_OBJS) $(OBJ)/gui/audio.o $(OBJ)/gui/sound_library.o
+	$(CXX) $^ -o $@ -pthread -ldl -lm
 
 clean:
-	rm -rf $(PROGRAM) dist tests/run-tests
+	rm -rf $(PROGRAM) dist $(TEST_PROGRAM)
 
 .PHONY: test clean

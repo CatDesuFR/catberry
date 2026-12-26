@@ -165,12 +165,19 @@ void testSky() {
     installApk(p, f);
     removeSky(p);
     writeFile(ft, "prior mod");
+    writeFile(up, "prior top");
     CHECK(applySky(p, sky, msg) == SkyResult::Applied);  // backs "prior mod" up
+    installApk(p, format(32), "another update");
+    CHECK(skyOutdated(p, sky) && applySky(p, sky, msg) == SkyResult::Applied);
     fs::path keptFt = p.backups() / "sky" / "sky512_ft.tex";
-    CHECK(fs::exists(keptFt));
-    fs::permissions(keptFt, fs::perms::none);  // the backup can't be read
-    CHECK(!removeSky(p));                       // so undo refuses
+    fs::path keptUp = p.backups() / "sky" / "sky512_up.tex";
+    fs::rename(keptUp, keptUp.string() + ".saved");
+    fs::create_directory(keptUp);  // an unreadable backup, even when tests run as root
+    CHECK(!removeSky(p));
     CHECK(fs::exists(p.data / "sky-applied.json"));  // and keeps the record for a retry
-    fs::permissions(keptFt, fs::perms::owner_all);
-    CHECK(removeSky(p) && slurp(ft) == "prior mod");  // the retry succeeds
+    CHECK(slurp(ft) == "prior mod" && fs::exists(keptFt));
+    fs::remove(keptUp);
+    fs::rename(keptUp.string() + ".saved", keptUp);
+    CHECK(removeSky(p) && slurp(ft) == "prior mod" && slurp(up) == "prior top");
+    CHECK(removeSky(p) && slurp(ft) == "prior mod" && slurp(up) == "prior top");
 }

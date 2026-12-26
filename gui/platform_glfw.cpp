@@ -1,8 +1,11 @@
 // The Chablis window on Linux: a GLFW window with OpenGL 3.
 #include "app.h"
+#include "../src/files.h"
+#include "../src/sky.h"
 
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <stb_image.h>
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -14,6 +17,36 @@
 #include <cstdlib>
 #include <vector>
 #include <unistd.h>
+
+namespace {
+constexpr char kDesktopId[] = "chablis";
+
+void setWindowHints() {
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+#ifdef GLFW_WAYLAND_APP_ID
+    glfwWindowHintString(GLFW_WAYLAND_APP_ID, kDesktopId);
+#endif
+    glfwWindowHintString(GLFW_X11_CLASS_NAME, kDesktopId);
+    glfwWindowHintString(GLFW_X11_INSTANCE_NAME, kDesktopId);
+}
+
+void setWindowIcon(GLFWwindow *window) {
+    // Wayland gets its icon from the desktop entry matched by app ID.
+    if (glfwGetPlatform() != GLFW_PLATFORM_X11) return;
+
+    std::string bytes;
+    if (!readFile(assetFile("logo.png"), bytes, 4 << 20)) return;
+    GLFWimage icon{};
+    icon.pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()),
+                                        static_cast<int>(bytes.size()), &icon.width, &icon.height,
+                                        nullptr, STBI_rgb_alpha);
+    if (!icon.pixels) return;
+    glfwSetWindowIcon(window, 1, &icon);
+    stbi_image_free(icon.pixels);
+}
+} // namespace
 
 ImTextureID platformTexture(const unsigned char *rgba, int width, int height) {
     GLuint tex = 0;
@@ -48,14 +81,7 @@ int runWindow() {
         std::fprintf(stderr, "chablis: no display to open a window on.\n");
         return 1;
     }
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
-#ifdef GLFW_WAYLAND_APP_ID
-    glfwWindowHintString(GLFW_WAYLAND_APP_ID, "chablis");  // matches chablis.desktop: the right icon
-#endif
-    glfwWindowHintString(GLFW_X11_CLASS_NAME, "chablis");
-    glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "chablis");
+    setWindowHints();
     // The compositor sometimes refuses the first surface (EGL "failed to
     // allocate resources") right after another window closed: try again.
     GLFWwindow *window = nullptr;
@@ -68,11 +94,7 @@ int runWindow() {
         glfwTerminate();
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
         if (glfwInit()) {
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-            glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
-            glfwWindowHintString(GLFW_X11_CLASS_NAME, "chablis");
-            glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "chablis");
+            setWindowHints();
             window = glfwCreateWindow(1080, 720, "Chablis", nullptr, nullptr);
         }
     }
@@ -81,11 +103,15 @@ int runWindow() {
         glfwTerminate();
         return 1;
     }
+    setWindowIcon(window);
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
 
     float sx = 1.f, sy = 1.f;
     glfwGetWindowContentScale(window, &sx, &sy);
+    // X11 uses pixels for window dimensions; Wayland uses logical units.
+    float windowScale = glfwGetPlatform() == GLFW_PLATFORM_X11 ? sx : 1.f;
+    glfwSetWindowSizeLimits(window, int(760 * windowScale), int(500 * windowScale), GLFW_DONT_CARE, GLFW_DONT_CARE);
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();

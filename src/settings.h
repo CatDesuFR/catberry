@@ -3,11 +3,13 @@
 
 #include "flags.h"
 
+inline constexpr int kFpsPresets[] = {30, 60, 75, 90, 120, 144, 165, 180, 200, kMaxFps};
+
 struct Settings {
     int fps = kMaxFps;
     Flags flags;
     std::string sky;                  // "" | "builtin:<id>" | "folder:<path>" | "image:<path>"
-    std::string theme = "chablis-dark"; // a built-in name, or the path of a .css file
+    std::string theme = "white-wine"; // a built-in name, or the path of a .css file
     std::vector<std::string> packs;   // gallery ids the user saved
     bool closeOnLeave = true;
     bool unlicensed = false;          // show packs with no stated licence
@@ -17,3 +19,5 @@ struct Settings {
 // `note`, if given, says what the user should know (a damaged file, flags left out).
 Settings loadSettings(const Paths &paths, std::string *note = nullptr);
 bool saveSettings(const Paths &paths, const Settings &settings);
+// Clears only the saved sky so the next launch won't reapply it.
+bool clearSavedSky(const Paths &paths, std::string &error);
