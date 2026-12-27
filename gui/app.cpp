@@ -14,6 +14,7 @@
 #include "../src/assets.h"
 #include "../src/flagsets.h"
 #include "stb_image.h"
+#include "build-stamp.h"
 
 #include <algorithm>
 #include <atomic>

@@ -8,12 +8,20 @@ PROGRAM = catberry-chablis
 TEST_PROGRAM = tests/run-tests
 .DEFAULT_GOAL := $(PROGRAM)
 VERSION := $(shell sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD 2>/dev/null)
-BUILD := $(shell git rev-parse --short HEAD 2>/dev/null || echo release)
-FLAGS = -std=c++17 -isystem third_party -DCHABLIS_VERSION='"$(VERSION)"' -DCHABLIS_BUILD='"$(BUILD)"' -DCHABLIS_SHARE='"$(PREFIX)/share/catberry-chablis"'
+FLAGS = -std=c++17 -isystem third_party -I$(OBJ) -DCHABLIS_VERSION='"$(VERSION)"' -DCHABLIS_SHARE='"$(PREFIX)/share/catberry-chablis"'
 OBJ = dist/obj
 LIB_OBJS = $(patsubst src/%.cpp,$(OBJ)/%.o,$(filter-out src/main.cpp,$(wildcard src/*.cpp)))
 TEST_OBJS = $(patsubst tests/%.cpp,$(OBJ)/tests/%.o,$(wildcard tests/*.cpp))
 HEADERS = $(wildcard src/*.h gui/*.h tests/*.h)
+
+# Stamp the current commit into a header, rewritten only when it changes, so the
+# version sites recompile on a new commit without a full `make clean`.
+$(OBJ)/build-stamp.h: stamp
+	@mkdir -p $(@D)
+	@printf '#define CHABLIS_BUILD "%s"\n' "$$(git rev-parse --short HEAD 2>/dev/null || echo release)" > $@.tmp
+	@if cmp -s $@.tmp $@ 2>/dev/null; then rm -f $@.tmp; else mv $@.tmp $@; fi
+
+$(OBJ)/cli.o $(OBJ)/gui/app.o: $(OBJ)/build-stamp.h
 
 $(OBJ)/%.o: src/%.cpp $(HEADERS) Makefile
 	@mkdir -p $(@D)
@@ -51,4 +59,4 @@ $(TEST_PROGRAM): $(LIB_OBJS) $(TEST_OBJS) $(OBJ)/gui/audio.o $(OBJ)/gui/sound_li
 clean:
 	rm -rf $(PROGRAM) dist $(TEST_PROGRAM)
 
-.PHONY: test clean
+.PHONY: test clean stamp

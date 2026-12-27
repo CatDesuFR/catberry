@@ -5,6 +5,7 @@
 #include "share.h"
 #include "sky.h"
 #include "theme.h"
+#include "build-stamp.h"
 
 #include <sstream>
 
