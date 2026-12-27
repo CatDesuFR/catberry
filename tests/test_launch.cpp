@@ -24,6 +24,11 @@ void testLaunch() {
     fs::path root = tmp.path(), bin = root / "bin";
     Paths p = findPaths(root);
     std::string old = std::getenv("PATH"), msg;
+
+    // startDetached reports whether the program could actually be run.
+    CHECK(!startDetached({"/chablis-no-such-program"}));
+    CHECK(startDetached({"true"}));
+
     auto flatpak = [&](bool installed, bool running) {
         // `run` copies the config, to prove the settings were written before Roblox started.
         writeFile(bin / "flatpak", "#!/bin/sh\ncase $1 in\ninfo) exit " + std::string(installed ? "0" : "1") + ";;\nps) " +

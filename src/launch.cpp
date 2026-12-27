@@ -4,6 +4,7 @@
 #include "assets.h"
 #include "sky.h"
 
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/wait.h>
@@ -11,26 +12,40 @@
 
 namespace {
 const char *kApp = "org.vinegarhq.Sober";
+} // namespace
 
-// Starts a program that outlives Chablis.
+// Starts a program that outlives Chablis. False if it couldn't actually be run.
 bool startDetached(const std::vector<std::string> &argv) {
     std::vector<char *> args;
     for (auto &a : argv) args.push_back(const_cast<char *>(a.c_str()));
     args.push_back(nullptr);
+    // A pipe whose write end closes on a successful exec: EOF means the program
+    // started, bytes mean execvp failed and reported its errno.
+    int efd[2];
+    if (pipe(efd) != 0) return false;
+    fcntl(efd[1], F_SETFD, FD_CLOEXEC);
     pid_t pid = fork();
-    if (pid < 0) return false;
+    if (pid < 0) { close(efd[0]); close(efd[1]); return false; }
     if (pid == 0) {
+        close(efd[0]);
         setsid();
         if (fork() != 0) _exit(0);
         int null = open("/dev/null", O_RDWR);
         if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
         execvp(args[0], args.data());
+        int err = errno;
+        while (write(efd[1], &err, sizeof err) < 0 && errno == EINTR) {}
         _exit(127);
     }
+    close(efd[1]);
     int status = 0;
-    return waitpid(pid, &status, 0) == pid && status == 0;
+    if (waitpid(pid, &status, 0) != pid || status != 0) { close(efd[0]); return false; }
+    int err = 0;
+    ssize_t n;
+    while ((n = read(efd[0], &err, sizeof err)) < 0 && errno == EINTR) {}
+    close(efd[0]);
+    return n == 0;
 }
-} // namespace
 
 bool soberInstalled() { return captureOutputQuiet({"sh", "-c", "flatpak info org.vinegarhq.Sober 2>/dev/null"}); }
 
