@@ -1,4 +1,6 @@
 /catberry-chablis
+/catberry-chablis-private
+/src/private-keys.inc
 /dist/
 /tests/run-tests
 /packaging/arch/pkg/

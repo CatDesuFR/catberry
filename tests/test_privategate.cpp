@@ -19,8 +19,10 @@ void testPrivateGate() {
     CHECK(!keyUnlocks("my-secret-key", {}));  // no keys: nothing unlocks
 
     // A normal (public) build carries no keys and is never a private build.
+#ifndef CHABLIS_PRIVATE
     CHECK(!privateBuild());
     CHECK(privateKeyHashes().empty());
+#endif
 
     // Unlock persists under paths.data; the wrong key is refused; lock forgets it.
     TempDir tmp;

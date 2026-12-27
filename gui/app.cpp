@@ -13,6 +13,7 @@
 #include "../src/theme.h"
 #include "../src/assets.h"
 #include "../src/flagsets.h"
+#include "../src/privategate.h"
 #include "stb_image.h"
 #include "build-stamp.h"
 
@@ -29,9 +30,21 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-enum Page { Launcher, Mods, Engine, Global, Sounds, Appearance, Share, About };
+enum Page { Launcher, Mods, Engine, Global, Sounds, Appearance, Share, About,
+#ifdef CHABLIS_PRIVATE
+            Private
+#endif
+};
+#ifdef CHABLIS_PRIVATE
+constexpr int kPageCount = Private + 1;
+#else
 constexpr int kPageCount = About + 1;
-const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Appearance", "Share", "About"};
+#endif
+const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Appearance", "Share", "About"
+#ifdef CHABLIS_PRIVATE
+                                  , "Private"
+#endif
+};
 const char *kPageAbout[kPageCount] = {
     "Check Sober and choose what happens when you leave a game.",
     "Change the default sky, replace textures, and browse community packs.",
@@ -40,7 +53,11 @@ const char *kPageAbout[kPageCount] = {
     "Import and preview your own sounds.",
     "Choose a built-in theme or load your own CSS.",
     "Export a settings string or review changes before importing one.",
-    "Find version details, project links, and restore options."};
+    "Find version details, project links, and restore options.",
+#ifdef CHABLIS_PRIVATE
+    "Enter your key for the licensed skies and extras in this build.",
+#endif
+};
 
 Paths g_paths;
 Settings g_saved, g_edit;
@@ -1140,8 +1157,41 @@ void pageAbout() {
     endCard();
 }
 
+#ifdef CHABLIS_PRIVATE
+void pagePrivate() {
+    beginCard("private");
+    ImGui::TextUnformatted("Access");
+    if (privateUnlocked(g_paths)) {
+        muted("Unlocked. The licensed skies and extras in this build are available.");
+        if (ImGui::Button("Lock again")) {
+            lockPrivate(g_paths);
+            toast("Locked. Enter a key to unlock again.", false);
+        }
+    } else {
+        muted("This is a private build. Enter your access key to unlock the licensed skies and extras.");
+        static char key[64] = {};
+        bool enter = ImGui::InputTextWithHint("##privatekey", "CHABLIS-XXXXX-XXXXX-XXXXX", key, sizeof key, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (ImGui::Button("Unlock") || enter) {
+            std::string err;
+            if (unlockPrivate(g_paths, key, err)) {
+                key[0] = '\0';
+                toast("Unlocked.", false);
+            } else {
+                toast(err, true);
+            }
+        }
+    }
+    endCard();
+}
+#endif
+
 // ---- settings workspace ----
-constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo};
+constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo
+#ifdef CHABLIS_PRIVATE
+                                         , IDrop
+#endif
+};
 
 void sidebarGroup(const char *label, std::initializer_list<Page> pages) {
     ImGui::Spacing();
@@ -1195,6 +1245,9 @@ void sidebar(float width, float height) {
     sidebarGroup("Roblox", {Launcher, Global, Engine});
     sidebarGroup("Customization", {Mods, Sounds, Appearance});
     sidebarGroup("Manage", {Share, About});
+#ifdef CHABLIS_PRIVATE
+    sidebarGroup("Private", {Private});
+#endif
     ImGui::PopStyleVar();
     ImGui::EndChild();
 }
@@ -1235,6 +1288,9 @@ void settingsPage(float width, float height) {
         case Appearance: pageAppearance(); break;
         case Share: pageShare(); break;
         case About: pageAbout(); break;
+#ifdef CHABLIS_PRIVATE
+        case Private: pagePrivate(); break;
+#endif
         }
         ImGui::EndDisabled();
     }

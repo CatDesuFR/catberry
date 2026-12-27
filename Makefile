@@ -4,12 +4,15 @@ CXXFLAGS ?= -O2 -Wall -Wextra
 CXXFLAGS += -Wno-maybe-uninitialized
 PREFIX ?= $(HOME)/.local
 
-PROGRAM = catberry-chablis
+PROGRAM = catberry-chablis$(if $(PRIVATE),-private)
 TEST_PROGRAM = tests/run-tests
 .DEFAULT_GOAL := $(PROGRAM)
 VERSION := $(shell sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD 2>/dev/null)
 FLAGS = -std=c++17 -isystem third_party -I$(OBJ) -DCHABLIS_VERSION='"$(VERSION)"' -DCHABLIS_SHARE='"$(PREFIX)/share/catberry-chablis"'
-OBJ = dist/obj
+# PRIVATE=1 builds the private edition: a separate binary and object dir, with
+# the key-gated Private page compiled in. The public build never contains it.
+FLAGS += $(if $(PRIVATE),-DCHABLIS_PRIVATE)
+OBJ = dist/obj$(if $(PRIVATE),-private)
 LIB_OBJS = $(patsubst src/%.cpp,$(OBJ)/%.o,$(filter-out src/main.cpp,$(wildcard src/*.cpp)))
 TEST_OBJS = $(patsubst tests/%.cpp,$(OBJ)/tests/%.o,$(wildcard tests/*.cpp))
 HEADERS = $(wildcard src/*.h gui/*.h tests/*.h)
