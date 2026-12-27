@@ -25,6 +25,8 @@ SkyResult applySky(const Paths &paths, const std::string &sky, std::string &mess
 bool removeSky(const Paths &paths);
 // Whether the sky must be applied again: Roblox, the choice or its pictures changed.
 bool skyOutdated(const Paths &paths, const std::string &sky);
+// Resolve exactly one regular picture per face, in kFaces order.
+bool skyFaceFiles(const fs::path &source, std::array<fs::path, 6> &files, std::string &message);
 // Six faces from a folder, or cut from one panorama. False with `message`.
 bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string &message);
 Image faceFromPanorama(const Image &panorama, int face, int size);

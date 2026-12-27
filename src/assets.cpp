@@ -5,6 +5,7 @@
 #include "safejson.h"
 #include "zip.h"
 
+#include <set>
 #include <system_error>
 
 using nlohmann::json;
@@ -41,7 +42,9 @@ bool isPng(const std::string &bytes) {
 bool readState(const Paths &p, json &state) {
     std::error_code ec;
     state = json::object();
-    if (!fs::exists(stateFile(p), ec)) return !ec;
+    auto status = fs::symlink_status(stateFile(p), ec);
+    if (status.type() == fs::file_type::not_found) return true;
+    if (ec || !fs::is_regular_file(status)) return false;
     std::string text;
     if (!readFile(stateFile(p), text, 4 << 20)) return false;
     state = parseUntrusted(text);
@@ -79,78 +82,163 @@ const AssetTarget *findAsset(const std::string &id) {
     return nullptr;
 }
 
-std::vector<AssetReplacement> loadReplacements(const Paths &paths) {
-    std::vector<AssetReplacement> out;
+bool loadReplacements(const Paths &paths, std::vector<AssetReplacement> &out, std::string &error) {
+    out.clear();
     json state;
-    if (!readState(paths, state)) return out;
+    if (!readState(paths, state, error)) return false;
     for (auto &[path, info] : state.items())
         if (info.is_object() && info.contains("source") && info["source"].is_string() && info["source"] != "")
             out.push_back({path, info["source"].get<std::string>()});
+    return true;
+}
+
+std::vector<AssetReplacement> loadReplacements(const Paths &paths) {
+    std::vector<AssetReplacement> out;
+    std::string error;
+    loadReplacements(paths, out, error);
     return out;
 }
 
-bool replaceAsset(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error) {
-    if (!safePath(apkPath)) {
-        error = "That isn't a texture Chablis can replace (it must be a .png inside Roblox).";
-        return false;
-    }
-    std::string bytes;
+bool validTexture(const std::string &bytes) {
     Image check;
-    if (!readFile(source, bytes, 64 << 20)) {
-        error = "Couldn't read " + source.string() + ".";
-        return false;
+    return isPng(bytes) && loadImage(bytes, check, 4096);
+}
+
+namespace {
+// Existing ancestors must be directories and the target must be a regular
+// file or absent. Refuse symlinks, including dangling links.
+bool writableTree(const fs::path &root, const fs::path &relative, bool &exists) {
+    std::error_code ec;
+    fs::path path = root;
+    for (const auto &part : relative) {
+        auto status = fs::symlink_status(path, ec);
+        if (status.type() != fs::file_type::not_found && (ec || !fs::is_directory(status))) return false;
+        path /= part;
     }
-    if (!isPng(bytes) || !loadImage(bytes, check, 4096)) {
-        error = "Pick a PNG image (at most 4096 pixels wide).";
-        return false;
-    }
+    auto status = fs::symlink_status(path, ec);
+    exists = !ec && fs::is_regular_file(status);
+    return exists || status.type() == fs::file_type::not_found;
+}
+
+struct PreparedTexture {
+    fs::path overlay;
+    fs::path backup;
+    std::string bytes;
+    std::string previous;
+    bool existed = false;
+    bool needsBackup = false;
+};
+} // namespace
+
+bool replaceAssets(const Paths &paths, const std::vector<AssetReplacement> &replacements,
+                   const std::function<bool(std::string &)> &finish, bool &keepSources, std::string &error) {
+    keepSources = false;
+    if (replacements.empty()) return finish(error);
+
+    json previous;
+    if (!readState(paths, previous, error)) return false;
+    json state = previous;
     Zip apk(paths.apk);
     if (!apk.ok()) {
-        error = "Couldn't open Roblox to check that texture. Is Sober installed?";
+        error = "Couldn't open Roblox to check the textures. Is Sober installed?";
         return false;
     }
-    bool exists = false;
-    for (auto &n : apk.names())
-        if (n == "assets/" + apkPath) { exists = true; break; }
-    if (!exists) {
-        error = "This Roblox version has no texture at " + apkPath + ".";
-        return false;
-    }
-
-    json state;
-    if (!readState(paths, state, error)) return false;
-    fs::path over = paths.overlay / apkPath;
-    std::error_code ec;
-    bool mine = state.contains(apkPath);
-    if (mine && (!state[apkPath].contains("backedUp") || !state[apkPath]["backedUp"].is_boolean())) {
-        error = "Couldn't read the texture recovery record for " + apkPath + ".";
-        return false;
-    }
-    bool backedUp = mine && state[apkPath]["backedUp"].get<bool>();
-    // Protect a file that was there before Chablis. If it can't be safely backed
-    // up, refuse rather than overwrite it.
-    if (!mine && fs::exists(over, ec)) {
-        std::string old;
-        fs::create_directories(backupOf(paths, apkPath).parent_path(), ec);
-        if (!readFile(over, old) || !writeFile(backupOf(paths, apkPath), old)) {
-            error = "Couldn't back up the texture already at " + apkPath + ", so Chablis left it alone. Nothing was changed.";
+    const auto names = apk.names();
+    const std::set<std::string> entries(names.begin(), names.end());
+    std::set<std::string> seen;
+    std::vector<PreparedTexture> prepared;
+    size_t snapshotBudget = 128u << 20;
+    for (const auto &[apkPath, source] : replacements) {
+        if (!safePath(apkPath) || !seen.insert(apkPath).second || !entries.count("assets/" + apkPath)) {
+            error = "This Roblox version doesn't support one of the requested texture replacements.";
             return false;
         }
-        backedUp = true;
+        prepared.emplace_back();
+        auto &item = prepared.back();
+        item.overlay = paths.overlay / apkPath;
+        item.backup = backupOf(paths, apkPath);
+        if (!readFile(source, item.bytes, 64u << 20) || !validTexture(item.bytes)) {
+            error = "Couldn't read the texture source as a PNG with sides up to 4096 pixels.";
+            return false;
+        }
+        if (!writableTree(paths.overlay, apkPath, item.existed) ||
+            (item.existed && !readFile(item.overlay, item.previous, snapshotBudget))) {
+            error = "Couldn't safely read the current overlay for " + apkPath + ".";
+            return false;
+        }
+        snapshotBudget -= item.previous.size();
+
+        bool tracked = state.contains(apkPath);
+        const auto info = tracked ? state[apkPath] : json::object();
+        if (tracked && (!info.contains("backedUp") || !info["backedUp"].is_boolean())) {
+            error = "Couldn't read the texture recovery record for " + apkPath + ".";
+            return false;
+        }
+        item.needsBackup = !tracked && item.existed;
+        bool backedUp = tracked && info["backedUp"].get<bool>();
+        if (item.needsBackup || backedUp) {
+            bool exists = false;
+            if (!writableTree(paths.data, fs::path("backups/assetoverlay") / apkPath, exists) || (backedUp && !exists)) {
+                error = "Couldn't access the original texture backup for " + apkPath + ".";
+                return false;
+            }
+        }
+        state[apkPath] = info;
+        state[apkPath]["source"] = source;
+        state[apkPath]["backedUp"] = backedUp || item.needsBackup;
     }
-    // Record how to undo before overwriting, so an interrupted write never leaves
-    // a replaced file with no way back.
-    json previous = state;
-    state[apkPath] = {{"source", source.string()}, {"backedUp", backedUp}};
-    if (!writeState(paths, state, error)) return false;
-    fs::create_directories(over.parent_path(), ec);
-    if (!writeFile(over, bytes)) {
-        error = "Couldn't write to " + over.string() + ".";
-        std::string ignore;
-        writeState(paths, previous, ignore);  // the original is untouched; drop the record
+
+    std::vector<fs::path> newBackups;
+    newBackups.reserve(prepared.size());
+    auto removeNewBackups = [&] {
+        for (const auto &backup : newBackups) removeRegularFile(backup);
+    };
+    for (const auto &item : prepared) {
+        if (!item.needsBackup) continue;
+        if (!writeFile(item.backup, item.previous)) {
+            removeNewBackups();
+            error = "Couldn't back up a texture already in the overlay. The overlay was left alone.";
+            return false;
+        }
+        newBackups.push_back(item.backup);
+    }
+    // Record the originals before writing any replacements, including when a
+    // process is interrupted between individual atomic file writes.
+    if (!writeState(paths, state, error)) {
+        removeNewBackups();
         return false;
     }
-    return true;
+    keepSources = true;
+    size_t written = 0;
+    for (const auto &item : prepared) {
+        if (!writeFile(item.overlay, item.bytes)) {
+            error = "Couldn't write " + item.overlay.filename().string() + " to the overlay.";
+            break;
+        }
+        ++written;
+    }
+    if (written == prepared.size() && finish(error)) return true;
+
+    bool restored = true;
+    while (written) {
+        const auto &item = prepared[--written];
+        bool ok = item.existed ? writeFile(item.overlay, item.previous) : removeRegularFile(item.overlay);
+        restored = restored && ok;
+    }
+    std::string ignored;
+    if (restored && writeState(paths, previous, ignored)) {
+        removeNewBackups();
+        keepSources = false;
+        error += " The previous overlay was restored.";
+    } else {
+        error += " Rollback was incomplete. Chablis kept the recovery records. Use Restore All Assets to restore the originals.";
+    }
+    return false;
+}
+
+bool replaceAsset(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error) {
+    bool keepSources;
+    return replaceAssets(paths, {{apkPath, source.string()}}, [](std::string &) { return true; }, keepSources, error);
 }
 
 bool removeReplacement(const Paths &paths, const std::string &apkPath, std::string &error) {

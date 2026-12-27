@@ -43,7 +43,7 @@ $(PROGRAM): $(LIB_OBJS) $(OBJ)/main.o $(GUI_OBJS)
 	$(CXX) $^ $$(pkg-config --libs glfw3 gl) -pthread -ldl -lm -o $@
 
 test: $(TEST_PROGRAM)
-	$(TEST_PROGRAM)
+	CHABLIS_ASSETS=$${CHABLIS_ASSETS:-"$(CURDIR)/assets"} $(TEST_PROGRAM)
 
 $(TEST_PROGRAM): $(LIB_OBJS) $(TEST_OBJS) $(OBJ)/gui/audio.o $(OBJ)/gui/sound_library.o
 	$(CXX) $^ -o $@ -pthread -ldl -lm

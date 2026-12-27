@@ -1,10 +1,33 @@
 #include "ktx.h"
 
+#include <algorithm>
+#include <cstdlib>
+#include <limits>
+
+namespace {
+// PNG inflate can grow its buffer independently of the declared dimensions.
+// Bound stb's allocations for each decode, including calls from GUI previews.
+thread_local size_t imageAllocationLimit = 256u << 20;
+void *allocateImage(size_t size) {
+    return size <= imageAllocationLimit ? std::malloc(size) : nullptr;
+}
+void *resizeImageAllocation(void *data, size_t size) {
+    return size <= imageAllocationLimit ? std::realloc(data, size) : nullptr;
+}
+struct ImageAllocationLimit {
+    explicit ImageAllocationLimit(size_t limit) : previous(imageAllocationLimit) { imageAllocationLimit = limit; }
+    ~ImageAllocationLimit() { imageAllocationLimit = previous; }
+    size_t previous;
+};
+} // namespace
+
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_MAX_DIMENSIONS 16384
+#define STBI_MALLOC(size) allocateImage(size)
+#define STBI_REALLOC(data, size) resizeImageAllocation(data, size)
+#define STBI_FREE(data) std::free(data)
 #include "stb_image.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -155,10 +178,15 @@ bool decodeKtx(const std::string &k, Image &out) {
 }
 
 bool loadImage(const std::string &bytes, Image &out, int most) {
+    if (bytes.size() > size_t(std::numeric_limits<int>::max())) return false;
     int w, h, n;
     // Look at the size before unpacking: a small file can hold a huge picture.
     if (!stbi_info_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()), int(bytes.size()), &w, &h, &n)) return false;
     if (w < 1 || h < 1 || w > most || h > most || int64_t(w) * h > 8192 * 4096) return false;
+    // Leave room for 16-bit RGBA, pass filtering, and decoder scratch space.
+    size_t rawBudget = size_t(w) * h * 12 + (1u << 20);
+    size_t inputBudget = std::min(bytes.size(), size_t(64u << 20)) * 2;
+    ImageAllocationLimit limit(std::max(rawBudget, inputBudget));
     unsigned char *px = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()), int(bytes.size()), &w, &h, &n, 3);
     if (!px) return false;
     out = {w, h, std::vector<uint8_t>(px, px + size_t(w) * size_t(h) * 3)};

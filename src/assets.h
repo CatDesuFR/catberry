@@ -1,5 +1,6 @@
 #pragma once
 #include "paths.h"
+#include <functional>
 #include <string>
 #include <vector>
 struct AssetTarget { std::string id, title, about, apkPath; };
@@ -10,3 +11,11 @@ std::vector<AssetReplacement> loadReplacements(const Paths &paths);
 bool replaceAsset(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error);
 bool removeReplacement(const Paths &paths, const std::string &apkPath, std::string &error);
 bool removeAllAssets(const Paths &paths, std::string &error);
+
+bool loadReplacements(const Paths &paths, std::vector<AssetReplacement> &out, std::string &error);
+bool validTexture(const std::string &bytes);
+// Apply a group of replacements, then call finish to save the associated sky.
+// On failure, roll back to the previous overlay and keep recovery information
+// (and the supplied source files) if rollback itself fails.
+bool replaceAssets(const Paths &paths, const std::vector<AssetReplacement> &replacements,
+                   const std::function<bool(std::string &)> &finish, bool &keepSources, std::string &error);

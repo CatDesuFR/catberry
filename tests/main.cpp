@@ -13,6 +13,7 @@ int main() {
     testFlagSets();
     testFlagSettings();
     testAssets();
+    testPreset();
     testSoundLibrary();
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;

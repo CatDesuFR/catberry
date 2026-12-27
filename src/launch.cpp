@@ -5,6 +5,7 @@
 #include "sky.h"
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -40,6 +41,20 @@ bool soberRunning(bool *known) {
     return out.find(kApp) != std::string::npos;
 }
 
+OverlayLock::OverlayLock(const Paths &paths, std::string &error) {
+    std::error_code ec;
+    fs::create_directories(paths.data, ec);
+    fd_ = open(paths.data.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd_ >= 0 && flock(fd_, LOCK_EX | LOCK_NB) == 0) return;
+    if (fd_ >= 0) close(fd_);
+    fd_ = -1;
+    error = "Couldn't lock the Chablis data folder. Check that it is accessible and retry after any other Chablis action finishes.";
+}
+
+OverlayLock::~OverlayLock() {
+    if (fd_ >= 0) close(fd_);
+}
+
 bool applySettings(const Paths &paths, const Settings &s, std::vector<std::string> &notes, std::string &error) {
     std::error_code ec;
     std::string msg;
@@ -59,6 +74,8 @@ LaunchResult launch(const Paths &paths, const Settings &s, std::string &message)
         message = "Sober isn't installed. Chablis uses it to run Roblox on Linux. Install it with: flatpak install flathub org.vinegarhq.Sober";
         return LaunchResult::NoSober;
     }
+    OverlayLock lock(paths, message);
+    if (!lock) return LaunchResult::Failed;
     bool known = false, running = soberRunning(&known);
     if (!known) {
         message = "Couldn't check whether Roblox is open, so nothing was changed.";
@@ -78,7 +95,6 @@ LaunchResult launch(const Paths &paths, const Settings &s, std::string &message)
     return LaunchResult::Started;
 }
 
-namespace {
 bool blockedWhileRunning(std::string &message) {
     bool known = false, running = soberRunning(&known);
     if (!known) {
@@ -92,6 +108,7 @@ bool blockedWhileRunning(std::string &message) {
     return false;
 }
 
+namespace {
 bool restoreOverlay(const Paths &paths, std::string &message) {
     bool skyOk = removeSky(paths);
     bool texturesOk = removeAllAssets(paths, message);
@@ -106,7 +123,8 @@ bool restoreOverlay(const Paths &paths, std::string &message) {
 bool restoreAllAssets(const Paths &paths, std::string &message, bool *skyCleared) {
     message.clear();
     if (skyCleared) *skyCleared = false;
-    if (blockedWhileRunning(message) || !clearSavedSky(paths, message)) return false;
+    OverlayLock lock(paths, message);
+    if (!lock || blockedWhileRunning(message) || !clearSavedSky(paths, message)) return false;
     if (skyCleared) *skyCleared = true;
     if (!restoreOverlay(paths, message)) return false;
     message = "Restored the original sky and textures.";
@@ -115,7 +133,8 @@ bool restoreAllAssets(const Paths &paths, std::string &message, bool *skyCleared
 
 bool undoAll(const Paths &paths, std::string &message) {
     message.clear();
-    if (blockedWhileRunning(message)) return false;
+    OverlayLock lock(paths, message);
+    if (!lock || blockedWhileRunning(message)) return false;
     bool assetsOk = restoreOverlay(paths, message);
     // Only Chablis's own changes are undone; anything else set in Sober since then stays.
     Paths old = paths;
@@ -143,11 +162,13 @@ bool undoAll(const Paths &paths, std::string &message) {
 }
 
 bool replaceAssetSafely(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error) {
-    if (blockedWhileRunning(error)) return false;
+    OverlayLock lock(paths, error);
+    if (!lock || blockedWhileRunning(error)) return false;
     return replaceAsset(paths, apkPath, source, error);
 }
 
 bool removeReplacementSafely(const Paths &paths, const std::string &apkPath, std::string &error) {
-    if (blockedWhileRunning(error)) return false;
+    OverlayLock lock(paths, error);
+    if (!lock || blockedWhileRunning(error)) return false;
     return removeReplacement(paths, apkPath, error);
 }

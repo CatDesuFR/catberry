@@ -14,6 +14,7 @@ void testTheme();
 void testFlagSets();
 void testFlagSettings();
 void testAssets();
+void testPreset();
 void testSoundLibrary();
 
 inline std::string slurp(const fs::path &p) { std::string s; readFile(p, s); return s; }

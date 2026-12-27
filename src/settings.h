@@ -19,5 +19,8 @@ struct Settings {
 // `note`, if given, says what the user should know (a damaged file, flags left out).
 Settings loadSettings(const Paths &paths, std::string *note = nullptr);
 bool saveSettings(const Paths &paths, const Settings &settings);
+// Read or change just the saved sky without repairing or replacing unrelated keys.
+bool readSavedSky(const Paths &paths, std::string &sky, std::string &error);
+bool setSavedSky(const Paths &paths, const std::string &sky, std::string &error);
 // Clears only the saved sky so the next launch won't reapply it.
 bool clearSavedSky(const Paths &paths, std::string &error);

@@ -124,6 +124,38 @@ Image faceFromPanorama(const Image &pano, int face, int size) {
     return out;
 }
 
+bool skyFaceFiles(const fs::path &source, std::array<fs::path, 6> &files, std::string &message) {
+    std::error_code ec;
+    for (size_t i = 0; i < kFaces.size(); i++) {
+        // "sky_ft.png", "SkyboxFt.jpg", "ft.png": the name ends with the face.
+        fs::path found;
+        for (fs::directory_iterator it(source, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto &e = *it;
+            if (!e.is_regular_file(ec)) continue;
+            std::string stem = e.path().stem().string(), ext = e.path().extension().string();
+            for (auto *s : {&stem, &ext}) std::transform(s->begin(), s->end(), s->begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            bool picture = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm" || ext == ".img";
+            if (picture && stem.size() >= 2 && stem.compare(stem.size() - 2, 2, kFaces[i]) == 0) {
+                if (!found.empty()) {
+                    message = std::string("The sky folder has more than one picture for face ") + kFaces[i] + ".";
+                    return false;
+                }
+                found = e.path();
+            }
+        }
+        if (ec) {
+            message = "Couldn't read the sky folder.";
+            return false;
+        }
+        if (found.empty()) {
+            message = std::string("The sky folder has no picture ending in \"") + kFaces[size_t(i)] + "\". It needs six: ft, bk, lf, rt, up and dn.";
+            return false;
+        }
+        files[i] = found;
+    }
+    return true;
+}
+
 bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string &message) {
     std::error_code ec;
     std::string bytes;
@@ -137,19 +169,10 @@ bool loadFaces(const fs::path &source, std::array<Image, 6> &faces, std::string 
         for (int i = 0; i < 6; i++) faces[size_t(i)] = faceFromPanorama(pano, i, size);
         return true;
     }
-    for (int i = 0; i < 6; i++) {
-        // "sky_ft.png", "SkyboxFt.jpg", "ft.png": the name ends with the face.
-        fs::path found;
-        for (auto &e : fs::directory_iterator(source, ec)) {
-            std::string stem = e.path().stem().string(), ext = e.path().extension().string();
-            for (auto *s : {&stem, &ext}) std::transform(s->begin(), s->end(), s->begin(), [](unsigned char c) { return char(std::tolower(c)); });
-            bool picture = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm";
-            if (picture && stem.size() >= 2 && stem.compare(stem.size() - 2, 2, kFaces[size_t(i)]) == 0) found = e.path();
-        }
-        if (found.empty()) {
-            message = std::string("The sky folder has no picture ending in \"") + kFaces[size_t(i)] + "\". It needs six: ft, bk, lf, rt, up and dn.";
-            return false;
-        }
+    std::array<fs::path, 6> files;
+    if (!skyFaceFiles(source, files, message)) return false;
+    for (size_t i = 0; i < files.size(); i++) {
+        const auto &found = files[i];
         if (!readFile(found, bytes, 100u << 20) || !loadImage(bytes, faces[size_t(i)], 4096)) {
             message = "Couldn't open " + found.filename().string() + " as a picture. Use PNG or JPG, at most 4096 pixels wide.";
             return false;

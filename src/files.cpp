@@ -1,7 +1,6 @@
 #include "files.h"
 
 #include <fstream>
-#include <sstream>
 
 bool readFile(const fs::path &file, std::string &out, size_t limit) {
     std::error_code ec;
@@ -10,10 +9,11 @@ bool readFile(const fs::path &file, std::string &out, size_t limit) {
     if (ec || size > limit) return false;
     std::ifstream in(file, std::ios::binary);
     if (!in) return false;
-    std::ostringstream s;
-    if (size) s << in.rdbuf();
-    out = s.str();
-    return !in.bad();
+    std::string bytes(size, '\0');
+    if (size && !in.read(bytes.data(), std::streamsize(size))) return false;
+    if (in.peek() != std::char_traits<char>::eof() || in.bad()) return false;
+    out = std::move(bytes);
+    return true;
 }
 
 bool writeFile(const fs::path &file, const std::string &content) {
@@ -21,6 +21,8 @@ bool writeFile(const fs::path &file, const std::string &content) {
     fs::create_directories(file.parent_path(), ec);
     fs::path tmp = file;
     tmp += ".chablis-tmp";
+    auto tempStatus = fs::symlink_status(tmp, ec);
+    if (tempStatus.type() != fs::file_type::not_found && (ec || !fs::is_regular_file(tempStatus))) return false;
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out.write(content.data(), std::streamsize(content.size()));

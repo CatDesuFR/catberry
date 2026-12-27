@@ -8,6 +8,7 @@
 #include "../src/packs.h"
 #include "../src/process.h"
 #include "../src/share.h"
+#include "../src/preset.h"
 #include "../src/sky.h"
 #include "../src/theme.h"
 #include "../src/assets.h"
@@ -23,6 +24,7 @@
 #include <future>
 #include <initializer_list>
 #include <map>
+#include <memory>
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -59,7 +61,18 @@ struct LaunchDone { LaunchResult result = LaunchResult::Failed; std::string mess
 struct PackList { bool ok = false; std::vector<Pack> packs; std::string note; };
 struct PackRules { bool ok = false; Pack pack; std::vector<Rule> rules; std::vector<std::string> notes; std::string error = kOops; };
 struct SkyDone { std::string sky, error = kOops; };
-struct Picked { std::string path; bool sky = false, sound = false; std::string asset, error; };
+enum class PresetPick { None, Import, Export };
+struct Picked {
+    std::string path;
+    bool sky = false, sound = false;
+    std::string asset, error;
+    PresetPick preset = PresetPick::None;
+};
+struct PresetDone {
+    std::shared_ptr<UniversalPreset> preview;
+    bool ok = false;
+    std::string sky, message = kOops;
+};
 struct SoundDone { bool ok = false; std::string error = kOops; };
 std::future<Status> g_statusJob;
 std::future<LaunchDone> g_launchJob;
@@ -67,6 +80,9 @@ std::future<PackList> g_listJob;
 std::future<PackRules> g_rulesJob;
 std::future<SkyDone> g_skyJob;
 std::future<Picked> g_pickJob;
+std::future<PresetDone> g_presetJob;
+std::shared_ptr<UniversalPreset> g_presetPreview;
+bool g_presetApplying = false;
 std::future<SoundDone> g_soundJob;
 std::future<int> g_fleasionJob;
 Status g_status;
@@ -375,6 +391,25 @@ void pickAsset(const std::string &apkPath) {
         captureOutput({"sh", "-c", cmd + " 2>/dev/null"}, p.path);
         while (!p.path.empty() && (p.path.back() == '\n' || p.path.back() == '\r')) p.path.pop_back();
         return p;
+    });
+}
+
+void pickPreset(PresetPick action) {
+    g_pickJob = job([action] {
+        Picked picked;
+        picked.preset = action;
+        if (!captureOutputQuiet({"sh", "-c", "command -v kdialog || command -v zenity"})) {
+            picked.error = "Install KDialog or Zenity to choose a preset file.";
+            return picked;
+        }
+        const char *command = action == PresetPick::Export
+            ? "if command -v kdialog >/dev/null; then kdialog --getsavefilename \"$HOME/look.chablis-preset\"; "
+              "else zenity --file-selection --save --filename=\"$HOME/look.chablis-preset\"; fi"
+            : "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\"; "
+              "else zenity --file-selection --title='Open Universal Preset'; fi";
+        if (!captureOutput({"sh", "-c", std::string(command) + " 2>/dev/null"}, picked.path)) picked.path.clear();
+        while (!picked.path.empty() && (picked.path.back() == '\n' || picked.path.back() == '\r')) picked.path.pop_back();
+        return picked;
     });
 }
 
@@ -1019,6 +1054,32 @@ std::string changeLabel(const Change &c) {
 }
 
 void pageShare() {
+    beginCard("universal-preset");
+    ImGui::TextUnformatted("Universal Preset");
+    muted("Share your selected sky and supported texture replacements in one file. Only share pictures you have permission to share.");
+    ImGui::BeginDisabled(busy(g_pickJob) || busy(g_presetJob) || busy(g_launchJob) || busy(g_skyJob));
+    if (ImGui::Button("Export preset")) pickPreset(PresetPick::Export);
+    ImGui::SameLine();
+    if (ImGui::Button("Open preset")) pickPreset(PresetPick::Import);
+    if (g_presetPreview) {
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", g_presetPreview->summary().c_str());
+        muted("Applying saves the sky choice and replaces the textures listed here. Close Roblox first.");
+        if (primary("Apply preset")) {
+            g_presetApplying = true;
+            g_presetJob = job([preset = g_presetPreview] {
+                PresetDone done;
+                done.ok = preset->apply(g_paths, done.sky, done.message);
+                return done;
+            });
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel preview")) g_presetPreview.reset();
+    }
+    ImGui::EndDisabled();
+    if (busy(g_presetJob)) muted(g_presetApplying ? "Applying preset..." : "Working on preset...");
+    endCard();
+
     beginCard("export");
     ImGui::TextUnformatted("Share your settings");
     muted("Copies one string with your flags, frame rate cap, built-in sky and built-in theme. No pictures, folders or account details.");
@@ -1163,6 +1224,7 @@ void settingsPage(float width, float height) {
 
     // Each page keeps its own scroll position when switching sections.
     if (ImGui::BeginChild(kPages[g_page], {}, ImGuiChildFlags_NavFlattened)) {
+        ImGui::BeginDisabled(g_presetApplying);
         switch (g_page) {
         case Launcher: pageLauncher(); break;
         case Mods: pageMods(); break;
@@ -1173,6 +1235,7 @@ void settingsPage(float width, float height) {
         case Share: pageShare(); break;
         case About: pageAbout(); break;
         }
+        ImGui::EndDisabled();
     }
     ImGui::EndChild();
     ImGui::EndChild();
@@ -1203,14 +1266,14 @@ void settingsFooter(float height) {
     float launchWidth = std::max(ImGui::CalcTextSize("Save and Launch").x, ImGui::CalcTextSize("Starting...").x)
                         + style.FramePadding.x * 2 + px(12);
     ImGui::SetCursorPos({width - padding - discardWidth - saveWidth - launchWidth - gap * 2, y});
-    ImGui::BeginDisabled(!dirty);
+    ImGui::BeginDisabled(!dirty || g_presetApplying);
     if (ImGui::Button("Discard", {discardWidth, 0})) g_edit = g_saved;
     ImGui::SameLine();
     if (ImGui::Button("Save", {saveWidth, 0}) && save())
         toast(g_status.running ? "Saved. It takes effect the next time Roblox starts." : "Saved.");
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(busy(g_launchJob));
+    ImGui::BeginDisabled(busy(g_launchJob) || g_presetApplying);
     if (primary(busy(g_launchJob) ? "Starting...###launch" : "Save and Launch###launch", {launchWidth, 0}) && save()) startLaunch();
     ImGui::EndDisabled();
 }
@@ -1258,11 +1321,39 @@ void collect() {
             toast("Sky chosen. Save to keep it.");
         }
     }
+    PresetDone preset;
+    if (take(g_presetJob, preset)) {
+        if (g_presetApplying) {
+            g_presetApplying = false;
+            g_replRead = false;
+            if (preset.ok) {
+                g_saved.sky = g_edit.sky = preset.sky;
+                g_presetPreview.reset();
+            }
+        }
+        if (preset.preview) g_presetPreview = std::move(preset.preview);
+        if (!preset.message.empty()) toast(preset.message, !preset.ok);
+    }
     Picked p;
     if (take(g_pickJob, p) && !p.error.empty()) toast(p.error, true);
     if (!p.path.empty()) {
         std::string error;
-        if (p.sound) {
+        if (p.preset == PresetPick::Import) {
+            g_presetPreview.reset();
+            g_presetJob = job([file = fs::path(p.path)] {
+                PresetDone done;
+                auto preview = std::make_shared<UniversalPreset>();
+                if (preview->read(file, done.message)) done.preview = std::move(preview);
+                return done;
+            });
+        } else if (p.preset == PresetPick::Export) {
+            g_presetJob = job([file = fs::path(p.path), sky = g_edit.sky] {
+                PresetDone done;
+                done.ok = exportPreset(g_paths, sky, file, done.message);
+                if (done.ok) done.message = "Universal Preset exported.";
+                return done;
+            });
+        } else if (p.sound) {
             g_soundJob = job([source = fs::path(p.path)] {
                 SoundDone d;
                 d.ok = importSound(g_paths, source, d.error);
@@ -1345,7 +1436,7 @@ void appFrame() {
 
 bool appBusy() {
     return busy(g_launchJob) || busy(g_listJob) || busy(g_rulesJob) || busy(g_skyJob) ||
-           busy(g_fleasionJob) || busy(g_soundJob) || (!g_statusKnown && busy(g_statusJob));
+           busy(g_fleasionJob) || busy(g_soundJob) || busy(g_presetJob) || (!g_statusKnown && busy(g_statusJob));
 }
 void appSetMinimized(bool minimized) { g_minimized = minimized; }
 void appShutdown() {
@@ -1353,6 +1444,7 @@ void appShutdown() {
     if (busy(g_launchJob)) g_launchJob.wait();
     if (busy(g_skyJob)) g_skyJob.wait();
     if (busy(g_soundJob)) g_soundJob.wait();
+    if (busy(g_presetJob)) g_presetJob.wait();
     songShutdown();
     for (auto &[file, tex] : g_pictures) if (tex) platformFreeTexture(tex);
     g_pictures.clear();

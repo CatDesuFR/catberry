@@ -21,3 +21,19 @@ bool restoreAllAssets(const Paths &paths, std::string &message, bool *skyCleared
 // checked, so Chablis never changes Sober's files mid-game.
 bool replaceAssetSafely(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error);
 bool removeReplacementSafely(const Paths &paths, const std::string &apkPath, std::string &error);
+
+// Serialize changes to the overlay made by separate Chablis processes.
+class OverlayLock {
+public:
+    OverlayLock(const Paths &paths, std::string &error);
+    ~OverlayLock();
+    OverlayLock(const OverlayLock &) = delete;
+    OverlayLock &operator=(const OverlayLock &) = delete;
+    explicit operator bool() const { return fd_ >= 0; }
+
+private:
+    int fd_ = -1;
+};
+
+// Refuse changes if Roblox is open or its status is unavailable.
+bool blockedWhileRunning(std::string &message);

@@ -1,6 +1,7 @@
 #include "cli.h"
 
 #include "launch.h"
+#include "preset.h"
 #include "share.h"
 #include "sky.h"
 #include "theme.h"
@@ -24,6 +25,9 @@ const char *kHelp = R"(chablis: launch Roblox your way (on Linux, through Sober)
   chablis theme NAME|FILE.css    choose a theme
   chablis export                 print your settings as a string
   chablis import STRING [--yes]  use someone's settings, after you pick which
+  chablis preset-export FILE     save a Universal Preset
+  chablis preset-import FILE [--yes]
+                                 preview and apply a Universal Preset
   chablis restore-assets         restore all Chablis sky and texture changes
   chablis undo                   put Sober back as it was before Chablis
 
@@ -58,6 +62,29 @@ int runCommand(const Paths &paths, const std::vector<std::string> &args, std::is
         if (n != 0) return usage("restore-assets");
         std::string message;
         return restoreAllAssets(paths, message) ? (out << message << "\n", 0) : fail(message);
+    }
+
+    if (cmd == "preset-export") {
+        if (n != 1) return usage("preset-export FILE");
+        std::string sky, error;
+        if (!readSavedSky(paths, sky, error) || !exportPreset(paths, sky, args[1], error)) return fail(error);
+        out << "Universal Preset exported.\n";
+        return 0;
+    }
+    if (cmd == "preset-import") {
+        if (n != 1 && (n != 2 || args[2] != "--yes")) return usage("preset-import FILE [--yes]");
+        UniversalPreset preset;
+        std::string sky, message;
+        if (!preset.read(args[1], message)) return fail(message);
+        out << preset.summary() << "\n";
+        if (n == 1) {
+            out << "Apply this preset? [y/N] " << std::flush;
+            std::string answer;
+            if (!std::getline(in, answer) || (answer != "y" && answer != "Y")) return 0;
+        }
+        if (!preset.apply(paths, sky, message)) return fail(message);
+        out << message << "\n";
+        return 0;
     }
 
     std::string error, heads;
