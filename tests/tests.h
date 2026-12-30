@@ -20,5 +20,6 @@ void testSoundLibrary();
 void testPlaceSounds();
 void testPrivateGate();
 void testCrypto();
+void testAccounts();
 
 inline std::string slurp(const fs::path &p) { std::string s; readFile(p, s); return s; }

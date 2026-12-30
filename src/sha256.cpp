@@ -38,7 +38,7 @@ void processBlock(const unsigned char *p, uint32_t h[8]) {
 }
 } // namespace
 
-std::string sha256Hex(const std::string &data) {
+std::string sha256Raw(const std::string &data) {
     uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     std::string msg = data;
     uint64_t bits = uint64_t(data.size()) * 8;
@@ -47,10 +47,20 @@ std::string sha256Hex(const std::string &data) {
     for (int i = 7; i >= 0; i--) msg.push_back(static_cast<char>((bits >> (i * 8)) & 0xff));
     for (size_t i = 0; i < msg.size(); i += 64)
         processBlock(reinterpret_cast<const unsigned char *>(msg.data() + i), h);
+    std::string out;
+    out.reserve(32);
+    for (int i = 0; i < 8; i++)
+        for (int j = 3; j >= 0; j--) out.push_back(static_cast<char>((h[i] >> (j * 8)) & 0xff));
+    return out;
+}
+
+std::string sha256Hex(const std::string &data) {
     static const char *hex = "0123456789abcdef";
     std::string out;
     out.reserve(64);
-    for (int i = 0; i < 8; i++)
-        for (int j = 7; j >= 0; j--) out.push_back(hex[(h[i] >> (j * 4)) & 0xf]);
+    for (unsigned char c : sha256Raw(data)) {
+        out.push_back(hex[c >> 4]);
+        out.push_back(hex[c & 0xf]);
+    }
     return out;
 }

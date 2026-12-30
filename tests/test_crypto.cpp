@@ -2,6 +2,7 @@
 // seals the private build's licensed content so the binary alone can't yield it.
 #include "test.h"
 #include "../src/chacha20.h"
+#include "../src/pbkdf2.h"
 #include "../src/privatevault.h"
 
 #include <string>
@@ -66,4 +67,12 @@ void testCrypto() {
     std::string loose;
     CHECK(vaultOpen(sealed, "  chablis-ruzdk-hbmx4-gdn3p  ", loose));
     CHECK(loose == skyFile);
+
+    // ---- PBKDF2-HMAC-SHA256 (RFC 7914 §11) ----
+    CHECK(hex(pbkdf2Sha256("passwd", "salt", 1, 64)) ==
+          "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
+          "49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783");
+    CHECK(hex(pbkdf2Sha256("Password", "NaCl", 80000, 64)) ==
+          "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56"
+          "a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d");
 }

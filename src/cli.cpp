@@ -1,5 +1,6 @@
 #include "cli.h"
 
+#include "accounts.h"
 #include "launch.h"
 #include "preset.h"
 #include "share.h"
@@ -8,6 +9,8 @@
 #include "build-stamp.h"
 
 #include <sstream>
+#include <termios.h>
+#include <unistd.h>
 
 namespace {
 const char *kHelp = R"(chablis: launch Roblox your way (on Linux, through Sober)
@@ -26,6 +29,10 @@ const char *kHelp = R"(chablis: launch Roblox your way (on Linux, through Sober)
   chablis theme NAME|FILE.css    choose a theme
   chablis export                 print your settings as a string
   chablis import STRING [--yes]  use someone's settings, after you pick which
+  chablis register USERNAME      make a local account (asks for a password)
+  chablis login USERNAME         sign in on this machine (asks for the password)
+  chablis logout                 sign out
+  chablis whoami                 show who's signed in
   chablis preset-export FILE     save a Universal Preset
   chablis preset-import FILE [--yes]
                                  preview and apply a Universal Preset
@@ -44,6 +51,28 @@ std::string label(const std::string &key) {
     return key.rfind("flag:", 0) == 0 ? key.substr(5) : key;
 }
 std::string shown(const std::string &v) { return v.empty() ? "(not set)" : v; }
+
+// Reads a line as a password. When the input is a real terminal, echo is turned
+// off so the password isn't shown or left on screen; otherwise (a pipe, a test)
+// it just reads the line. Prompting beats taking the password as an argument,
+// which would leak into shell history and the process list.
+std::string readSecret(std::istream &in, std::ostream &out, const char *prompt) {
+    out << prompt << std::flush;
+    termios saved{};
+    bool hushed = false;
+    if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &saved) == 0) {
+        termios quiet = saved;
+        quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+        hushed = tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet) == 0;
+    }
+    std::string line;
+    std::getline(in, line);
+    if (hushed) {
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved);
+        out << "\n";
+    }
+    return line;
+}
 } // namespace
 
 int runCommand(const Paths &paths, const std::vector<std::string> &args, std::istream &in, std::ostream &out,
@@ -56,6 +85,36 @@ int runCommand(const Paths &paths, const std::vector<std::string> &args, std::is
     if (cmd == "--help" || cmd == "-h" || cmd == "help") { out << kHelp; return 0; }
     if (cmd == "-v" || cmd == "-V" || cmd == "--version") {
         out << "Chablis " CHABLIS_VERSION "\nBuild " CHABLIS_BUILD "\n";
+        return 0;
+    }
+
+    if (cmd == "register") {
+        if (n != 1) return usage("register USERNAME");
+        std::string pw = readSecret(in, out, "New password: ");
+        if (readSecret(in, out, "Confirm password: ") != pw) return fail("The passwords don't match.");
+        std::string error;
+        if (!registerAccount(paths, args[1], pw, error)) return fail(error);
+        out << "Account created for " << args[1] << ". Sign in with: chablis login " << args[1] << "\n";
+        return 0;
+    }
+    if (cmd == "login") {
+        if (n != 1) return usage("login USERNAME");
+        std::string error;
+        if (!loginAccount(paths, args[1], readSecret(in, out, "Password: "), error)) return fail(error);
+        out << "Signed in as " << args[1] << ".\n";
+        return 0;
+    }
+    if (cmd == "logout") {
+        if (n != 0) return usage("logout");
+        std::string who = currentUser(paths);
+        logout(paths);
+        out << (who.empty() ? "Nobody was signed in." : "Signed out " + who + ".") << "\n";
+        return 0;
+    }
+    if (cmd == "whoami") {
+        if (n != 0) return usage("whoami");
+        std::string who = currentUser(paths);
+        out << (who.empty() ? "Not signed in." : who) << "\n";
         return 0;
     }
 

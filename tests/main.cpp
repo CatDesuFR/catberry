@@ -19,6 +19,7 @@ int main() {
     testPlaceSounds();
     testPrivateGate();
     testCrypto();
+    testAccounts();
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;
 }
