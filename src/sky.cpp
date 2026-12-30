@@ -2,6 +2,9 @@
 
 #include "json.hpp"
 #include "zip.h"
+#ifdef CHABLIS_PRIVATE
+#include "privategate.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -42,13 +45,17 @@ std::vector<fs::path> assetFolders() {
 }
 const std::pair<const char *, const char *> kSkies[] = {
     {"vineyard-sunset", "Vineyard Sunset"}, {"morning-mist", "Morning Mist"}, {"harvest-moon", "Harvest Moon"},
-    {"northern-lights", "Northern Lights"}, {"clear-day", "Clear Day"}};
+    {"northern-lights", "Northern Lights"}, {"clear-day", "Clear Day"},
+    {"poly-haven-sunrise", "Mountain Sunrise"}, {"poly-haven-clouds", "Partly Cloudy"}};
 
 fs::path kept(const Paths &p) { return p.backups() / "sky"; }
 bool ours(const Paths &p) { std::error_code ec; return fs::exists(stateFile(p), ec); }
 
 // The folder or picture a sky is made from; empty if there is none.
 fs::path sourceOf(const std::string &sky) {
+#ifdef CHABLIS_PRIVATE
+    if (const auto *entry = findPrivateSky(sky)) return privateSkyFolder(*entry);
+#endif
     if (sky.rfind("folder:", 0) == 0) return sky.substr(7);
     if (sky.rfind("image:", 0) == 0) return sky.substr(6);
     if (sky.rfind("builtin:", 0) == 0)
@@ -76,6 +83,32 @@ std::string sourceMark(const std::string &sky) {
 std::string safeDump(const json &j) { return j.dump(-1, ' ', false, json::error_handler_t::replace) + "\n"; }
 json stateOf(const std::string &sky, const std::string &apk) { return {{"sky", sky}, {"apk", apk}, {"source", sourceMark(sky)}}; }
 } // namespace
+
+#ifdef CHABLIS_PRIVATE
+const std::array<PrivateSky, 3> kPrivateSkies = {{
+    {"private:66mods-world-cup", "World Cup Stadium", "66mods-world-cup/stadium"},
+    {"private:66mods-magic-redux-crystal", "Magic Redux Crystal", "66mods-magic-redux/crystal"},
+    {"private:66mods-rivals-noir", "Rivals Noir", "66mods-rivals-noir/noir"},
+}};
+
+const PrivateSky *findPrivateSky(const std::string &id) {
+    for (const auto &sky : kPrivateSkies)
+        if (id == sky.id) return &sky;
+    return nullptr;
+}
+
+fs::path privateAssetFolder() {
+    std::error_code ec;
+    const auto exe = fs::read_symlink("/proc/self/exe", ec);
+    if (ec) return {};
+    return exe.parent_path() / "private-assets";
+}
+
+fs::path privateSkyFolder(const PrivateSky &sky) {
+    const auto root = privateAssetFolder();
+    return root.empty() ? fs::path{} : root / sky.folder;
+}
+#endif
 
 fs::path assetFile(const std::string &name) {
     std::error_code ec;
@@ -211,6 +244,9 @@ bool removeSky(const Paths &p) {
 
 bool skyOutdated(const Paths &p, const std::string &sky) {
     if (sky.empty()) return ours(p);
+#ifdef CHABLIS_PRIVATE
+    if (findPrivateSky(sky) && !privateUnlocked(p)) return true;
+#endif
     std::string text;
     if (!applied(p) || !readFile(stateFile(p), text)) return true;
     return text != safeDump(stateOf(sky, apkMark(p)));
@@ -218,6 +254,16 @@ bool skyOutdated(const Paths &p, const std::string &sky) {
 
 SkyResult applySky(const Paths &p, const std::string &sky, std::string &message) {
     message.clear();
+#ifdef CHABLIS_PRIVATE
+    if (findPrivateSky(sky) && !privateUnlocked(p)) {
+        if (!removeSky(p)) {
+            message = "Couldn't restore the sky after private access was locked.";
+            return SkyResult::Failed;
+        }
+        message = "Unlock the Private page to use the selected 66 Mods sky.";
+        return SkyResult::BadImage;
+    }
+#endif
     if (sky.empty()) {
         if (!removeSky(p)) {
             message = "Couldn't put back the sky that was there before Chablis.";

@@ -1,6 +1,6 @@
 # Where Chablis's files come from
 
-Everything here is original work made for Chablis, under the same licence as Chablis.
+Chablis originals use the same licence as Chablis. The third-party assets below are CC0.
 
 | File | Made by | How |
 | --- | --- | --- |
@@ -18,3 +18,9 @@ Everything here is original work made for Chablis, under the same licence as Cha
 | `sounds/lose.wav` | CatDesuFR | Made by `scripts/make-sounds.py` |
 
 Community packs are not part of Chablis. They are downloaded from their creators' pages when you pick them.
+
+| Files | Source and licence |
+| --- | --- |
+| `skies/poly-haven-sunrise` | [Kloppenheim 06 (Pure Sky)](https://polyhaven.com/a/kloppenheim_06_puresky), Poly Haven, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Converted to six JPEG faces. |
+| `skies/poly-haven-clouds` | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), Poly Haven, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Converted to six JPEG faces. |
+| `sounds/impactMetal_light_001.wav`, `sounds/impactPunch_heavy_004.wav`, `sounds/impactPunch_medium_001.wav` | [Impact Sounds](https://kenney.nl/assets/impact-sounds), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Converted to WAV. |

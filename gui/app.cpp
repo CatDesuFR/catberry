@@ -5,10 +5,12 @@
 #include "sound_library.h"
 #include "../src/fetch.h"
 #include "../src/launch.h"
+#include "../src/build_slots.h"
 #include "../src/packs.h"
 #include "../src/process.h"
 #include "../src/share.h"
 #include "../src/preset.h"
+#include "../src/place_sounds.h"
 #include "../src/sky.h"
 #include "../src/theme.h"
 #include "../src/assets.h"
@@ -46,11 +48,11 @@ const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sound
 #endif
 };
 const char *kPageAbout[kPageCount] = {
-    "Check Sober and choose what happens when you leave a game.",
+    "Choose a saved build, review launch changes, or restore Sober.",
     "Change the default sky, replace textures, and browse community packs.",
     "Tune Roblox graphics with presets and custom FastFlags.",
     "Set the frame rate cap Roblox uses across games.",
-    "Import and preview your own sounds.",
+    "Preview your sounds and set up hit sounds for Roblox places you edit.",
     "Choose a built-in theme or load your own CSS.",
     "Export a settings string or review changes before importing one.",
     "Find version details, project links, and restore options.",
@@ -74,7 +76,7 @@ void muted(const std::string &text);
 
 // Work that would stall the window runs on its own thread; results come back here.
 const char *kOops = "Something went wrong. Try again.";
-struct Status { bool installed = false, running = false; };
+struct Status { bool installed = false, running = false, runningKnown = false; };
 struct LaunchDone { LaunchResult result = LaunchResult::Failed; std::string message = kOops; };
 struct PackList { bool ok = false; std::vector<Pack> packs; std::string note; };
 struct PackRules { bool ok = false; Pack pack; std::vector<Rule> rules; std::vector<std::string> notes; std::string error = kOops; };
@@ -91,6 +93,14 @@ struct PresetDone {
     bool ok = false;
     std::string sky, message = kOops;
 };
+struct SlotDone {
+    int index = 0;
+    bool ok = false;
+    bool saved = false;
+    bool applied = false;
+    std::shared_ptr<BuildSlot> build;
+    std::string sky, message = kOops;
+};
 struct SoundDone { bool ok = false; std::string error = kOops; };
 std::future<Status> g_statusJob;
 std::future<LaunchDone> g_launchJob;
@@ -100,6 +110,12 @@ std::future<SkyDone> g_skyJob;
 std::future<Picked> g_pickJob;
 std::future<PresetDone> g_presetJob;
 std::shared_ptr<UniversalPreset> g_presetPreview;
+std::future<SlotDone> g_slotJob;
+std::array<std::string, kBuildSlots> g_slotNames;
+int g_slotIndex = 0;
+char g_buildName[81] = {};
+std::string g_buildSound, g_buildPlace;
+std::shared_ptr<BuildSlot> g_launchBuild;
 bool g_presetApplying = false;
 std::future<SoundDone> g_soundJob;
 std::future<int> g_fleasionJob;
@@ -116,16 +132,31 @@ char g_search[80] = "", g_flagText[16384] = "", g_setName[41] = "";
 FlagSets g_flagSets;
 bool g_flagSetsRead = false;
 std::vector<AssetReplacement> g_repl;
+std::string g_replError;
 bool g_replRead = false;
 std::vector<fs::path> g_soundNames;
 std::string g_soundListError;
 bool g_soundsRead = false;
+PlaceSounds g_placeSounds;
+int g_placeChoice = -1;
+char g_placeName[256] = "", g_placeId[128] = "", g_hitAssetId[128] = "";
+std::string g_placeError;
+bool g_placesRead = false, g_placesReady = false;
 std::string g_setToDelete;
 std::string g_import(kMaxString + 1, '\0');
 std::vector<Change> g_changes;
 std::vector<std::string> g_importNotes;
 std::string g_importError;
 std::map<std::string, ImTextureID> g_pictures;
+struct SkyPreview {
+    std::array<Image, 6> faces;
+    std::string source, error;
+};
+std::future<SkyPreview> g_previewJob;
+SkyPreview g_preview;
+std::string g_librarySky;
+ImTextureID g_previewTexture = 0;
+float g_skyYaw = 0, g_skyPitch = 0;
 
 template <class T> bool busy(const std::future<T> &f) { return f.valid(); }
 template <class T> bool take(std::future<T> &f, T &out) {
@@ -368,18 +399,24 @@ ImTextureID picture(const fs::path &file, int w, int h) {
     return g_pictures[key] = tex;
 }
 
-fs::path skyFace(const std::string &sky) {
-    fs::path folder;
+fs::path skySource(const std::string &sky) {
+#ifdef CHABLIS_PRIVATE
+    if (const auto *entry = findPrivateSky(sky)) return privateSkyFolder(*entry);
+#endif
     if (sky.rfind("image:", 0) == 0) return sky.substr(6);
-    if (sky.rfind("folder:", 0) == 0) folder = sky.substr(7);
-    for (auto &b : builtinSkies()) if (sky == "builtin:" + b.id) folder = b.folder;
-    std::error_code ec;
-    for (auto &e : fs::directory_iterator(folder, ec)) {
-        std::string stem = e.path().stem().string();
-        std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        if (stem.size() >= 2 && stem.compare(stem.size() - 2, 2, "ft") == 0) return e.path();
-    }
+    if (sky.rfind("folder:", 0) == 0) return sky.substr(7);
+    for (const auto &builtin : builtinSkies())
+        if (sky == "builtin:" + builtin.id) return builtin.folder;
     return {};
+}
+
+fs::path skyFace(const std::string &sky) {
+    auto source = skySource(sky);
+    std::error_code ec;
+    if (!fs::is_directory(source, ec)) return source;
+    std::array<fs::path, 6> faces;
+    std::string error;
+    return skyFaceFiles(source, faces, error) ? faces[0] : fs::path{};
 }
 
 void openOutside(const std::string &what) {
@@ -460,12 +497,12 @@ bool save() {
     g_saved = g_edit;
     return true;
 }
-void startLaunch() {
+void startLaunch(std::shared_ptr<BuildSlot> build = {}) {
     if (busy(g_launchJob)) return;
-    g_launchJob = job([s = g_saved] {
+    g_launchJob = job([s = g_saved, build = std::move(build)] {
         LaunchDone d;
         d.message.clear();
-        d.result = launch(g_paths, s, d.message);
+        d.result = launch(g_paths, s, d.message, build ? &build->look : nullptr);
         return d;
     });
 }
@@ -479,6 +516,191 @@ bool switchCard(const char *title, const char *about, bool *on) {
     return hit;
 }
 
+bool changingAssets() {
+    return busy(g_launchJob) || busy(g_pickJob) || busy(g_skyJob) || busy(g_slotJob) || busy(g_presetJob);
+}
+
+std::string skyTitle(const std::string &sky) {
+    if (sky.empty()) return "Roblox default";
+    for (const auto &builtin : builtinSkies())
+        if (sky == "builtin:" + builtin.id) return builtin.title;
+#ifdef CHABLIS_PRIVATE
+    if (const auto *entry = findPrivateSky(sky)) return entry->title;
+#endif
+    return "Custom sky";
+}
+
+const std::pair<const char *, const char *> kStarterSounds[] = {
+    {"hit", "Hit"}, {"headshot", "Headshot"}, {"kill", "Kill"}, {"click", "Click"},
+    {"win", "Win"}, {"lose", "Lose"}, {"impactMetal_light_001", "Light metal hit"},
+    {"impactPunch_heavy_004", "Heavy punch"}, {"impactPunch_medium_001", "Medium punch"}
+};
+
+#ifdef CHABLIS_PRIVATE
+const std::pair<const char *, const char *> kWorldCupSounds[] = {
+    {"headshot_basketball_hard_hit.wav", "Basketball headshot"},
+    {"body_hit_punch_quick.wav", "Punch body hit"},
+};
+#endif
+
+std::string soundLabel(const std::string &sound) {
+    if (sound.compare(0, 6, "local:") == 0) return sound.substr(6);
+    for (const auto &[id, title] : kStarterSounds)
+        if (sound == std::string("starter:") + id) return title;
+#ifdef CHABLIS_PRIVATE
+    for (const auto &[id, title] : kWorldCupSounds)
+        if (sound == std::string("private:") + id) return privateUnlocked(g_paths) ? title : "Private sound (locked)";
+#endif
+    return sound.empty() ? "None" : "Unavailable sound";
+}
+
+fs::path buildSoundFile(const std::string &sound) {
+    if (sound.compare(0, 6, "local:") == 0) return librarySoundPath(g_paths, sound.substr(6));
+    for (const auto &[id, title] : kStarterSounds)
+        if (sound == std::string("starter:") + id) return assetFile("sounds/" + std::string(id) + ".wav");
+#ifdef CHABLIS_PRIVATE
+    if (sound.compare(0, 8, "private:") == 0 && privateUnlocked(g_paths))
+        for (const auto &[id, title] : kWorldCupSounds)
+            if (sound == std::string("private:") + id) {
+                const auto folder = privateAssetFolder();
+                if (!folder.empty()) return folder / "66mods-world-cup" / "sounds" / id;
+            }
+#endif
+    return {};
+}
+
+void previewBuildSound(const std::string &sound) {
+    const auto file = buildSoundFile(sound);
+    if (file.empty() || !songPlay(file.string())) toast("Couldn't preview that sound. Check that the library copy and an audio device are available.", true);
+}
+
+void showSoundAndPlace(const std::string &sound, const std::string &place) {
+    ImGui::TextWrapped("Sound reference: %s", soundLabel(sound).c_str());
+    if (!sound.empty()) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Play")) previewBuildSound(sound);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Stop")) songStop();
+    }
+    if (!place.empty()) {
+        PlaceSounds places;
+        std::string error;
+        if (loadPlaceSounds(g_paths, places, error)) {
+            const auto found = std::find_if(places.begin(), places.end(), [&](const auto &p) { return p.placeId == place; });
+            if (found != places.end()) {
+                ImGui::TextWrapped("Studio place: %s (%s)", found->name.c_str(), place.c_str());
+                return;
+            }
+        }
+        ImGui::Text("Studio place ID: %s", place.c_str());
+    }
+}
+
+void saveSelectedBuild() {
+    const int index = g_slotIndex;
+    BuildSlot build;
+    build.name = g_buildName;
+    build.sound = g_buildSound;
+    build.placeId = g_buildPlace;
+    g_slotJob = job([index, build = std::move(build), sky = g_edit.sky] {
+        SlotDone result;
+        result.index = index;
+        result.saved = true;
+        result.build = std::make_shared<BuildSlot>(build);
+        result.ok = saveBuildSlot(g_paths, index, build, sky, result.message);
+        if (result.ok) result.message = "Saved " + build.name + " to slot " + std::to_string(index + 1) + ".";
+        return result;
+    });
+}
+
+void readTextures() {
+    if (g_replRead) return;
+    g_replError.clear();
+    loadReplacements(g_paths, g_repl, g_replError);
+    g_replRead = true;
+}
+
+void pageBuilds() {
+    beginCard("my-build");
+    ImGui::TextUnformatted("My Build");
+    muted("Save the current default sky, supported UI textures and a sound reference to one of five slots on this device.");
+    ImGui::BeginDisabled(changingAssets());
+    const auto slotLabel = [](int index) {
+        return std::to_string(index + 1) + "  " + (g_slotNames[index].empty() ? "Empty" : g_slotNames[index]);
+    };
+    if (ImGui::BeginCombo("Build slot", slotLabel(g_slotIndex).c_str())) {
+        for (int i = 0; i < kBuildSlots; ++i) {
+            ImGui::PushID(i);
+            if (ImGui::Selectable(slotLabel(i).c_str(), i == g_slotIndex)) {
+                g_slotIndex = i;
+                std::snprintf(g_buildName, sizeof g_buildName, "%s", g_slotNames[i].c_str());
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::InputText("Build name", g_buildName, sizeof g_buildName);
+    if (ImGui::Button("Save current setup")) {
+        if (g_slotNames[g_slotIndex].empty()) saveSelectedBuild();
+        else ImGui::OpenPopup("Replace saved build");
+    }
+    if (ImGui::BeginPopupModal("Replace saved build", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("Replace the contents of slot %d with the current setup?", g_slotIndex + 1);
+        if (ImGui::Button("Replace slot")) { saveSelectedBuild(); ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_slotNames[g_slotIndex].empty());
+    if (ImGui::Button("Review saved build")) {
+        g_slotJob = job([index = g_slotIndex] {
+            SlotDone result;
+            result.index = index;
+            result.build = std::make_shared<BuildSlot>();
+            result.ok = readBuildSlot(g_paths, index, *result.build, result.message);
+            if (!result.ok && result.message.empty()) result.message = "That build slot is empty.";
+            return result;
+        });
+    }
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    ImGui::TextUnformatted("Current setup");
+    ImGui::TextWrapped("Sky: %s", skyTitle(g_edit.sky).c_str());
+    readTextures();
+    if (!g_replError.empty()) coloured(g_theme.warning, g_replError);
+    for (const auto &target : replaceableAssets())
+        if (std::any_of(g_repl.begin(), g_repl.end(), [&](const auto &r) { return target.apkPath == r.apkPath; }))
+            ImGui::BulletText("%s", target.title.c_str());
+    showSoundAndPlace(g_buildSound, g_buildPlace);
+    const std::string placeLabel = g_buildPlace.empty() ? "None" : g_buildPlace;
+    if (ImGui::BeginCombo("Studio place", placeLabel.c_str())) {
+        PlaceSounds places;
+        std::string placeError;
+        if (ImGui::Selectable("None", g_buildPlace.empty())) g_buildPlace.clear();
+        if (loadPlaceSounds(g_paths, places, placeError)) {
+            for (const auto &place : places) {
+                ImGui::PushID(place.placeId.c_str());
+                const auto label = place.name + " (" + place.placeId + ")";
+                if (ImGui::Selectable(label.c_str(), g_buildPlace == place.placeId)) g_buildPlace = place.placeId;
+                ImGui::PopID();
+            }
+            if (places.empty()) muted("Add a place you can edit on the Sounds page.");
+        } else {
+            coloured(g_theme.warning, placeError);
+        }
+        ImGui::EndCombo();
+    }
+    if (!g_buildSound.empty() || !g_buildPlace.empty()) {
+        if (ImGui::SmallButton("Clear sound and place")) { g_buildSound.clear(); g_buildPlace.clear(); }
+    }
+    if (ImGui::Button("Sky and texture library")) g_page = Mods;
+    ImGui::SameLine();
+    if (ImGui::Button("Sound library")) g_page = Sounds;
+    endCard();
+}
+
 void pageLauncher() {
     beginCard("sober");
     ImGui::TextUnformatted("Sober");
@@ -486,13 +708,13 @@ void pageLauncher() {
     else if (!g_status.installed) {
         coloured(g_theme.warning, "Not installed. Chablis uses Sober to run Roblox on Linux.");
         if (ImGui::Button("Get Sober")) openOutside("https://sober.vinegarhq.org/");
-    } else coloured(g_theme.good, g_status.running ? "Installed. Roblox is open: changes take effect the next time it starts." : "Installed and ready.");
+    } else if (!g_status.runningKnown) coloured(g_theme.warning, "Installed. Chablis couldn't check whether Roblox is open.");
+    else coloured(g_theme.good, g_status.running ? "Installed. Roblox is open." : "Installed and ready.");
     endCard();
+    pageBuilds();
     beginCard("launch-settings");
     ImGui::TextUnformatted("Launch settings");
-    std::string sky = g_edit.sky.empty() ? "Roblox default" : "Custom sky";
-    for (const auto &builtin : builtinSkies())
-        if (g_edit.sky == "builtin:" + builtin.id) sky = builtin.title;
+    std::string sky = skyTitle(g_edit.sky);
     if (ImGui::BeginTable("summary", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX)) {
         ImGui::TableNextColumn();
         muted("Frame rate cap");
@@ -507,19 +729,39 @@ void pageLauncher() {
     }
     endCard();
     switchCard("Close on leave", "Close Roblox when you leave a game, instead of showing Roblox's home page.", &g_edit.closeOnLeave);
-    beginCard("again");
-    ImGui::TextUnformatted("After Roblox updates");
-    muted("Chablis checks your sky every time you launch, and rebuilds it if Roblox changed. If Roblox stores its sky in a new way, you get the normal sky back.");
+    beginCard("restore-session");
+    ImGui::TextUnformatted("Stop and restore");
+    muted("Close Roblox in its own window, then restore Sober's original sky, textures, FastFlags and frame rate cap. Saved build slots stay available.");
+    ImGui::BeginDisabled(changingAssets());
+    if (ImGui::Button("Review restore")) ImGui::OpenPopup("Restore Sober");
+    if (ImGui::BeginPopupModal("Restore Sober", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("Restore the Sober changes tracked by Chablis? Launching a build later can apply them again.");
+        if (ImGui::Button("Restore originals")) {
+            std::string message;
+            const bool ok = undoAll(g_paths, message);
+            g_replRead = false;
+            toast(message, !ok);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::EndDisabled();
     endCard();
 }
 
-void skyTile(const std::string &sky, const std::string &title, float w) {
-    bool chosen = g_edit.sky == sky;
+void skyTile(const std::string &sky, const std::string &title, float w,
+             bool browse = false) {
+    bool chosen = (browse ? g_librarySky : g_edit.sky) == sky;
     float h = std::round(w * .56f);
     ImGui::PushID(sky.c_str());
     ImGui::BeginGroup();
     ImVec2 at = ImGui::GetCursorScreenPos(), to{at.x + w, at.y + h};
-    if (ImGui::InvisibleButton("pick", {w, h}, ImGuiButtonFlags_EnableNav)) g_edit.sky = sky;
+    if (ImGui::InvisibleButton("pick", {w, h}, ImGuiButtonFlags_EnableNav)) {
+        if (browse) g_librarySky = sky;
+        else g_edit.sky = sky;
+    }
     bool hot = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible);
     auto *d = ImGui::GetWindowDrawList();
     float r = std::min(g_theme.radius, 10.f) * g_scale;
@@ -533,10 +775,88 @@ void skyTile(const std::string &sky, const std::string &title, float w) {
     }
     if (chosen || hot) d->AddRect(at, to, chosen ? col(g_theme.accent) : col(g_theme.muted, .6f), r, 0, px(chosen ? 3 : 2));
     ImGui::PushStyleColor(ImGuiCol_Text, rgba(chosen ? g_theme.text : g_theme.muted));
-    ImGui::TextUnformatted((title + (chosen ? "  (chosen)" : "")).c_str());
+    ImGui::TextUnformatted((title + (g_edit.sky == sky ? "  (in build)" : "")).c_str());
     ImGui::PopStyleColor();
     ImGui::EndGroup();
     ImGui::PopID();
+}
+
+// Project a camera ray onto the same face axes used by faceFromPanorama.
+void updateSkyPreviewTexture() {
+    constexpr int width = 384, height = 216;
+    std::vector<unsigned char> pixels(width * height * 4, 255);
+    const float cy = std::cos(g_skyYaw), sy = std::sin(g_skyYaw);
+    const float cp = std::cos(g_skyPitch), sp = std::sin(g_skyPitch);
+    for (int row = 0; row < height; ++row) {
+        const float vertical = float(height - 2 * row - 1) / width;
+        for (int column = 0; column < width; ++column) {
+            const float horizontal = float(2 * column + 1 - width) / width;
+            const float forward = cp - vertical * sp;
+            const float x = horizontal * cy + forward * sy;
+            const float y = vertical * cp + sp;
+            const float z = forward * cy - horizontal * sy;
+            const float ax = std::abs(x), ay = std::abs(y), az = std::abs(z);
+            int face;
+            float u, v, depth;
+            if (az >= ax && az >= ay) {
+                face = z >= 0 ? 0 : 1;
+                u = z >= 0 ? x : -x; v = y; depth = az;
+            } else if (ax >= ay) {
+                face = x >= 0 ? 2 : 3;
+                u = x >= 0 ? -z : z; v = y; depth = ax;
+            } else {
+                face = y >= 0 ? 4 : 5;
+                u = z; v = y >= 0 ? x : -x; depth = ay;
+            }
+            const auto &image = g_preview.faces[face];
+            const int ix = std::clamp(int((u / depth + 1) * image.w / 2), 0, image.w - 1);
+            const int iy = std::clamp(int((1 - v / depth) * image.h / 2), 0, image.h - 1);
+            const auto from = image.rgb.begin() + (iy * image.w + ix) * 3;
+            std::copy_n(from, 3, pixels.begin() + (row * width + column) * 4);
+        }
+    }
+    if (g_previewTexture) platformFreeTexture(g_previewTexture);
+    g_previewTexture = platformTexture(pixels.data(), width, height);
+}
+
+void skyLibraryPreview(const std::string &sky) {
+    const auto source = skySource(sky).string();
+    if (source.empty()) {
+        muted("Roblox default sky");
+        return;
+    }
+    if (g_preview.source != source) {
+        if (!busy(g_previewJob)) g_previewJob = job([source] {
+            SkyPreview preview;
+            preview.source = source;
+            if (loadFaces(source, preview.faces, preview.error))
+                for (auto &face : preview.faces) face = resize(face, 384, 384);
+            return preview;
+        });
+        muted("Loading preview…");
+        return;
+    }
+    if (!g_preview.error.empty()) {
+        muted(g_preview.error);
+        return;
+    }
+    muted("Drag the preview to look around.");
+    ImGui::SameLine();
+    bool redraw = ImGui::SmallButton("Reset view");
+    if (redraw) g_skyYaw = g_skyPitch = 0;
+    const auto at = ImGui::GetCursorScreenPos();
+    const float width = std::min(px(480), ImGui::GetContentRegionAvail().x);
+    const float height = width * .5625f;
+    ImGui::InvisibleButton("sky-look", {width, height});
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0)) {
+        const auto delta = ImGui::GetIO().MouseDelta;
+        g_skyYaw = std::remainder(g_skyYaw - delta.x * .008f, 6.2831853f);
+        g_skyPitch = std::clamp(g_skyPitch + delta.y * .008f, -1.55f, 1.55f);
+        redraw = true;
+    }
+    if (redraw || !g_previewTexture) updateSkyPreviewTexture();
+    if (g_previewTexture)
+        ImGui::GetWindowDrawList()->AddImage(g_previewTexture, at, {at.x + width, at.y + height});
 }
 
 void askList() {
@@ -571,12 +891,18 @@ void pageMods() {
     muted("Shows in games that use Roblox's default sky. Games with their own sky, like RIVALS, keep it.");
     std::vector<std::pair<std::string, std::string>> tiles = {{"", "Roblox's own"}};
     for (auto &b : builtinSkies()) tiles.push_back({"builtin:" + b.id, b.title});
-    if (!g_edit.sky.empty() && g_edit.sky.rfind("builtin:", 0) != 0) tiles.push_back({g_edit.sky, "Yours"});
+    if (g_edit.sky.rfind("folder:", 0) == 0 || g_edit.sky.rfind("image:", 0) == 0)
+        tiles.push_back({g_edit.sky, "Yours"});
     float gap = ImGui::GetStyle().ItemSpacing.x, w = std::floor((ImGui::GetContentRegionAvail().x - gap * 3) / 4);
     for (size_t i = 0; i < tiles.size(); i++) {
         if (i % 4) ImGui::SameLine();
-        skyTile(tiles[i].first, tiles[i].second, w);
+        skyTile(tiles[i].first, tiles[i].second, w, true);
     }
+    if (ImGui::Button("Add selected sky to My Build")) {
+        g_edit.sky = g_librarySky;
+        toast("Added " + skyTitle(g_edit.sky) + " to My Build.");
+    }
+    if (ImGui::CollapsingHeader("Look around the selected sky")) skyLibraryPreview(g_librarySky);
     if (ImGui::Button("Use a panorama...")) pickFile(true, false);
     ImGui::SameLine();
     if (ImGui::Button("Use six pictures...")) pickFile(true, true);
@@ -585,11 +911,9 @@ void pageMods() {
 
     beginCard("textures");
     ImGui::TextUnformatted("Custom textures");
-    muted("Swap one of Roblox's own textures for your own PNG. It stays through Roblox updates, like your sky, and takes effect the next time Roblox starts.");
-    if (!g_replRead) {
-        g_repl = loadReplacements(g_paths);
-        g_replRead = true;
-    }
+    muted("Replace Roblox’s mouse cursors, gamepad pointer or loading spinner with a PNG. The overlay applies the next time Roblox starts.");
+    readTextures();
+    if (!g_replError.empty()) coloured(g_theme.warning, g_replError);
     auto sourceFor = [](const std::string &apkPath) -> const std::string * {
         for (auto &r : g_repl)
             if (r.apkPath == apkPath) return &r.source;
@@ -650,7 +974,7 @@ void pageMods() {
     beginCard("packs");
     ImGui::TextUnformatted("Community packs");
     muted("From Fleasion's public gallery. Chablis downloads a pack from its creator's page when you open it.");
-    if (!g_listAsked) askList();
+    if (!g_listAsked && ImGui::Button("Load community gallery")) askList();
     if (busy(g_listJob)) muted("Loading the gallery...");
     if (!g_list.note.empty()) {
         coloured(g_theme.warning, g_list.note);
@@ -941,11 +1265,101 @@ void pageGlobal() {
     endCard();
 }
 
+void selectPlaceSound(int index) {
+    g_placeError.clear();
+    g_placeChoice = index;
+    PlaceSoundProfile profile = index < 0 ? PlaceSoundProfile{} : g_placeSounds[index];
+    std::snprintf(g_placeName, sizeof g_placeName, "%s", profile.name.c_str());
+    std::snprintf(g_placeId, sizeof g_placeId, "%s", profile.placeId.c_str());
+    std::snprintf(g_hitAssetId, sizeof g_hitAssetId, "%s", profile.assetId.c_str());
+}
+
+void placeSoundProfiles() {
+    beginCard("place-sounds");
+    ImGui::TextUnformatted("Roblox Studio hit sounds");
+    muted("For places you can edit. Upload audio you own or can use in Studio, wait for approval and grant the experience access. Enter the Place ID and uploaded audio Asset ID as digits.");
+    if (!g_placesRead) {
+        g_placesReady = loadPlaceSounds(g_paths, g_placeSounds, g_placeError);
+        if (g_placesReady) selectPlaceSound(g_placeSounds.empty() ? -1 : 0);
+        g_placesRead = true;
+    }
+
+    ImGui::BeginDisabled(!g_placesReady);
+    const auto placeLabel = [](const PlaceSoundProfile &profile) {
+        return profile.placeId + " - " + profile.name;
+    };
+    const auto label = g_placeChoice < 0 ? "New profile" : placeLabel(g_placeSounds[g_placeChoice]);
+    if (ImGui::BeginCombo("Place profile", label.c_str())) {
+        if (ImGui::Selectable("New profile", g_placeChoice < 0)) selectPlaceSound(-1);
+        for (size_t i = 0; i < g_placeSounds.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Selectable(placeLabel(g_placeSounds[i]).c_str(), g_placeChoice == static_cast<int>(i)))
+                selectPlaceSound(static_cast<int>(i));
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::InputText("Profile name", g_placeName, sizeof g_placeName);
+    ImGui::InputText("Place ID", g_placeId, sizeof g_placeId);
+    ImGui::InputText("Audio Asset ID", g_hitAssetId, sizeof g_hitAssetId);
+    if (ImGui::Button("Save profile")) {
+        PlaceSoundProfile profile;
+        if (makePlaceSoundProfile({g_placeName, g_placeId, g_hitAssetId}, profile, g_placeError)) {
+            auto next = g_placeSounds;
+            const int index = g_placeChoice < 0 ? static_cast<int>(next.size()) : g_placeChoice;
+            if (g_placeChoice < 0) next.push_back(std::move(profile));
+            else next[index] = std::move(profile);
+            if (savePlaceSounds(g_paths, g_placeSounds, next, g_placeError)) {
+                g_placeSounds = std::move(next);
+                selectPlaceSound(index);
+                toast("Place profile saved.");
+            }
+        }
+    }
+    if (g_placeChoice >= 0) {
+        ImGui::SameLine();
+        if (ImGui::Button("Link to My Build")) {
+            g_buildPlace = g_placeSounds[g_placeChoice].placeId;
+            toast("Linked the Studio place to My Build.");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Remove profile")) {
+            auto next = g_placeSounds;
+            next.erase(next.begin() + g_placeChoice);
+            if (savePlaceSounds(g_paths, g_placeSounds, next, g_placeError)) {
+                g_placeSounds = std::move(next);
+                selectPlaceSound(-1);
+                toast("Place profile removed.");
+            }
+        }
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Reload profiles")) g_placesRead = false;
+    if (!g_placeError.empty()) coloured(g_theme.warning, g_placeError);
+
+    ImGui::Separator();
+    ImGui::BeginDisabled(!g_placesReady || g_placeSounds.empty());
+    if (primary("Copy ModuleScript")) {
+        PlaceSounds saved;
+        std::string script;
+        if (loadPlaceSounds(g_paths, saved, g_placeError) && makePlaceSoundModule(saved, script, g_placeError)) {
+            ImGui::SetClipboardText(script.c_str());
+            toast("Copied the ModuleScript for all saved places.");
+        }
+    }
+    ImGui::EndDisabled();
+    muted("Copy includes all saved profiles. In each place, paste into a ModuleScript named ChablisHitSounds in ServerScriptService.");
+    muted("Require that module in your server combat script. Call the returned function after validating a hit and applying damage. Everyone in that server can hear the sound for its Place ID. See the README for the code to connect it.");
+    endCard();
+}
+
 void pageSounds() {
+    placeSoundProfiles();
     beginCard("sound-library");
     ImGui::TextUnformatted("My sounds");
     muted("Import WAV, MP3 or FLAC audio you own, up to 20 MiB and 2 minutes per file. Copies stay on this device and save automatically.");
-    muted("Preview here, or see the README for using your audio in a Roblox experience you can edit.");
+    muted("To use a library sound in a place, upload your original in Studio and enter its audio Asset ID above.");
     ImGui::BeginDisabled(busy(g_pickJob) || busy(g_soundJob));
     if (ImGui::Button("Import sound...")) pickSound();
     ImGui::EndDisabled();
@@ -967,6 +1381,11 @@ void pageSounds() {
         if (ImGui::Button("Preview")) {
             const auto file = librarySoundPath(g_paths, name);
             if (file.empty() || !songPlay(file.string())) toast("Couldn't preview that sound. Check that the library copy and an audio device are available.", true);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Add to My Build")) {
+            g_buildSound = "local:" + name.string();
+            toast("Added the sound reference to My Build.");
         }
         ImGui::SameLine();
         if (ImGui::Button("Remove copy")) {
@@ -1005,15 +1424,21 @@ void pageSounds() {
     endCard();
     beginCard("starter");
     ImGui::TextUnformatted("Starter sounds");
-    muted("Original sounds that come with Chablis.");
-    auto skies = builtinSkies();
-    fs::path folder = skies.empty() ? fs::path() : skies[0].folder.parent_path().parent_path() / "sounds";
-    static const std::pair<const char *, const char *> kSounds[] = {{"hit", "Hit"}, {"headshot", "Headshot"}, {"kill", "Kill"}, {"click", "Click"}, {"win", "Win"}, {"lose", "Lose"}};
-    for (auto &[id, title] : kSounds) {
-        if (&title != &kSounds[0].second) ImGui::SameLine();
-        if (ImGui::Button(title) && !songPlay((folder / (std::string(id) + ".wav")).string())) toast("Couldn't play that sound.", true);
+    muted("Preview sounds and add a reference to My Build. For in-game use, set up the Studio profile above.");
+    for (const auto &[id, title] : kStarterSounds) {
+        ImGui::PushID(id);
+        const std::string sound = std::string("starter:") + id;
+        ImGui::TextUnformatted(title);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Play")) previewBuildSound(sound);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Add to My Build")) {
+            g_buildSound = sound;
+            toast("Added the sound reference to My Build.");
+        }
+        ImGui::PopID();
     }
-    if (!folder.empty() && ImGui::Button("Open the folder")) openOutside(folder.string());
+    if (ImGui::Button("Stop starter preview")) songStop();
     endCard();
 }
 
@@ -1140,7 +1565,7 @@ void pageAbout() {
     beginCard("about");
     big("Chablis " CHABLIS_VERSION, 22);
     muted("Build " CHABLIS_BUILD ". Part of catberry, by CatDesuFR.");
-    muted("Not affiliated with Roblox, Sober or Fleasion. The built-in skies and sounds are original.");
+    muted("Not affiliated with Roblox, Sober or Fleasion. Asset sources and licences are listed in CREDITS.md.");
     if (ImGui::Button("Source code")) openOutside("https://github.com/CatDesuFR/catberry/tree/chablis");
     endCard();
     beginCard("undo");
@@ -1158,13 +1583,71 @@ void pageAbout() {
 }
 
 #ifdef CHABLIS_PRIVATE
+
+void privateSkyTiles() {
+    beginCard("private-skies");
+    ImGui::TextUnformatted("66 Mods skies");
+    muted("These skies appear in games that use Roblox's default sky.");
+    const float available = ImGui::GetContentRegionAvail().x;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const int columns = std::clamp(int((available + gap) / (px(240) + gap)), 1, 3);
+    const float width = std::min(px(240), (available - gap * (columns - 1)) / columns);
+    int shown = 0;
+    for (const auto &sky : kPrivateSkies) {
+        const auto folder = privateSkyFolder(sky);
+        std::error_code ec;
+        if (folder.empty() || !fs::is_directory(folder, ec)) continue;
+        if (shown % columns) ImGui::SameLine();
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+        skyTile(sky.id, sky.title, width);
+        ImGui::PopTextWrapPos();
+        ++shown;
+    }
+    if (!shown) muted("The private sky folders are missing beside this build.");
+    if (findPrivateSky(g_edit.sky) && ImGui::CollapsingHeader("Look around the selected sky"))
+        skyLibraryPreview(g_edit.sky);
+    endCard();
+}
+
+void worldCupSounds(const fs::path &root) {
+    beginCard("world-cup");
+    ImGui::TextUnformatted("66 Mods World Cup sounds");
+    std::error_code ec;
+    if (root.empty() || !fs::is_directory(root, ec)) {
+        muted("The private pack folder is missing beside this build.");
+    } else {
+        muted("Preview the hit effects here. For in-game use, follow the Studio workflow under Sounds for experiences you can edit and where you have permission to upload the audio.");
+        const auto folder = root / "sounds";
+        for (const auto &[name, title] : kWorldCupSounds) {
+            const auto file = folder / name;
+            ImGui::BeginDisabled(!fs::is_regular_file(file, ec));
+            ImGui::PushID(name);
+            if (ImGui::Button(title) && !songPlay(file.string())) toast("Couldn't preview that sound.", true);
+            ImGui::SameLine();
+            if (ImGui::Button("Add to My Build")) {
+                g_buildSound = std::string("private:") + name;
+                toast("Added the sound reference to My Build.");
+            }
+            ImGui::PopID();
+            ImGui::EndDisabled();
+        }
+        if (ImGui::Button("Stop preview")) songStop();
+        if (ImGui::Button("Copy sound folder path")) ImGui::SetClipboardText(folder.c_str());
+    }
+    endCard();
+}
+
 void pagePrivate() {
     beginCard("private");
     ImGui::TextUnformatted("Access");
-    if (privateUnlocked(g_paths)) {
+    bool unlocked = privateUnlocked(g_paths);
+    if (unlocked) {
         muted("Unlocked. The licensed skies and extras in this build are available.");
         if (ImGui::Button("Lock again")) {
             lockPrivate(g_paths);
+            unlocked = false;
+            for (const auto &sound : kWorldCupSounds)
+                songStop((privateAssetFolder() / "66mods-world-cup" / "sounds" / sound.first).string());
             toast("Locked. Enter a key to unlock again.", false);
         }
     } else {
@@ -1183,6 +1666,11 @@ void pagePrivate() {
         }
     }
     endCard();
+    if (unlocked) {
+        privateSkyTiles();
+        const auto root = privateAssetFolder();
+        worldCupSounds(root.empty() ? fs::path{} : root / "66mods-world-cup");
+    }
 }
 #endif
 
@@ -1320,7 +1808,7 @@ void settingsFooter(float height) {
 
     float discardWidth = ImGui::CalcTextSize("Discard").x + style.FramePadding.x * 2;
     float saveWidth = ImGui::CalcTextSize("Save").x + style.FramePadding.x * 2;
-    float launchWidth = std::max(ImGui::CalcTextSize("Save and Launch").x, ImGui::CalcTextSize("Starting...").x)
+    float launchWidth = std::max(ImGui::CalcTextSize("Review and Launch").x, ImGui::CalcTextSize("Starting...").x)
                         + style.FramePadding.x * 2 + px(12);
     ImGui::SetCursorPos({width - padding - discardWidth - saveWidth - launchWidth - gap * 2, y});
     ImGui::BeginDisabled(!dirty || g_presetApplying);
@@ -1330,8 +1818,11 @@ void settingsFooter(float height) {
         toast(g_status.running ? "Saved. It takes effect the next time Roblox starts." : "Saved.");
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(busy(g_launchJob) || g_presetApplying);
-    if (primary(busy(g_launchJob) ? "Starting...###launch" : "Save and Launch###launch", {launchWidth, 0}) && save()) startLaunch();
+    ImGui::BeginDisabled(changingAssets());
+    if (primary(busy(g_launchJob) ? "Starting...###launch" : "Review and Launch###launch", {launchWidth, 0})) {
+        g_launchBuild.reset();
+        ImGui::OpenPopup("Review launch");
+    }
     ImGui::EndDisabled();
 }
 
@@ -1346,19 +1837,92 @@ void screenSettings(float footerHeight) {
 
     ImGui::SetCursorPos({0, body});
     settingsFooter(footerHeight);
+    if (g_launchBuild && !ImGui::IsPopupOpen("Review launch")) ImGui::OpenPopup("Review launch");
+    ImGui::SetNextWindowSizeConstraints({px(390), 0}, {px(600), FLT_MAX});
+    if (ImGui::BeginPopupModal("Review launch", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (g_launchBuild) {
+            ImGui::TextWrapped("%s", g_launchBuild->name.c_str());
+            ImGui::TextWrapped("%s", g_launchBuild->look.summary().c_str());
+            muted("Allowlisted texture slots omitted here return to their original overlay state. Confirm and play uses this sky for the launch. Load for editing makes it your current sky.");
+            showSoundAndPlace(g_launchBuild->sound, g_launchBuild->placeId);
+        } else {
+            ImGui::TextWrapped("Sky: %s", skyTitle(g_edit.sky).c_str());
+            for (const auto &r : loadReplacements(g_paths))
+                for (const auto &target : replaceableAssets())
+                    if (target.apkPath == r.apkPath) ImGui::TextWrapped("Texture: %s", target.title.c_str());
+        }
+        ImGui::Text("%d FPS | %zu FastFlags | Close on leave: %s", g_edit.fps, g_edit.flags.size(), g_edit.closeOnLeave ? "On" : "Off");
+        muted("The sky applies in experiences using Roblox’s default sky. Audio references play here and can be set up separately in Roblox Studio.");
+        muted("Chablis checks Sober again before applying changes. To restore after playing, close Roblox and use Stop and restore on the Launcher page.");
+        const bool ready = g_statusKnown && g_status.installed && g_status.runningKnown && !g_status.running;
+        if (!g_statusKnown) muted("Checking whether Sober is ready…");
+        else if (!g_status.installed) muted("Install Sober before launching.");
+        else if (!g_status.runningKnown) muted("Chablis couldn't check whether Roblox is open.");
+        else if (g_status.running) muted("Close Roblox to apply these changes.");
+        ImGui::BeginDisabled(!ready || changingAssets());
+        if (ImGui::Button("Confirm and play") && save()) {
+            startLaunch(std::move(g_launchBuild));
+            ImGui::CloseCurrentPopup();
+        }
+        if (g_launchBuild) {
+            ImGui::SameLine();
+            if (ImGui::Button("Load for editing")) {
+                g_slotJob = job([build = std::move(g_launchBuild), index = g_slotIndex] {
+                    SlotDone result;
+                    result.index = index;
+                    result.build = build;
+                    result.applied = true;
+                    OverlayLock lock(g_paths, result.message);
+                    if (lock && !blockedWhileRunning(result.message))
+                        result.ok = build->look.applyBuild(g_paths, result.sky, result.message, true);
+                    if (result.ok) result.message = "Loaded " + build->name + " into My Build.";
+                    return result;
+                });
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            g_launchBuild.reset();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
     packWindow();
 }
 
 void collect() {
+    if (take(g_previewJob, g_preview)) {
+        if (g_previewTexture) platformFreeTexture(g_previewTexture);
+        g_previewTexture = 0;
+        g_skyYaw = g_skyPitch = 0;
+    }
+    SlotDone slot;
+    if (take(g_slotJob, slot)) {
+        if (slot.ok && slot.saved) g_slotNames[slot.index] = slot.build->name;
+        if (slot.applied) {
+            g_replRead = false;
+            if (slot.ok) {
+                g_saved.sky = g_edit.sky = slot.sky;
+                g_buildSound = slot.build->sound;
+                g_buildPlace = slot.build->placeId;
+            }
+        } else if (slot.ok && !slot.saved) {
+            g_launchBuild = std::move(slot.build);
+        }
+        if (!slot.message.empty()) toast(slot.message, !slot.ok);
+    }
     LaunchDone l;
     if (take(g_launchJob, l)) {
         bool ok = l.result == LaunchResult::Started;
         toast(ok ? (l.message.empty() ? "Roblox is starting." : l.message) : l.message, !ok);
+        g_replRead = false;
         g_statusNext = Clock::now();
     }
     if (take(g_statusJob, g_status)) { g_statusKnown = true; g_statusNext = Clock::now() + std::chrono::seconds(4); }
     if (!busy(g_statusJob) && !g_minimized && Clock::now() >= g_statusNext)
-        g_statusJob = job([] { Status s; s.installed = soberInstalled(); s.running = s.installed && soberRunning(); return s; });
+        g_statusJob = job([] { Status s; s.installed = soberInstalled(); s.running = s.installed && soberRunning(&s.runningKnown); return s; });
     take(g_listJob, g_list);
     take(g_rulesJob, g_open);
     take(g_fleasionJob, g_fleasion);
@@ -1423,7 +1987,8 @@ void collect() {
         } else if (p.sky) {
             std::array<Image, 6> faces;
             std::error_code ec;
-            if (loadFaces(p.path, faces, error)) g_edit.sky = (fs::is_directory(p.path, ec) ? "folder:" : "image:") + p.path;
+            if (loadFaces(p.path, faces, error))
+                g_librarySky = g_edit.sky = (fs::is_directory(p.path, ec) ? "folder:" : "image:") + p.path;
             else toast(error, true);
         } else {
             Theme t;
@@ -1446,8 +2011,14 @@ void appInit(float scale) {
     cfg.OversampleH = 2;
     io.FontDefault = io.Fonts->AddFontFromMemoryCompressedTTF(roboto_compressed_data, roboto_compressed_size, 17.f, &cfg);
     g_paths = findPaths(std::getenv("HOME"));
+    for (int i = 0; i < kBuildSlots; ++i) g_slotNames[i] = buildSlotName(g_paths, i);
+    std::snprintf(g_buildName, sizeof g_buildName, "%s", g_slotNames[0].c_str());
     std::string heads;
     g_saved = g_edit = loadSettings(g_paths, &heads);
+#ifdef CHABLIS_PRIVATE
+    if (!findPrivateSky(g_edit.sky))
+#endif
+        g_librarySky = g_edit.sky;
     if (!heads.empty()) toast(heads, true);
     useTheme(g_edit.theme);
     if (const char *page = std::getenv("CHABLIS_PAGE"))  // open on a page (for checking the look)
@@ -1492,17 +2063,19 @@ void appFrame() {
 }
 
 bool appBusy() {
-    return busy(g_launchJob) || busy(g_listJob) || busy(g_rulesJob) || busy(g_skyJob) ||
+    return busy(g_previewJob) || busy(g_slotJob) || busy(g_launchJob) || busy(g_listJob) || busy(g_rulesJob) || busy(g_skyJob) ||
            busy(g_fleasionJob) || busy(g_soundJob) || busy(g_presetJob) || (!g_statusKnown && busy(g_statusJob));
 }
 void appSetMinimized(bool minimized) { g_minimized = minimized; }
 void appShutdown() {
     // Never stop halfway through changing files; anything else can be left.
+    if (busy(g_slotJob)) g_slotJob.wait();
     if (busy(g_launchJob)) g_launchJob.wait();
     if (busy(g_skyJob)) g_skyJob.wait();
     if (busy(g_soundJob)) g_soundJob.wait();
     if (busy(g_presetJob)) g_presetJob.wait();
     songShutdown();
+    if (g_previewTexture) platformFreeTexture(g_previewTexture);
     for (auto &[file, tex] : g_pictures) if (tex) platformFreeTexture(tex);
     g_pictures.clear();
 }

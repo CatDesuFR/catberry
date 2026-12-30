@@ -1,0 +1,57 @@
+#include "tests.h"
+#include "../src/place_sounds.h"
+
+void testPlaceSounds() {
+    TempDir tmp;
+    CHECK(!tmp.path().empty());
+    if (tmp.path().empty()) return;
+    const auto paths = findPaths(tmp.path());
+    const auto file = paths.data / "place-sounds.json";
+    PlaceSounds empty;
+    std::string error;
+    CHECK(loadPlaceSounds(paths, empty, error) && empty.empty());
+    CHECK(!fs::exists(paths.data));
+
+    PlaceSoundProfile profile;
+    CHECK(makePlaceSoundProfile({"Harbor \" ); error('injected') --", "00042", "0009007199254740993"},
+                                profile, error));
+    CHECK(profile.placeId == "42" && profile.assetId == "9007199254740993");
+    for (const std::string badId : {"", "0", "-1", "+1", "1.0", " 1", "1e3", "1\n2", "1] = 'bad'"}) {
+        PlaceSoundProfile draft;
+        CHECK(!makePlaceSoundProfile({"Harbor", badId, "12"}, draft, error));
+        CHECK(!makePlaceSoundProfile({"Harbor", "42", badId}, draft, error));
+    }
+    PlaceSoundProfile boundary;
+    CHECK(makePlaceSoundProfile({"Mountain", "9007199254740991", "9223372036854775807"}, boundary, error));
+    CHECK(!makePlaceSoundProfile({"Mountain", "9007199254740992", "12"}, boundary, error));
+    CHECK(!makePlaceSoundProfile({"Mountain", "12", "9223372036854775808"}, boundary, error));
+    CHECK(!makePlaceSoundProfile({"bad\nname", "42", "12"}, boundary, error));
+
+    const PlaceSounds saved{profile, boundary};
+    CHECK(savePlaceSounds(paths, empty, saved, error));
+    const auto bytes = slurp(file);
+    PlaceSounds loaded;
+    CHECK(loadPlaceSounds(findPaths(tmp.path()), loaded, error) && loaded == saved);
+    CHECK(!savePlaceSounds(paths, empty, {boundary}, error) && slurp(file) == bytes);
+    CHECK(!savePlaceSounds(paths, saved, {profile, profile}, error) && slurp(file) == bytes);
+    const auto temp = paths.data / "place-sounds.json.chablis-tmp";
+    CHECK(fs::create_directory(temp));
+    CHECK(!savePlaceSounds(paths, saved, {boundary}, error) && slurp(file) == bytes);
+    CHECK(fs::remove(temp));
+    CHECK(savePlaceSounds(paths, saved, {boundary}, error));
+    CHECK(loadPlaceSounds(paths, loaded, error) && loaded == PlaceSounds{boundary});
+    CHECK(writeFile(file, "bad JSON"));
+    CHECK(!loadPlaceSounds(paths, loaded, error) && loaded == PlaceSounds{boundary});
+    CHECK(!savePlaceSounds(paths, loaded, saved, error) && slurp(file) == "bad JSON");
+
+    std::string script = "unchanged";
+    CHECK(!makePlaceSoundModule({}, script, error) && script == "unchanged");
+    CHECK(!makePlaceSoundModule({profile, profile}, script, error) && script == "unchanged");
+    const PlaceSounds unsafe{{"Harbor", "42", "1\"; error('injected')"}};
+    CHECK(!makePlaceSoundModule(unsafe, script, error) && script == "unchanged");
+    CHECK(makePlaceSoundModule(saved, script, error));
+    CHECK(script.find("[42] = \"rbxassetid://9007199254740993\"") != std::string::npos);
+    CHECK(script.find("[9007199254740991] = \"rbxassetid://9223372036854775807\"") != std::string::npos);
+    CHECK(script.find("injected") == std::string::npos);
+    CHECK(script.find("soundIds[game.PlaceId]") != std::string::npos);
+}

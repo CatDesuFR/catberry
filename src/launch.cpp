@@ -3,6 +3,7 @@
 #include "process.h"
 #include "assets.h"
 #include "sky.h"
+#include "preset.h"
 
 #include <cerrno>
 #include <fcntl.h>
@@ -83,7 +84,7 @@ bool applySettings(const Paths &paths, const Settings &s, std::vector<std::strin
     return true;
 }
 
-LaunchResult launch(const Paths &paths, const Settings &s, std::string &message) {
+LaunchResult launch(const Paths &paths, const Settings &s, std::string &message, const UniversalPreset *build) {
     message.clear();
     if (!soberInstalled()) {
         message = "Sober isn't installed. Chablis uses it to run Roblox on Linux. Install it with: flatpak install flathub org.vinegarhq.Sober";
@@ -101,7 +102,14 @@ LaunchResult launch(const Paths &paths, const Settings &s, std::string &message)
         return LaunchResult::AlreadyRunning;
     }
     std::vector<std::string> notes;
-    if (!applySettings(paths, s, notes, message)) return LaunchResult::Failed;
+    Settings selected = s;
+    std::error_code ec;
+    if (build && !fs::is_regular_file(paths.soberConfig, ec)) {
+        message = "Start Sober once so it can set up Roblox, then close it and launch this build.";
+        return LaunchResult::Failed;
+    }
+    if (build && !build->applyBuild(paths, selected.sky, message)) return LaunchResult::Failed;
+    if (!applySettings(paths, selected, notes, message)) return LaunchResult::Failed;
     if (!startDetached({"flatpak", "run", kApp})) {
         message = "Couldn't start Sober.";
         return LaunchResult::Failed;

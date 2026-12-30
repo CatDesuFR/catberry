@@ -17,6 +17,18 @@ std::vector<BuiltinSky> builtinSkies();
 fs::path assetFile(const std::string &name);
 bool knownSky(const std::string &id);
 
+#ifdef CHABLIS_PRIVATE
+struct PrivateSky {
+    const char *id;
+    const char *title;
+    const char *folder;  // Relative to privateAssetFolder().
+};
+extern const std::array<PrivateSky, 3> kPrivateSkies;
+const PrivateSky *findPrivateSky(const std::string &id);
+fs::path privateAssetFolder();
+fs::path privateSkyFolder(const PrivateSky &sky);
+#endif
+
 // `sky` as in Settings::sky. An empty one removes the custom sky.
 SkyResult applySky(const Paths &paths, const std::string &sky, std::string &message);
 // Takes Chablis's sky out, and puts back a sky mod that was there before. Does

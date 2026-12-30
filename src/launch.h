@@ -13,7 +13,9 @@ bool startDetached(const std::vector<std::string> &argv);
 // Writes the settings to Sober's files. Only call it while Sober is closed.
 // Things that can wait (Sober never opened yet) go to `notes`.
 bool applySettings(const Paths &paths, const Settings &settings, std::vector<std::string> &notes, std::string &error);
-LaunchResult launch(const Paths &paths, const Settings &settings, std::string &message);
+class UniversalPreset;
+LaunchResult launch(const Paths &paths, const Settings &settings, std::string &message,
+                    const UniversalPreset *build = nullptr);
 // Puts Sober's flags, frame rate cap, sky and textures back as they were before Chablis.
 bool undoAll(const Paths &paths, std::string &message);
 // Clears the saved sky and restores the overlay assets Chablis tracks.

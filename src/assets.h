@@ -18,4 +18,5 @@ bool validTexture(const std::string &bytes);
 // On failure, roll back to the previous overlay and keep recovery information
 // (and the supplied source files) if rollback itself fails.
 bool replaceAssets(const Paths &paths, const std::vector<AssetReplacement> &replacements,
-                   const std::function<bool(std::string &)> &finish, bool &keepSources, std::string &error);
+                   const std::function<bool(std::string &)> &finish, bool &keepSources, std::string &error,
+                   bool resetMissing = false);

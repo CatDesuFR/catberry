@@ -9,14 +9,16 @@ Installation requires a published Chablis package for your Linux distro. Running
 
 After installing the Linux package, search your app menu for **Chablis**, **Roblox**, or **Sober**. Open the **Chablis** entry or pin it using your desktop's usual taskbar or dock controls.
 
-Chablis opens directly to Launcher settings. Use the sidebar to switch pages. The bottom bar shows whether changes are saved and keeps **Save** and **Save and Launch** visible across all pages.
+Chablis opens directly to Launcher settings. Use the sidebar to switch pages. The bottom bar shows whether changes are saved and keeps **Save** and **Review and Launch** visible across all pages.
 
-- **Mods → Sky:** choose one of five built-in skies, **Use a panorama...**, or **Use six pictures...**. The chosen sky shows in games that use Roblox's default sky and is rebuilt when Roblox updates.
+- **Launcher → My Build:** choose one of five local slots, name it, then use **Save current setup** to save the selected sky, supported UI texture replacements, and optional sound and Studio place references. Use **Review saved build** and **Load for editing** to bring it back into My Build, or **Confirm and play** to start Roblox with that look. A saved build restores any allowlisted texture slot it omits to its prior overlay state. The FPS cap, FastFlags and close-on-leave setting come from the main launcher settings.
+- **Mods → Sky:** select one of seven built-in skies and expand **Look around the selected sky** to drag the view. Choose **Add selected sky to My Build**, **Use a panorama...**, or **Use six pictures...**. The chosen sky applies in games using Roblox's default sky and is rebuilt when Roblox updates.
 - **Mods → Custom textures:** use **Replace...** beside a supported cursor or UI texture to choose your own PNG. The replacement uses Sober's asset overlay and survives Roblox updates. Use **Reset** to restore the original.
-- **Sounds → My sounds:** import WAV, MP3 or FLAC audio you own, then use **Preview** to listen. Chablis keeps its own copy across restarts. Each file can be up to 20 MiB and two minutes, in mono or stereo at up to 192 kHz. **Remove copy** deletes only the library copy. The library stays on this device and is excluded from share strings.
+- **Sounds:** preview built-in effects or add a sound reference to My Build. Link an optional Studio place by its Place ID. For in-game audio, follow the Studio instructions below. In **My sounds**, import WAV, MP3 or FLAC audio you own, then use **Preview** to listen. Chablis keeps its own copy across restarts. Each file can be up to 20 MiB and two minutes, in mono or stereo at up to 192 kHz. **Remove copy** deletes only the library copy. The library stays on this device and is excluded from share strings.
+- **Launcher → Stop and restore:** close Roblox, then review and restore the sky, textures and Sober settings Chablis changed. The saved build slots are available to use again.
 - **Restore all assets:** close Roblox, then use **Mods → Restore All Assets** or `chablis restore-assets`. This restores the sky and textures Chablis changed and clears the saved sky choice so Chablis won't reapply it on the next launch.
 - **FastFlags:** graphics settings in plain words (texture quality, grass, antialiasing...) grouped like Bloxstrap/Fishstrap, plus presets. Type or paste raw flags, and save and load sets by name. Flags people use to cheat are refused.
-- **FPS Unlocker** on the Global page lets you pick a preset or Ctrl-click the slider to type 1–240 FPS. Reset selects 240 FPS. Save and Launch applies the cap through Sober. Chablis supports up to 240 FPS. Actual FPS can be lower.
+- **FPS Unlocker** on the Global page lets you pick a preset or Ctrl-click the slider to type 1–240 FPS. Reset selects 240 FPS. Review and Launch applies the cap through Sober. Chablis supports up to 240 FPS. Actual FPS can be lower.
 - **Share → Universal Preset:** export a `.chablis-preset` file with your selected sky and Chablis's supported cursor, gamepad pointer and loading spinner replacements. Open a file to preview it, then close Roblox and click **Apply preset**. Imported pictures are copied into Chablis's library and take effect on the next launch through Chablis. The preset changes the sky choice and only the texture slots it lists. Share only pictures you have permission to share.
 - **Share strings:** export your settings as one `chablis:` string. Importing shows every change with a checkbox first.
 - **Themes:** Chablis Dark, White Wine, Rosé, Cellar, or your own `.css`.
@@ -30,21 +32,22 @@ Chablis keeps its library in its own data folder. It backs up Sober settings and
 
 ## Hit sounds in Roblox Studio
 
-Chablis previews audio locally. To play a hit sound in-game, set it up in a Roblox experience you can edit.
+Use **Sounds → Roblox Studio hit sounds** for Roblox experiences you can edit. Preview your own audio in **My sounds**, then upload your original through Studio or Creator Dashboard. Wait for moderation approval and grant the experience permission to use the audio. [Roblox audio assets guide](https://create.roblox.com/docs/audio/assets)
 
-1. Import audio you own or have permission to use, then give your experience permission to use the uploaded asset and copy its asset ID. [Roblox audio assets guide](https://create.roblox.com/docs/audio/assets)
-2. In Studio, add a **Sound** under **SoundService**, name it `ConfirmedHit`, and set its **SoundId** to `rbxassetid://YOUR_AUDIO_ASSET_ID`.
-3. In your experience's existing server combat script, call the sound after the server validates the hit and applies damage. For a sound that plays only in one place, replace the example ID with that place's **Place ID**.
+1. In Chablis, select **New profile**, give the place a name, and enter its **Place ID** and the uploaded audio's **Asset ID**. Use decimal digits for both. In Studio, `print(game.PlaceId)` in the Command Bar shows the open published place's ID. Each place can have one hit sound. Click **Save profile** and repeat for each place. The profile list is stored locally in `~/.local/share/catberry/chablis/place-sounds.json`.
+2. Click **Copy ModuleScript**. In each place where you want the sounds, create a **ModuleScript** under **ServerScriptService**, name it `ChablisHitSounds`, and replace its contents with the copied code. Copy and paste again after you change the profiles.
+3. In your existing server combat **Script**, require the module once near the top. Add `playConfirmedHit()` inside the existing branch where the server has confirmed the hit and applied damage.
 
    ```lua
-   -- Run inside the server's confirmed-hit branch, after damage is applied.
-   local hitSound = game:GetService("SoundService"):WaitForChild("ConfirmedHit")
-   if game.PlaceId == 1234567890 then
-       hitSound:Play()
-   end
+   -- Near the top of the existing server combat Script:
+   local ServerScriptService = game:GetService("ServerScriptService")
+   local playConfirmedHit = require(ServerScriptService:WaitForChild("ChablisHitSounds"))
+
+   -- Inside the existing confirmed-hit branch, after damage is applied:
+   playConfirmedHit()
    ```
 
-Test in Studio using a hit and a miss. For several places you edit, add the same setup to each selected place and use its own Place ID.
+The module checks `game.PlaceId` when called and plays the matching sound through `SoundService`. Everyone in that server can hear it. Rapid hits restart the sound. An unlisted place stays silent. Test a hit and a miss in Studio, then use a multi-client test to check who hears it. Chablis copies the script to your clipboard and Studio setup is manual.
 
 ## Build
 

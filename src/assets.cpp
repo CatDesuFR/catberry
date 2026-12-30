@@ -127,19 +127,20 @@ struct PreparedTexture {
     std::string previous;
     bool existed = false;
     bool needsBackup = false;
+    bool remove = false;
 };
 } // namespace
 
 bool replaceAssets(const Paths &paths, const std::vector<AssetReplacement> &replacements,
-                   const std::function<bool(std::string &)> &finish, bool &keepSources, std::string &error) {
+                   const std::function<bool(std::string &)> &finish, bool &keepSources, std::string &error, bool resetMissing) {
     keepSources = false;
-    if (replacements.empty()) return finish(error);
+    if (replacements.empty() && !resetMissing) return finish(error);
 
     json previous;
     if (!readState(paths, previous, error)) return false;
     json state = previous;
-    Zip apk(paths.apk);
-    if (!apk.ok()) {
+    Zip apk(replacements.empty() ? fs::path{} : paths.apk);
+    if (!replacements.empty() && !apk.ok()) {
         error = "Couldn't open Roblox to check the textures. Is Sober installed?";
         return false;
     }
@@ -188,6 +189,39 @@ bool replaceAssets(const Paths &paths, const std::vector<AssetReplacement> &repl
         state[apkPath]["backedUp"] = backedUp || item.needsBackup;
     }
 
+    // A build is a complete selection of the supported slots. Restore any
+    // previously managed slot missing from the build in the same transaction.
+    auto finalState = state;
+    std::vector<fs::path> restoredBackups;
+    if (resetMissing) {
+        for (const auto &target : replaceableAssets()) {
+            const auto &path = target.apkPath;
+            if (seen.count(path) || !previous.contains(path)) continue;
+            const auto &info = previous[path];
+            if (!info.contains("backedUp") || !info["backedUp"].is_boolean()) {
+                error = "Couldn't read the texture recovery record for " + target.title + ".";
+                return false;
+            }
+            prepared.emplace_back();
+            auto &item = prepared.back();
+            item.overlay = paths.overlay / path;
+            item.backup = backupOf(paths, path);
+            item.remove = !info["backedUp"].get<bool>();
+            bool backupExists = false;
+            if (!writableTree(paths.overlay, path, item.existed) ||
+                (item.existed && !readFile(item.overlay, item.previous, snapshotBudget)) ||
+                (!item.remove && (!writableTree(paths.data, fs::path("backups/assetoverlay") / path, backupExists) ||
+                                  !backupExists || !readFile(item.backup, item.bytes, 64u << 20)))) {
+                error = "Couldn't prepare the original " + target.title + " for restoration.";
+                return false;
+            }
+            snapshotBudget -= item.previous.size();
+            if (!item.remove) restoredBackups.push_back(item.backup);
+            finalState.erase(path);
+        }
+    }
+    if (prepared.empty()) return finish(error);
+
     std::vector<fs::path> newBackups;
     newBackups.reserve(prepared.size());
     auto removeNewBackups = [&] {
@@ -211,13 +245,24 @@ bool replaceAssets(const Paths &paths, const std::vector<AssetReplacement> &repl
     keepSources = true;
     size_t written = 0;
     for (const auto &item : prepared) {
-        if (!writeFile(item.overlay, item.bytes)) {
+        if (!(item.remove ? removeRegularFile(item.overlay) : writeFile(item.overlay, item.bytes))) {
             error = "Couldn't write " + item.overlay.filename().string() + " to the overlay.";
             break;
         }
         ++written;
     }
-    if (written == prepared.size() && finish(error)) return true;
+    if (written == prepared.size() && (finalState == state || writeState(paths, finalState, error)) &&
+        finish(error)) {
+        for (const auto &backup : restoredBackups) removeRegularFile(backup);
+        return true;
+    }
+
+    // Restore recovery records before restoring the overlay. If that first
+    // write fails, retry on the next restore with the records we can keep.
+    if (finalState != state && !writeState(paths, state, error)) {
+        error += " Chablis kept the available texture backups.";
+        return false;
+    }
 
     bool restored = true;
     while (written) {

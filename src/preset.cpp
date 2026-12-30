@@ -5,6 +5,9 @@
 #include "launch.h"
 #include "settings.h"
 #include "sky.h"
+#ifdef CHABLIS_PRIVATE
+#include "privategate.h"
+#endif
 
 #include <cerrno>
 #include <cstdio>
@@ -99,7 +102,15 @@ bool UniversalPreset::read(const fs::path &file, std::string &error) {
         error = "Couldn't read the preset. It must be a regular file up to 96 MiB.";
         return false;
     }
-    std::string_view stream(bytes);
+    return decode(bytes, error, false);
+}
+
+bool UniversalPreset::decode(std::string_view stream, std::string &error, bool local) {
+    *this = UniversalPreset{};
+    if (stream.size() > kPresetLimit) {
+        error = "The look exceeds 96 MiB.";
+        return false;
+    }
     if (stream.substr(0, kMagic.size()) != kMagic) {
         error = "This isn't a Chablis Universal Preset.";
         return false;
@@ -111,7 +122,7 @@ bool UniversalPreset::read(const fs::path &file, std::string &error) {
     }
     int kind = reader.byte();
     error = "The preset contains an invalid sky or picture.";
-    if (kind < int(Sky::Default) || kind > int(Sky::Faces)) return false;
+    if (kind < int(Sky::Default) || kind > int(local ? Sky::Private : Sky::Faces)) return false;
     sky_ = static_cast<Sky>(kind);
     if (sky_ == Sky::Builtin) {
         if (!reader.field(builtin_, kIdLimit) || !knownSky(builtin_)) return false;
@@ -119,6 +130,14 @@ bool UniversalPreset::read(const fs::path &file, std::string &error) {
             error = "This installation is missing the preset's built-in sky.";
             return false;
         }
+    }
+    if (sky_ == Sky::Private) {
+#ifdef CHABLIS_PRIVATE
+        if (!reader.field(builtin_, kIdLimit) || !findPrivateSky(builtin_)) return false;
+#else
+        error = "This build uses a private sky. Open it in the private edition.";
+        return false;
+#endif
     }
     size_t pictureCount = sky_ == Sky::Panorama ? 1 : sky_ == Sky::Faces ? kFaces.size() : 0;
     for (size_t i = 0; i < pictureCount; ++i) {
@@ -152,21 +171,43 @@ std::string UniversalPreset::summary() const {
     case Sky::Builtin: result += builtinTitle(builtin_); break;
     case Sky::Panorama: result += "Custom panorama"; break;
     case Sky::Faces: result += "Custom six-face sky"; break;
+    case Sky::Private:
+#ifdef CHABLIS_PRIVATE
+        result += findPrivateSky(builtin_)->title;
+#endif
+        break;
     }
     for (const auto &texture : textures_) result += "\nTexture: " + findAsset(texture.id)->title;
     return result;
 }
 
 bool UniversalPreset::apply(const Paths &paths, std::string &savedSky, std::string &message) const {
-    if (!valid_) {
-        message = "Open a valid preset first.";
-        return false;
-    }
     if (blockedWhileRunning(message)) return false;
     OverlayLock lock(paths, message);
     if (!lock || blockedWhileRunning(message)) return false;
+    return applyLocked(paths, savedSky, message, false, true);
+}
+
+bool UniversalPreset::applyBuild(const Paths &paths, std::string &sky, std::string &message, bool rememberSky) const {
+    return applyLocked(paths, sky, message, true, rememberSky);
+}
+
+bool UniversalPreset::applyLocked(const Paths &paths, std::string &savedSky, std::string &message, bool build, bool rememberSky) const {
+    if (!valid_ || (sky_ == Sky::Private && !build)) {
+        message = "Open a valid preset first.";
+        return false;
+    }
 
     std::string sky;
+#ifdef CHABLIS_PRIVATE
+    if (sky_ == Sky::Private) {
+        if (!privateUnlocked(paths)) {
+            message = "Unlock the private edition to apply this build's sky.";
+            return false;
+        }
+        sky = builtin_;
+    }
+#endif
     if (sky_ == Sky::Builtin) {
         if (builtinTitle(builtin_).empty()) {
             message = "The preset's built-in sky is missing.";
@@ -221,8 +262,8 @@ bool UniversalPreset::apply(const Paths &paths, std::string &savedSky, std::stri
         }
         if (blockedWhileRunning(message)) return false;
         return replaceAssets(paths, replacements, [&](std::string &error) {
-            return setSavedSky(paths, sky, error);
-        }, keepSources, message);
+            return !rememberSky || setSavedSky(paths, sky, error);
+        }, keepSources, message, build);
     };
     if (!applyFiles()) {
         std::error_code ec;
@@ -230,17 +271,31 @@ bool UniversalPreset::apply(const Paths &paths, std::string &savedSky, std::stri
         return false;
     }
     savedSky = std::move(sky);
-    message = "Preset imported. It takes effect the next time you launch Roblox through Chablis.";
+    if (!build) message = "Preset imported. It takes effect the next time you launch Roblox through Chablis.";
     return true;
 }
 
-bool exportPreset(const Paths &paths, const std::string &sky, const fs::path &file, std::string &error) {
-    OverlayLock lock(paths, error);
-    if (!lock) return false;
-    using Sky = UniversalPreset::Sky;
+bool UniversalPreset::capture(const Paths &paths, const std::string &sky, std::string &bytes,
+                              std::string &error, bool local) {
+#ifdef CHABLIS_PRIVATE
+    const auto privateFolder = privateAssetFolder();
+    const auto privatePicture = [&](const fs::path &picture) {
+        return !privateFolder.empty() && inside(picture, privateFolder);
+    };
+    if (findPrivateSky(sky) && (!local || !privateUnlocked(paths))) {
+        error = "Private pack assets can't be exported.";
+        return false;
+    }
+#endif
     Sky kind = Sky::Default;
     std::string builtin;
     std::vector<fs::path> pictures;
+#ifdef CHABLIS_PRIVATE
+    if (findPrivateSky(sky)) {
+        kind = Sky::Private;
+        builtin = sky;
+    } else
+#endif
     if (sky.rfind("builtin:", 0) == 0) {
         kind = Sky::Builtin;
         builtin = sky.substr(8);
@@ -261,12 +316,18 @@ bool exportPreset(const Paths &paths, const std::string &sky, const fs::path &fi
         return false;
     }
 
-    std::string bytes(kMagic);
+    bytes = kMagic;
     bytes += char(kVersion);
     bytes += char(kind);
-    if (kind == Sky::Builtin) addField(bytes, builtin);
+    if (kind == Sky::Builtin || kind == Sky::Private) addField(bytes, builtin);
     for (const auto &picture : pictures) {
-        if (inside(picture, paths.data / "skies")) {
+#ifdef CHABLIS_PRIVATE
+        if (privatePicture(picture)) {
+            error = "Private pack assets can't be exported.";
+            return false;
+        }
+#endif
+        if (!local && inside(picture, paths.data / "skies")) {
             error = "Community gallery skies aren't available for preset export.";
             return false;
         }
@@ -283,6 +344,14 @@ bool exportPreset(const Paths &paths, const std::string &sky, const fs::path &fi
 
     std::vector<AssetReplacement> current;
     if (!loadReplacements(paths, current, error)) return false;
+#ifdef CHABLIS_PRIVATE
+    for (const auto &replacement : current) {
+        if (privatePicture(replacement.source)) {
+            error = "Private pack assets can't be exported.";
+            return false;
+        }
+    }
+#endif
     std::vector<AssetTarget> targets;
     for (const auto &target : replaceableAssets())
         for (const auto &replacement : current)
@@ -299,6 +368,15 @@ bool exportPreset(const Paths &paths, const std::string &sky, const fs::path &fi
             return false;
         }
     }
+    error.clear();
+    return true;
+}
+
+bool exportPreset(const Paths &paths, const std::string &sky, const fs::path &file, std::string &error) {
+    OverlayLock lock(paths, error);
+    if (!lock) return false;
+    std::string bytes;
+    if (!UniversalPreset::capture(paths, sky, bytes, error, false)) return false;
     if (!publishPreset(file, bytes)) {
         error = "Couldn't save the preset. Pick a new filename in a writable folder.";
         return false;
