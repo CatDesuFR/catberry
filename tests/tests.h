@@ -15,7 +15,10 @@ void testFlagSets();
 void testFlagSettings();
 void testAssets();
 void testPreset();
+void testBuildSlots();
 void testSoundLibrary();
+void testPlaceSounds();
 void testPrivateGate();
+void testCrypto();
 
 inline std::string slurp(const fs::path &p) { std::string s; readFile(p, s); return s; }

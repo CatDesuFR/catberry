@@ -1,6 +1,9 @@
 /catberry-chablis
 /catberry-chablis-private
 /src/private-keys.inc
+# Private build materials: plaintext licensed skies and the sealed blobs made
+# from them. Kept out of the public repo entirely.
+/private/
 /dist/
 /tests/run-tests
 /packaging/arch/pkg/

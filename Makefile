@@ -13,6 +13,9 @@ FLAGS = -std=c++17 -isystem third_party -I$(OBJ) -DCHABLIS_VERSION='"$(VERSION)"
 # the key-gated Private page compiled in. The public build never contains it.
 FLAGS += $(if $(PRIVATE),-DCHABLIS_PRIVATE)
 OBJ = dist/obj$(if $(PRIVATE),-private)
+# Strip symbols and debug info from the shipped binary, so it's harder to read
+# with reverse-engineering tools. Build with DEBUG=1 to keep them.
+STRIP = $(if $(DEBUG),,-s)
 LIB_OBJS = $(patsubst src/%.cpp,$(OBJ)/%.o,$(filter-out src/main.cpp,$(wildcard src/*.cpp)))
 TEST_OBJS = $(patsubst tests/%.cpp,$(OBJ)/tests/%.o,$(wildcard tests/*.cpp))
 HEADERS = $(wildcard src/*.h gui/*.h tests/*.h)
@@ -51,7 +54,7 @@ $(OBJ)/third_party/%.o: third_party/%.cpp
 	$(CXX) $(CXXFLAGS) -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends -c $< -o $@
 
 $(PROGRAM): $(LIB_OBJS) $(OBJ)/main.o $(GUI_OBJS)
-	$(CXX) $^ $$(pkg-config --libs glfw3 gl) -pthread -ldl -lm -o $@
+	$(CXX) $^ $$(pkg-config --libs glfw3 gl) -pthread -ldl -lm $(STRIP) -o $@
 
 test: $(TEST_PROGRAM)
 	CHABLIS_ASSETS=$${CHABLIS_ASSETS:-"$(CURDIR)/assets"} $(TEST_PROGRAM)
