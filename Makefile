@@ -4,15 +4,17 @@ CXXFLAGS ?= -O2 -Wall -Wextra
 CXXFLAGS += -Wno-maybe-uninitialized
 PREFIX ?= $(HOME)/.local
 
-PROGRAM = catberry-chablis$(if $(PRIVATE),-private)
+PROGRAM = catberry-chablis
 TEST_PROGRAM = tests/run-tests
 .DEFAULT_GOAL := $(PROGRAM)
 VERSION := $(shell sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD 2>/dev/null)
 FLAGS = -std=c++17 -isystem third_party -I$(OBJ) -DCHABLIS_VERSION='"$(VERSION)"' -DCHABLIS_SHARE='"$(PREFIX)/share/catberry-chablis"'
-# PRIVATE=1 builds the private edition: a separate binary and object dir, with
-# the key-gated Private page compiled in. The public build never contains it.
-FLAGS += $(if $(PRIVATE),-DCHABLIS_PRIVATE)
-OBJ = dist/obj$(if $(PRIVATE),-private)
+# Chablis Private is compiled into every build. Its page, skies and sounds stay
+# hidden until someone signs in and unlocks them with a key (the CatDesu
+# developer account unlocks without one); the key hashes come from the gitignored
+# private-keys.inc, so a clean checkout builds with none and Private stays off.
+FLAGS += -DCHABLIS_PRIVATE
+OBJ = dist/obj
 # Strip symbols and debug info from the shipped binary, so it's harder to read
 # with reverse-engineering tools. Build with DEBUG=1 to keep them.
 STRIP = $(if $(DEBUG),,-s)

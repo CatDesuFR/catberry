@@ -6,7 +6,11 @@
 #include <cctype>
 
 namespace {
-fs::path unlockFile(const Paths &paths) { return paths.data / "private-unlock"; }
+fs::path unlockFile(const Paths &paths) { return paths.settingsDir() / "private-unlock"; }
+
+// Stored in the unlock file for a developer unlock. It isn't a key hash (those
+// are 64 hex chars), so it can never collide with one.
+const char *kDeveloperMark = "developer";
 
 std::string lower(std::string s) {
     for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -53,9 +57,9 @@ bool unlockPrivateWith(const Paths &paths, const std::string &typed, const std::
         return false;
     }
     std::error_code ec;
-    fs::create_directories(paths.data, ec);
+    fs::create_directories(paths.settingsDir(), ec);
     if (!writeFile(unlockFile(paths), sha256Hex(canonicalKey(typed)))) {
-        error = "Couldn't save the unlock to " + paths.data.string() + ".";
+        error = "Couldn't save the unlock to " + paths.settingsDir().string() + ".";
         return false;
     }
     return true;
@@ -64,9 +68,22 @@ bool unlockPrivateWith(const Paths &paths, const std::string &typed, const std::
 bool privateUnlockedWith(const Paths &paths, const std::vector<std::string> &validHashes) {
     std::string stored;
     if (!readFile(unlockFile(paths), stored)) return false;
+    if (stored == kDeveloperMark) return true;
     for (const auto &v : validHashes)
         if (lower(v) == stored) return true;
     return false;
+}
+
+bool developerUser(const std::string &user) { return !user.empty() && lower(user) == "catdesu"; }
+
+bool unlockDeveloper(const Paths &paths, std::string &error) {
+    std::error_code ec;
+    fs::create_directories(paths.settingsDir(), ec);
+    if (!writeFile(unlockFile(paths), kDeveloperMark)) {
+        error = "Couldn't save the unlock to " + paths.settingsDir().string() + ".";
+        return false;
+    }
+    return true;
 }
 
 bool unlockPrivate(const Paths &paths, const std::string &typed, std::string &error) {

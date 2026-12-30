@@ -26,7 +26,7 @@ Settings loadSettings(const Paths &paths, std::string *noteOut) {
     Settings s;
     std::string ignored, &note = noteOut ? *noteOut : ignored;
     note.clear();
-    fs::path file = paths.data / "settings.json";
+    fs::path file = paths.settingsDir() / "settings.json";
     std::string text, error;
     std::error_code there;
     if (!fs::exists(file, there)) return fromSober(paths, note);
@@ -34,8 +34,8 @@ Settings loadSettings(const Paths &paths, std::string *noteOut) {
     json j = json::parse(text, nullptr, false);
     if (!j.is_object()) {
         std::error_code ec;
-        fs::rename(file, paths.data / "settings.json.damaged", ec);
-        note = "Your Chablis settings were damaged, so Chablis started again from Sober's. The old file is settings.json.damaged in " + paths.data.string() + ".";
+        fs::rename(file, paths.settingsDir() / "settings.json.damaged", ec);
+        note = "Your Chablis settings were damaged, so Chablis started again from Sober's. The old file is settings.json.damaged in " + paths.settingsDir().string() + ".";
         return fromSober(paths, note);
     }
     auto flag = [&](const char *key, bool &to) { if (j.contains(key) && j[key].is_boolean()) to = j[key]; };
@@ -58,7 +58,7 @@ Settings loadSettings(const Paths &paths, std::string *noteOut) {
 
 namespace {
 bool readSavedObject(const Paths &paths, json &j, std::string &error) {
-    auto file = paths.data / "settings.json";
+    auto file = paths.settingsDir() / "settings.json";
     std::error_code ec;
     auto status = fs::symlink_status(file, ec);
     if (status.type() == fs::file_type::not_found) return true;
@@ -96,7 +96,9 @@ bool setSavedSky(const Paths &paths, const std::string &sky, std::string &error)
     } else {
         if ((!saved.contains("sky") && sky.empty()) || (saved.contains("sky") && saved["sky"] == sky)) return true;
         saved["sky"] = sky;
-        if (writeFile(paths.data / "settings.json", saved.dump(2, ' ', false, json::error_handler_t::replace) + "\n")) return true;
+        std::error_code mk;
+        fs::create_directories(paths.settingsDir(), mk);
+        if (writeFile(paths.settingsDir() / "settings.json", saved.dump(2, ' ', false, json::error_handler_t::replace) + "\n")) return true;
     }
     error = "Couldn't write the saved sky choice.";
     return false;
@@ -112,5 +114,7 @@ bool saveSettings(const Paths &paths, const Settings &s) {
     if (!readSavedObject(paths, saved, error)) return false;
     saved.update({{"fps", s.fps}, {"flags", s.flags}, {"sky", s.sky}, {"theme", s.theme}, {"packs", s.packs},
                   {"closeOnLeave", s.closeOnLeave}, {"unlicensed", s.unlicensed}});
-    return writeFile(paths.data / "settings.json", saved.dump(2, ' ', false, json::error_handler_t::replace) + "\n");
+    std::error_code mk;
+    fs::create_directories(paths.settingsDir(), mk);
+    return writeFile(paths.settingsDir() / "settings.json", saved.dump(2, ' ', false, json::error_handler_t::replace) + "\n");
 }

@@ -3,6 +3,7 @@
 #include "accounts.h"
 #include "launch.h"
 #include "preset.h"
+#include "privategate.h"
 #include "share.h"
 #include "sky.h"
 #include "theme.h"
@@ -33,6 +34,7 @@ const char *kHelp = R"(chablis: launch Roblox your way (on Linux, through Sober)
   chablis login USERNAME         sign in on this machine (asks for the password)
   chablis logout                 sign out
   chablis whoami                 show who's signed in
+  chablis activate KEY           unlock Chablis Private for the signed-in account
   chablis preset-export FILE     save a Universal Preset
   chablis preset-import FILE [--yes]
                                  preview and apply a Universal Preset
@@ -75,8 +77,12 @@ std::string readSecret(std::istream &in, std::ostream &out, const char *prompt) 
 }
 } // namespace
 
-int runCommand(const Paths &paths, const std::vector<std::string> &args, std::istream &in, std::ostream &out,
+int runCommand(const Paths &base, const std::vector<std::string> &args, std::istream &in, std::ostream &out,
                std::ostream &err, int (*window)()) {
+    // Settings and the private unlock follow the signed-in account; accounts,
+    // overlay and backups stay shared (profile only moves the settings folder).
+    Paths paths = base;
+    if (std::string who = currentUser(base); !who.empty()) paths.profile = base.data / "users" / who;
     const std::string cmd = args.empty() ? "run" : args[0];
     const size_t n = args.empty() ? 0 : args.size() - 1;
     auto fail = [&](const std::string &why) { err << why << "\n"; return 1; };
@@ -100,7 +106,13 @@ int runCommand(const Paths &paths, const std::vector<std::string> &args, std::is
     if (cmd == "login") {
         if (n != 1) return usage("login USERNAME");
         std::string error;
-        if (!loginAccount(paths, args[1], readSecret(in, out, "Password: "), error)) return fail(error);
+        if (!loginAccount(base, args[1], readSecret(in, out, "Password: "), error)) return fail(error);
+        if (developerUser(args[1])) {  // the developer account unlocks Private without a key
+            Paths devp = base;
+            devp.profile = base.data / "users" / args[1];
+            std::string ignore;
+            unlockDeveloper(devp, ignore);
+        }
         out << "Signed in as " << args[1] << ".\n";
         return 0;
     }
@@ -115,6 +127,15 @@ int runCommand(const Paths &paths, const std::vector<std::string> &args, std::is
         if (n != 0) return usage("whoami");
         std::string who = currentUser(paths);
         out << (who.empty() ? "Not signed in." : who) << "\n";
+        return 0;
+    }
+    if (cmd == "activate") {
+        if (n != 1) return usage("activate KEY");
+        std::string who = currentUser(base);
+        if (who.empty()) return fail("Sign in first with: chablis login USERNAME");
+        std::string error;
+        if (!unlockPrivate(paths, args[1], error)) return fail(error);
+        out << "Chablis Private unlocked for " << who << ".\n";
         return 0;
     }
 

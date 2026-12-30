@@ -76,6 +76,7 @@ char g_loginPass[128] = {};
 char g_loginPass2[128] = {};
 bool g_loginRegister = false;  // false = sign in, true = create account
 std::string g_loginError;
+bool g_guest = false;          // using Chablis without an account
 Page g_page = Launcher;
 
 std::string g_toast;
@@ -1570,6 +1571,37 @@ void pageShare() {
     endCard();
 }
 
+// When signing in, settings and the private unlock move to the account's own
+// folder; the developer account (CatDesu) unlocks Private without a key. Guest
+// and signed-out use the shared folder.
+void applyProfile(const std::string &user) {
+    g_paths.profile = user.empty() ? fs::path{} : g_paths.data / "users" / user;
+    if (!g_paths.profile.empty()) {
+        std::error_code ec;
+        fs::create_directories(g_paths.profile, ec);
+        if (developerUser(user)) { std::string e; unlockDeveloper(g_paths, e); }
+    }
+}
+
+// Point Chablis at this account's folder (or the shared one for guest/signed-out)
+// and reload the settings that live there.
+void switchProfile(const std::string &user) {
+    applyProfile(user);
+    std::string heads;
+    g_saved = g_edit = loadSettings(g_paths, &heads);
+    if (!heads.empty()) toast(heads, true);
+    useTheme(g_edit.theme);
+    g_librarySky = findPrivateSky(g_edit.sky) ? std::string() : g_edit.sky;
+}
+
+// The Private page shows only to a signed-in account: the developer account, one
+// that has already unlocked it, or any signed-in account when this build carries
+// keys (so they can enter one). Guests and the signed-out never see it.
+bool privateVisible() {
+    if (g_user.empty()) return false;
+    return developerUser(g_user) || privateUnlocked(g_paths) || !privateKeyHashes().empty();
+}
+
 void pageAbout() {
     beginCard("about");
     big("Chablis " CHABLIS_VERSION, 22);
@@ -1578,15 +1610,23 @@ void pageAbout() {
     if (ImGui::Button("Source code")) openOutside("https://github.com/CatDesuFR/catberry/tree/chablis");
     endCard();
     beginCard("account");
-    std::string who = g_user.empty() ? "Not signed in." : "Signed in as " + g_user + ".";
-    ImGui::TextUnformatted(who.c_str());
-    muted("Accounts are local to this device.");
-    if (ImGui::Button("Sign out")) {
-        logout(g_paths);
-        g_user.clear();
-        g_loginName[0] = 0;
-        for (char &c : g_loginPass) c = 0;
-        for (char &c : g_loginPass2) c = 0;
+    if (g_guest) {
+        ImGui::TextUnformatted("Browsing as guest.");
+        muted("Sign in to keep settings on an account and to unlock Chablis Private.");
+        if (ImGui::Button("Sign in")) { g_guest = false; switchProfile(""); }
+    } else {
+        std::string who = "Signed in as " + g_user + ".";
+        ImGui::TextUnformatted(who.c_str());
+        muted("Accounts are local to this device.");
+        if (ImGui::Button("Sign out")) {
+            logout(g_paths);
+            g_user.clear();
+            g_guest = false;
+            switchProfile("");
+            g_loginName[0] = 0;
+            for (char &c : g_loginPass) c = 0;
+            for (char &c : g_loginPass2) c = 0;
+        }
     }
     endCard();
     beginCard("undo");
@@ -1672,7 +1712,7 @@ void pagePrivate() {
             toast("Locked. Enter a key to unlock again.", false);
         }
     } else {
-        muted("This is a private build. Enter your access key to unlock the licensed skies and extras.");
+        muted("Enter your Chablis Private key to unlock the licensed skies and extras.");
         static char key[64] = {};
         bool enter = ImGui::InputTextWithHint("##privatekey", "CHABLIS-XXXXX-XXXXX-XXXXX", key, sizeof key, ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
@@ -1754,9 +1794,7 @@ void sidebar(float width, float height) {
     sidebarGroup("Roblox", {Launcher, Global, Engine});
     sidebarGroup("Customization", {Mods, Sounds, Appearance});
     sidebarGroup("Manage", {Share, About});
-#ifdef CHABLIS_PRIVATE
-    sidebarGroup("Private", {Private});
-#endif
+    if (privateVisible()) sidebarGroup("Private", {Private});
     ImGui::PopStyleVar();
     ImGui::EndChild();
 }
@@ -1862,6 +1900,8 @@ void doLogin() {
         return;
     }
     g_user = currentUser(g_paths);
+    g_guest = false;
+    switchProfile(g_user);  // load this account's settings; dev account unlocks Private
     g_loginError.clear();
     for (char &c : g_loginPass) c = 0;  // don't leave the password in memory
     for (char &c : g_loginPass2) c = 0;
@@ -1925,6 +1965,8 @@ void screenLogin() {
         g_loginError.clear();
     }
     ImGui::PopStyleColor(2);
+    ImGui::Spacing();
+    if (ImGui::Button("Continue as guest", {w, 0})) { g_guest = true; g_loginError.clear(); }
     ImGui::EndGroup();
 }
 
@@ -2114,6 +2156,7 @@ void appInit(float scale) {
     io.FontDefault = io.Fonts->AddFontFromMemoryCompressedTTF(roboto_compressed_data, roboto_compressed_size, 17.f, &cfg);
     g_paths = findPaths(std::getenv("HOME"));
     g_user = currentUser(g_paths);
+    applyProfile(g_user);  // per-account settings + private unlock when signed in
     for (int i = 0; i < kBuildSlots; ++i) g_slotNames[i] = buildSlotName(g_paths, i);
     std::snprintf(g_buildName, sizeof g_buildName, "%s", g_slotNames[0].c_str());
     std::string heads;
@@ -2148,7 +2191,7 @@ void appFrame() {
             ImGui::GetWindowDrawList()->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y}, col(g_theme.background, .82f));
         }
     float footerHeight = ImGui::GetFrameHeight() + px(22);
-    if (g_user.empty()) screenLogin();
+    if (g_user.empty() && !g_guest) screenLogin();
     else screenSettings(footerHeight);
     ImGui::End();
 

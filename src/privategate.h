@@ -28,3 +28,10 @@ bool privateUnlockedWith(const Paths &paths, const std::vector<std::string> &val
 bool unlockPrivate(const Paths &paths, const std::string &typed, std::string &error);
 bool privateUnlocked(const Paths &paths);
 void lockPrivate(const Paths &paths);
+
+// The developer account (CatDesu), matched without regard to letter case. It
+// gets Chablis Private without a key.
+bool developerUser(const std::string &user);
+// Records a developer unlock under paths (no key needed). privateUnlocked then
+// reports it, whatever keys the build carries.
+bool unlockDeveloper(const Paths &paths, std::string &error);

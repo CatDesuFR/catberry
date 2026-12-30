@@ -67,4 +67,18 @@ void testAccounts() {
     std::ostringstream mo, me;
     CHECK(runCommand(p, {"register", "erin"}, mismatchIn, mo, me, noWindow) != 0);
     CHECK(!verifyAccount(p, "erin", "one"));
+
+    // activate: dave is still signed in; a bad key is refused, and it needs the
+    // right number of arguments and a signed-in account.
+    std::istringstream an;
+    std::ostringstream ao, ae;
+    CHECK(runCommand(p, {"activate"}, an, ao, ae, noWindow) == 2);  // missing KEY
+    std::istringstream aw;
+    std::ostringstream awo, awe;
+    CHECK(runCommand(p, {"activate", "CHABLIS-WRONG-KEY"}, aw, awo, awe, noWindow) == 1 && !awe.str().empty());
+    logout(p);
+    std::istringstream as;
+    std::ostringstream aso, ase;
+    CHECK(runCommand(p, {"activate", "CHABLIS-WRONG-KEY"}, as, aso, ase, noWindow) == 1
+          && ase.str().find("Sign in") != std::string::npos);
 }

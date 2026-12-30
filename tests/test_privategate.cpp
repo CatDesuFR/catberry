@@ -35,4 +35,27 @@ void testPrivateGate() {
     CHECK(privateUnlockedWith(p, valid));  // unlocked, and it persisted
     lockPrivate(p);
     CHECK(!privateUnlockedWith(p, valid));  // locked again
+
+    // The developer account unlocks without a key, independent of which keys exist.
+    CHECK(developerUser("CatDesu"));
+    CHECK(developerUser("catdesu"));  // case doesn't matter
+    CHECK(!developerUser("someone") && !developerUser(""));
+    TempDir devDir;
+    Paths dev = findPaths(devDir.path());
+    std::string e2;
+    CHECK(!privateUnlockedWith(dev, valid) && !privateUnlockedWith(dev, {}));
+    CHECK(unlockDeveloper(dev, e2) && e2.empty());
+    CHECK(privateUnlockedWith(dev, valid));  // the dev mark unlocks
+    CHECK(privateUnlockedWith(dev, {}));      // even with no keys at all
+
+    // Unlock is per-profile: one account's unlock doesn't leak to another.
+    TempDir homeDir;
+    Paths base = findPaths(homeDir.path());
+    Paths alice = base, bob = base;
+    alice.profile = base.data / "users" / "alice";
+    bob.profile = base.data / "users" / "bob";
+    CHECK(unlockPrivateWith(alice, "my-secret-key", valid, err));
+    CHECK(privateUnlockedWith(alice, valid));
+    CHECK(!privateUnlockedWith(bob, valid));   // a different account
+    CHECK(!privateUnlockedWith(base, valid));  // the shared area
 }

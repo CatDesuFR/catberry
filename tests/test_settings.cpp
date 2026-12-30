@@ -104,4 +104,20 @@ void testSettings() {
     CHECK(loadSettings(p, &note).flags.empty() && note.find("DFIntS2PhysicsSenderRate") != std::string::npos && note.find("Example") == std::string::npos);
     writeFile(p.data / "settings.json", R"({"fps":"x","flags":{"DFIntS2PhysicsSenderRate":"1"}})");
     CHECK(loadSettings(p).fps == Settings{}.fps && loadSettings(p).flags.empty());
+
+    // Per-account settings: a signed-in profile keeps its own settings.json,
+    // apart from the shared area and from other accounts.
+    TempDir accDir;
+    Paths acc = findPaths(accDir.path());
+    Paths amy = acc;
+    amy.profile = acc.data / "users" / "amy";
+    CHECK(amy.settingsDir() == amy.profile && acc.settingsDir() == acc.data);
+    Settings mine;
+    mine.fps = 120;
+    mine.sky = "builtin:vineyard-sunset";
+    CHECK(saveSettings(amy, mine));
+    CHECK(fs::exists(amy.profile / "settings.json"));  // written in the profile
+    CHECK(!fs::exists(acc.data / "settings.json"));    // not in the shared area
+    CHECK(loadSettings(amy).fps == 120 && loadSettings(amy).sky == mine.sky);
+    CHECK(loadSettings(acc).fps == Settings{}.fps);    // the shared area is untouched
 }
