@@ -16,6 +16,7 @@
 #include "../src/assets.h"
 #include "../src/flagsets.h"
 #include "../src/privategate.h"
+#include "../src/accounts.h"
 #include "stb_image.h"
 #include "build-stamp.h"
 
@@ -67,6 +68,14 @@ Theme g_theme;
 std::string g_themeName;
 float g_scale = 1;
 bool g_minimized = false;
+
+// Local sign-in: the launcher shows a login page until someone signs in.
+std::string g_user;
+char g_loginName[64] = {};
+char g_loginPass[128] = {};
+char g_loginPass2[128] = {};
+bool g_loginRegister = false;  // false = sign in, true = create account
+std::string g_loginError;
 Page g_page = Launcher;
 
 std::string g_toast;
@@ -1568,6 +1577,18 @@ void pageAbout() {
     muted("Not affiliated with Roblox, Sober or Fleasion. Asset sources and licences are listed in CREDITS.md.");
     if (ImGui::Button("Source code")) openOutside("https://github.com/CatDesuFR/catberry/tree/chablis");
     endCard();
+    beginCard("account");
+    std::string who = g_user.empty() ? "Not signed in." : "Signed in as " + g_user + ".";
+    ImGui::TextUnformatted(who.c_str());
+    muted("Accounts are local to this device.");
+    if (ImGui::Button("Sign out")) {
+        logout(g_paths);
+        g_user.clear();
+        g_loginName[0] = 0;
+        for (char &c : g_loginPass) c = 0;
+        for (char &c : g_loginPass2) c = 0;
+    }
+    endCard();
     beginCard("undo");
     ImGui::TextUnformatted("Undo everything");
     muted("Puts Sober's flags, frame rate cap, sky and textures back to how they were before Chablis. Your Chablis settings stay.");
@@ -1826,6 +1847,87 @@ void settingsFooter(float height) {
     ImGui::EndDisabled();
 }
 
+void doLogin() {
+    std::string err;
+    if (g_loginRegister && std::string(g_loginPass) != std::string(g_loginPass2)) {
+        g_loginError = "The passwords don't match.";
+        return;
+    }
+    if (g_loginRegister && !registerAccount(g_paths, g_loginName, g_loginPass, err)) {
+        g_loginError = err;
+        return;
+    }
+    if (!loginAccount(g_paths, g_loginName, g_loginPass, err)) {
+        g_loginError = err;
+        return;
+    }
+    g_user = currentUser(g_paths);
+    g_loginError.clear();
+    for (char &c : g_loginPass) c = 0;  // don't leave the password in memory
+    for (char &c : g_loginPass2) c = 0;
+}
+
+// Shown in place of the main screen until someone signs in on this device.
+void screenLogin() {
+    ImVec2 view = ImGui::GetWindowSize();
+    float w = px(340);
+    ImGui::SetCursorPos({std::max(px(16), (view.x - w) / 2), std::max(px(48), view.y * 0.20f)});
+    ImGui::BeginGroup();
+
+    ImVec2 logoAt = ImGui::GetCursorScreenPos();
+    drawLogo({logoAt.x + (w - px(46)) / 2, logoAt.y}, px(46));
+    ImGui::Dummy({w, px(46)});
+    ImGui::Spacing();
+
+    auto centre = [&](const char *t, float size, uint32_t colour) {
+        ImGui::PushFont(nullptr, size);
+        float tw = ImGui::CalcTextSize(t).x;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (w - tw) / 2));
+        ImGui::PushStyleColor(ImGuiCol_Text, rgba(colour));
+        ImGui::TextUnformatted(t);
+        ImGui::PopStyleColor();
+        ImGui::PopFont();
+    };
+    centre("Chablis", 26, g_theme.text);
+    centre(g_loginRegister ? "Create your account" : "Sign in to continue", g_theme.fontSize, g_theme.muted);
+    ImGui::Spacing();
+    ImGui::Spacing();
+
+    bool submit = false;
+    ImGui::PushItemWidth(w);
+    ImGui::InputTextWithHint("##user", "Username", g_loginName, sizeof g_loginName);
+    ImGui::Spacing();
+    if (ImGui::InputTextWithHint("##pass", "Password", g_loginPass, sizeof g_loginPass,
+                                 ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue))
+        submit = true;
+    if (g_loginRegister) {
+        ImGui::Spacing();
+        if (ImGui::InputTextWithHint("##pass2", "Confirm password", g_loginPass2, sizeof g_loginPass2,
+                                     ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue))
+            submit = true;
+    }
+    ImGui::PopItemWidth();
+    ImGui::Spacing();
+
+    if (primary(g_loginRegister ? "Create account" : "Sign in", {w, 0})) submit = true;
+    if (submit) doLogin();
+
+    if (!g_loginError.empty()) {
+        ImGui::Spacing();
+        coloured(g_theme.bad, g_loginError);
+    }
+
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Button, 0);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(g_theme.accent, .12f));
+    if (ImGui::Button(g_loginRegister ? "Have an account? Sign in" : "New here? Create an account", {w, 0})) {
+        g_loginRegister = !g_loginRegister;
+        g_loginError.clear();
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::EndGroup();
+}
+
 void screenSettings(float footerHeight) {
     ImVec2 view = ImGui::GetWindowSize(), origin = ImGui::GetWindowPos();
     float side = px(184 + std::max(0.f, g_theme.fontSize - 16) * 4);
@@ -2011,6 +2113,7 @@ void appInit(float scale) {
     cfg.OversampleH = 2;
     io.FontDefault = io.Fonts->AddFontFromMemoryCompressedTTF(roboto_compressed_data, roboto_compressed_size, 17.f, &cfg);
     g_paths = findPaths(std::getenv("HOME"));
+    g_user = currentUser(g_paths);
     for (int i = 0; i < kBuildSlots; ++i) g_slotNames[i] = buildSlotName(g_paths, i);
     std::snprintf(g_buildName, sizeof g_buildName, "%s", g_slotNames[0].c_str());
     std::string heads;
@@ -2045,7 +2148,8 @@ void appFrame() {
             ImGui::GetWindowDrawList()->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y}, col(g_theme.background, .82f));
         }
     float footerHeight = ImGui::GetFrameHeight() + px(22);
-    screenSettings(footerHeight);
+    if (g_user.empty()) screenLogin();
+    else screenSettings(footerHeight);
     ImGui::End();
 
     if (!g_toast.empty() && Clock::now() < g_toastUntil) {
