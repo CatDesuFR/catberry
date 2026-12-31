@@ -24,5 +24,6 @@ void testPrivateGate();
 void testCrypto();
 void testAccounts();
 void testRobloxSession();
+void testFetchAuthed();
 
 inline std::string slurp(const fs::path &p) { std::string s; readFile(p, s); return s; }

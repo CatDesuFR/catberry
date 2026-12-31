@@ -1,5 +1,6 @@
 #include "fetch.h"
 
+#include "files.h"
 #include "process.h"
 
 #include <algorithm>
@@ -85,4 +86,76 @@ bool sha256Matches(const std::string &file, const std::string &expected) {
     std::string hash = lowerHex(out.substr(0, out.find(' ')));
 #endif
     return hash.size() == 64 && hash == lowerHex(expected);
+}
+
+namespace {
+std::string lower(std::string s) {
+    for (char &c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+std::string trimmed(const std::string &s) {
+    const auto a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return {};
+    const auto b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+} // namespace
+
+std::string parseResponseHeader(const std::string &dump, const std::string &name) {
+    const std::string want = lower(name);
+    std::string result; // last occurrence wins (final response after redirects)
+    size_t pos = 0;
+    while (pos < dump.size()) {
+        const size_t eol = dump.find('\n', pos);
+        const std::string line = dump.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+        pos = eol == std::string::npos ? dump.size() : eol + 1;
+        const size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        if (lower(trimmed(line.substr(0, colon))) == want) result = trimmed(line.substr(colon + 1));
+    }
+    return result;
+}
+
+bool authedRequest(const std::string &method, const std::string &url, const std::string &cookie,
+                   const std::string &csrfToken, const std::string &body, HttpResult &out) {
+#ifdef _WIN32
+    const char *curl = "curl.exe";
+#else
+    const char *curl = "curl";
+#endif
+    TempDir tmp;
+    const std::string bodyFile = tmp.path() + "/body";
+    const std::string hdrFile = tmp.path() + "/hdr";
+    std::vector<std::string> args = {curl,     "-sL",     "--retry", "2",   "-X", method,
+                                     "-o",     bodyFile,  "-D",      hdrFile, "-w", "%{http_code}"};
+    // The cookie is a full-account secret: pass it from a file inside the 0700
+    // TempDir (curl -H @file), never on the command line where other processes
+    // could read it from argv.
+    if (!cookie.empty()) {
+        const std::string cookieHdr = tmp.path() + "/cookiehdr";
+        if (writeFile(cookieHdr, "Cookie: " + cookie + "\n")) {
+            args.push_back("-H");
+            args.push_back("@" + cookieHdr);
+        }
+    }
+    if (!csrfToken.empty()) {
+        args.push_back("-H");
+        args.push_back("x-csrf-token: " + csrfToken);
+    }
+    if (!body.empty()) {
+        args.push_back("-H");
+        args.push_back("Content-Type: application/json");
+        args.push_back("--data-raw");
+        args.push_back(body);
+    }
+    args.push_back(url);
+
+    std::string statusOut;
+    const bool ran = captureOutput(args, statusOut);
+    out.status = std::atoi(statusOut.c_str());
+    std::string hdr;
+    readFile(hdrFile, hdr);
+    readFile(bodyFile, out.body);
+    out.csrfToken = parseResponseHeader(hdr, "x-csrf-token");
+    return ran;
 }
