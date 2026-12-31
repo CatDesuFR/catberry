@@ -4,17 +4,22 @@ CXXFLAGS ?= -O2 -Wall -Wextra
 CXXFLAGS += -Wno-maybe-uninitialized
 PREFIX ?= $(HOME)/.local
 
+PRIVATE ?= 0
+ifeq ($(PRIVATE),1)
+PROGRAM = catberry-chablis-private
+TEST_PROGRAM = $(OBJ)/run-tests
+OBJ = dist/obj-private
+else
 PROGRAM = catberry-chablis
 TEST_PROGRAM = tests/run-tests
+OBJ = dist/obj-public
+endif
 .DEFAULT_GOAL := $(PROGRAM)
 VERSION := $(shell sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD 2>/dev/null)
 FLAGS = -std=c++17 -isystem third_party -I$(OBJ) -DCHABLIS_VERSION='"$(VERSION)"' -DCHABLIS_SHARE='"$(PREFIX)/share/catberry-chablis"'
-# Chablis Private is compiled into every build. Its page, skies and sounds stay
-# hidden until someone signs in and unlocks them with a key (the CatDesu
-# developer account unlocks without one); the key hashes come from the gitignored
-# private-keys.inc, so a clean checkout builds with none and Private stays off.
+ifeq ($(PRIVATE),1)
 FLAGS += -DCHABLIS_PRIVATE
-OBJ = dist/obj
+endif
 # Strip symbols and debug info from the shipped binary, so it's harder to read
 # with reverse-engineering tools. Build with DEBUG=1 to keep them.
 STRIP = $(if $(DEBUG),,-s)
@@ -65,6 +70,6 @@ $(TEST_PROGRAM): $(LIB_OBJS) $(TEST_OBJS) $(OBJ)/gui/audio.o $(OBJ)/gui/sound_li
 	$(CXX) $^ -o $@ -pthread -ldl -lm
 
 clean:
-	rm -rf $(PROGRAM) dist $(TEST_PROGRAM)
+	rm -rf catberry-chablis catberry-chablis-private dist tests/run-tests
 
 .PHONY: test clean stamp

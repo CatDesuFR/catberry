@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "font.h"
 #include "sound_library.h"
+#include "skins_panel.h"
 #include "../src/fetch.h"
 #include "../src/launch.h"
 #include "../src/build_slots.h"
@@ -12,6 +13,7 @@
 #include "../src/preset.h"
 #include "../src/place_sounds.h"
 #include "../src/sky.h"
+#include "../src/sky_library.h"
 #include "../src/theme.h"
 #include "../src/assets.h"
 #include "../src/flagsets.h"
@@ -33,7 +35,7 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-enum Page { Launcher, Mods, Engine, Global, Sounds, Skins, Appearance, Share, About,
+enum Page { Launcher, Mods, Engine, Global, Sounds, Textures, Skins, Appearance, Share, About,
 #ifdef CHABLIS_PRIVATE
             Private
 #endif
@@ -43,18 +45,19 @@ constexpr int kPageCount = Private + 1;
 #else
 constexpr int kPageCount = About + 1;
 #endif
-const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Skins", "Appearance", "Share", "About"
+const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Textures", "Skins", "Appearance", "Share", "About"
 #ifdef CHABLIS_PRIVATE
                                   , "Private"
 #endif
 };
 const char *kPageAbout[kPageCount] = {
     "Choose a saved build, review launch changes, or restore Sober.",
-    "Change the default sky, replace textures, and browse community packs.",
+    "Change the default sky and browse community packs.",
     "Tune Roblox graphics with presets and custom FastFlags.",
     "Set the frame rate cap Roblox uses across games.",
     "Preview audio and set up sounds for Roblox places you edit.",
-    "Edit your Roblox avatar or find textures for Studio.",
+    "Find Studio textures, Sober overlay controls, and the Roblox Avatar Editor.",
+    "Preview local weapon skins in 3D or inspect the flat image for Studio.",
     "Choose a built-in theme or load your own CSS.",
     "Export a settings string or review changes before importing one.",
     "Find version details, project links, and restore options.",
@@ -98,6 +101,10 @@ struct Picked {
     bool sky = false, sound = false;
     std::string asset, error;
     PresetPick preset = PresetPick::None;
+    std::vector<LocalSky> localSkies;
+    std::string localSky, localSkyMessage;
+    Image weaponPreview;
+    skin::Mesh weaponMesh;
 };
 struct PresetDone {
     std::shared_ptr<UniversalPreset> preview;
@@ -169,7 +176,10 @@ struct SkyPreview {
 std::future<SkyPreview> g_previewJob;
 SkyPreview g_preview;
 std::string g_librarySky;
+std::vector<LocalSky> g_localSkies;
+std::string g_localSkyError;
 ImTextureID g_previewTexture = 0;
+skin::Panel g_skins;
 float g_skyYaw = 0, g_skyPitch = 0;
 
 template <class T> bool busy(const std::future<T> &f) { return f.valid(); }
@@ -396,6 +406,14 @@ void section(const char *title) {
     big(title, g_theme.fontSize + 1);
 }
 
+ImTextureID uploadPicture(const Image &image) {
+    std::vector<unsigned char> rgba;
+    rgba.reserve(size_t(image.w) * image.h * 4);
+    for (size_t i = 0; i < image.rgb.size(); i += 3)
+        rgba.insert(rgba.end(), {image.rgb[i], image.rgb[i + 1], image.rgb[i + 2], 255});
+    return platformTexture(rgba.data(), image.w, image.h);
+}
+
 ImTextureID picture(const fs::path &file, int w, int h) {
     auto key = file.string();
     auto it = g_pictures.find(key);
@@ -410,9 +428,7 @@ ImTextureID picture(const fs::path &file, int w, int h) {
         for (int y = 0; y < ch; y++)
             cut.rgb.insert(cut.rgb.end(), im.rgb.begin() + (size_t(y + y0) * size_t(im.w) + size_t(x0)) * 3, im.rgb.begin() + (size_t(y + y0) * size_t(im.w) + size_t(x0 + cw)) * 3);
         cut = resize(cut, w, h);
-        std::vector<unsigned char> four;
-        for (size_t i = 0; i < cut.rgb.size(); i += 3) { four.insert(four.end(), {cut.rgb[i], cut.rgb[i + 1], cut.rgb[i + 2], 255}); }
-        tex = platformTexture(four.data(), w, h);
+        tex = uploadPicture(cut);
     }
     return g_pictures[key] = tex;
 }
@@ -441,16 +457,39 @@ void openOutside(const std::string &what) {
     std::thread([what] { captureOutputQuiet({"xdg-open", what}); }).detach();
 }
 
-void pickFile(bool sky, bool folder) {
+std::string chooseFile(const std::string &command) {
+    std::string path;
+    if (!captureOutput({"sh", "-c", command + " 2>/dev/null"}, path)) return {};
+    while (!path.empty() && (path.back() == '\n' || path.back() == '\r')) path.pop_back();
+    return path;
+}
+
+void pickFile(bool sky) {
     if (busy(g_pickJob)) return;
-    g_pickJob = job([sky, folder] {
+    g_pickJob = job([sky] {
         Picked p;
         p.sky = sky;
-        std::string cmd = folder ? "if command -v kdialog >/dev/null; then kdialog --getexistingdirectory \"$HOME\"; else zenity --file-selection --directory; fi"
-                          : sky  ? "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Pictures (*.png *.jpg *.jpeg)'; else zenity --file-selection; fi"
-                                 : "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Themes (*.css)'; else zenity --file-selection; fi";
-        captureOutput({"sh", "-c", cmd + " 2>/dev/null"}, p.path);
-        while (!p.path.empty() && (p.path.back() == '\n' || p.path.back() == '\r')) p.path.pop_back();
+        const char *cmd = sky
+            ? "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Pictures (*.png *.jpg *.jpeg)'; else zenity --file-selection; fi"
+            : "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Themes (*.css)'; else zenity --file-selection; fi";
+        p.path = chooseFile(cmd);
+        return p;
+    });
+}
+
+void pickLocalSkies(bool batch) {
+    if (busy(g_pickJob)) return;
+    g_pickJob = job([batch, paths = g_paths] {
+        Picked p;
+        if (!captureOutputQuiet({"sh", "-c", "command -v kdialog || command -v zenity"})) {
+            p.error = "KDialog or Zenity is required to choose a sky folder.";
+            return p;
+        }
+        const auto folder = chooseFile(batch
+            ? "if command -v kdialog >/dev/null; then kdialog --title 'Choose a folder containing sky folders' --getexistingdirectory \"$HOME\"; else zenity --file-selection --directory --title='Choose a folder containing sky folders'; fi"
+            : "if command -v kdialog >/dev/null; then kdialog --title 'Choose a folder with six sky images' --getexistingdirectory \"$HOME\"; else zenity --file-selection --directory --title='Choose a folder with six sky images'; fi");
+        if (!folder.empty() && !registerLocalSkies(paths, folder, batch, p.localSkies, p.localSky, p.localSkyMessage))
+            p.error = p.localSkyMessage;
         return p;
     });
 }
@@ -461,9 +500,38 @@ void pickAsset(const std::string &apkPath) {
         Picked p;
         p.asset = apkPath;
         std::string cmd = "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'PNG images (*.png)'; else zenity --file-selection; fi";
-        captureOutput({"sh", "-c", cmd + " 2>/dev/null"}, p.path);
-        while (!p.path.empty() && (p.path.back() == '\n' || p.path.back() == '\r')) p.path.pop_back();
+        p.path = chooseFile(cmd);
         return p;
+    });
+}
+
+void pickSkinFile(bool mesh) {
+    if (busy(g_pickJob)) return;
+    g_pickJob = job([mesh] {
+        Picked picked;
+        picked.error = "Couldn't load the selected skin or mesh.";
+        try {
+            if (!captureOutputQuiet({"sh", "-c", "command -v kdialog || command -v zenity"})) {
+                picked.error = "KDialog or Zenity is required to choose a local file.";
+                return picked;
+            }
+            const auto path = chooseFile(mesh ?
+                "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Wavefront OBJ (*.obj *.OBJ)'; "
+                "else zenity --file-selection --title='Choose a UV-mapped OBJ' --file-filter='OBJ | *.obj *.OBJ'; fi" :
+                "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)'; "
+                "else zenity --file-selection --title='Choose a weapon texture' --file-filter='Images | *.png *.jpg *.jpeg *.PNG *.JPG *.JPEG'; fi");
+            picked.error.clear();
+            if (path.empty()) return picked;
+            std::error_code ec;
+            const auto file = fs::absolute(path, ec);
+            if (ec) picked.error = "Couldn't resolve the selected file path.";
+            else if (mesh ? skin::readMesh(file, picked.weaponMesh, picked.error)
+                          : skin::readTexture(file, picked.weaponPreview, picked.error))
+                picked.path = file.string();
+        } catch (const std::exception &) {
+            picked.error = "Couldn't load the selected skin or mesh.";
+        }
+        return picked;
     });
 }
 
@@ -545,6 +613,8 @@ std::string skyTitle(const std::string &sky) {
 #ifdef CHABLIS_PRIVATE
     if (const auto *entry = findPrivateSky(sky)) return entry->title;
 #endif
+    for (const auto &local : g_localSkies)
+        if (sky == local.choice()) return local.name;
     return "Custom sky";
 }
 
@@ -650,7 +720,7 @@ void pageBuilds() {
     ImGui::BeginDisabled(changingAssets());
 
     if (g_builds.empty())
-        muted("No saved builds yet. Set up the sky, textures and sound below, then save your first build.");
+        muted("No saved builds yet. Choose a sky in Mods, set up overlay textures in Textures, or add a sound in Sounds. Then save your first build here.");
     else {
         ImGui::Text("Saved builds (%zu / %d)", g_builds.size(), kMaxBuilds);
         std::string toOpen, toDelete;
@@ -938,10 +1008,15 @@ void pageMods() {
     beginCard("sky");
     ImGui::TextUnformatted("Sky");
     muted("Shows in games that use Roblox's default sky. Games with their own sky, like RIVALS, keep it.");
+#ifndef CHABLIS_PRIVATE
+    ImGui::TextWrapped("For sky removal, contact myanmardinveceu on Discord.");
+#endif
     std::vector<std::pair<std::string, std::string>> tiles = {{"", "Roblox's own"}};
     for (auto &b : builtinSkies()) tiles.push_back({"builtin:" + b.id, b.title});
-    if (g_edit.sky.rfind("folder:", 0) == 0 || g_edit.sky.rfind("image:", 0) == 0)
-        tiles.push_back({g_edit.sky, "Yours"});
+    for (const auto &local : g_localSkies) tiles.push_back({local.choice(), local.name});
+    if ((g_edit.sky.rfind("folder:", 0) == 0 || g_edit.sky.rfind("image:", 0) == 0) &&
+        std::none_of(tiles.begin(), tiles.end(), [](const auto &tile) { return tile.first == g_edit.sky; }))
+        tiles.push_back({g_edit.sky, "Current custom sky"});
     float gap = ImGui::GetStyle().ItemSpacing.x, w = std::floor((ImGui::GetContentRegionAvail().x - gap * 3) / 4);
     for (size_t i = 0; i < tiles.size(); i++) {
         if (i % 4) ImGui::SameLine();
@@ -952,72 +1027,28 @@ void pageMods() {
         toast("Added " + skyTitle(g_edit.sky) + " to My Build.");
     }
     if (ImGui::CollapsingHeader("Look around the selected sky")) skyLibraryPreview(g_librarySky);
-    if (ImGui::Button("Use a panorama...")) pickFile(true, false);
+    ImGui::BeginDisabled(busy(g_pickJob));
+    if (ImGui::Button("Register sky folder...")) pickLocalSkies(false);
     ImGui::SameLine();
-    if (ImGui::Button("Use six pictures...")) pickFile(true, true);
-    for (auto &c : conflicts(g_edit)) if (c.find("sky") != std::string::npos) coloured(g_theme.warning, c);
-    endCard();
-
-    beginCard("textures");
-    ImGui::TextUnformatted("Custom textures");
-    muted("Replace Roblox’s mouse cursors, gamepad pointer or loading spinner with a PNG. The overlay applies the next time Roblox starts.");
-    readTextures();
-    if (!g_replError.empty()) coloured(g_theme.warning, g_replError);
-    auto sourceFor = [](const std::string &apkPath) -> const std::string * {
-        for (auto &r : g_repl)
-            if (r.apkPath == apkPath) return &r.source;
-        return nullptr;
-    };
-    for (auto &t : replaceableAssets()) {
-        ImGui::PushID(t.id.c_str());
-        ImGui::Separator();
-        const std::string *src = sourceFor(t.apkPath);
-        ImGui::BeginGroup();
-        ImGui::TextUnformatted(t.title.c_str());
-        ImGui::PushFont(nullptr, g_theme.fontSize - 2);
-        if (src) coloured(g_theme.good, "Using " + fs::path(*src).filename().string());
-        else muted(t.about);
-        ImGui::PopFont();
-        ImGui::EndGroup();
-        rightSide(src ? px(180) : px(96));
-        if (ImGui::Button(src ? "Change..." : "Replace...", {px(96), 0})) pickAsset(t.apkPath);
-        if (src) {
-            ImGui::SameLine();
-            if (ImGui::Button("Reset", {px(76), 0})) {
-                std::string error;
-                if (removeReplacementSafely(g_paths, t.apkPath, error)) {
-                    toast("Back to Roblox's own texture.");
-                    g_replRead = false;
-                } else toast(error, true);
+    if (ImGui::Button("Register a group of skies...")) pickLocalSkies(true);
+    ImGui::SameLine();
+    if (ImGui::Button("Use a panorama...")) pickFile(true);
+    if (std::any_of(g_localSkies.begin(), g_localSkies.end(),
+                    [](const LocalSky &sky) { return sky.choice() == g_librarySky; })) {
+        if (ImGui::Button("Remove selected library entry")) {
+            std::string message;
+            const bool ok = unregisterLocalSky(g_paths, g_librarySky, g_localSkies, message);
+            if (ok) {
+                g_librarySky.clear();
+                g_localSkyError.clear();
             }
+            toast(message, !ok);
         }
-        ImGui::PopID();
+        muted("Removing an entry keeps its images and existing build choices.");
     }
-    // Anything replaced that isn't one of the named textures above.
-    for (auto &r : g_repl) {
-        if (findAsset(r.apkPath)) continue;  // findAsset is by id; paths never match, so list every extra below
-        bool curated = false;
-        for (auto &t : replaceableAssets())
-            if (t.apkPath == r.apkPath) { curated = true; break; }
-        if (curated) continue;
-        ImGui::PushID(r.apkPath.c_str());
-        ImGui::Separator();
-        ImGui::BeginGroup();
-        ImGui::TextUnformatted(r.apkPath.c_str());
-        ImGui::PushFont(nullptr, g_theme.fontSize - 2);
-        coloured(g_theme.good, "Using " + fs::path(r.source).filename().string());
-        ImGui::PopFont();
-        ImGui::EndGroup();
-        rightSide(px(76));
-        if (ImGui::Button("Reset", {px(76), 0})) {
-            std::string error;
-            if (removeReplacementSafely(g_paths, r.apkPath, error)) {
-                toast("Texture reset.");
-                g_replRead = false;
-            } else toast(error, true);
-        }
-        ImGui::PopID();
-    }
+    ImGui::EndDisabled();
+    if (!g_localSkyError.empty()) coloured(g_theme.warning, g_localSkyError);
+    for (auto &c : conflicts(g_edit)) if (c.find("sky") != std::string::npos) coloured(g_theme.warning, c);
     endCard();
 
     beginCard("packs");
@@ -1534,11 +1565,67 @@ void pageSounds() {
     endCard();
 }
 
-void pageSkins() {
-    beginCard("roblox-avatar");
-    ImGui::TextUnformatted("Roblox avatar");
-    muted("Change your avatar's skin tone and clothing in Roblox's Avatar Editor. Roblox handles sign-in and saves changes to your account.");
-    if (primary("Open Roblox Avatar Editor")) openOutside("https://www.roblox.com/my/avatar");
+void pageTextures() {
+    beginCard("textures");
+    ImGui::TextUnformatted("Sober overlay: Custom textures");
+    muted("Replace Roblox’s mouse cursors, gamepad pointer or loading spinner with a PNG. The overlay applies the next time Roblox starts.");
+    readTextures();
+    if (!g_replError.empty()) coloured(g_theme.warning, g_replError);
+    auto sourceFor = [](const std::string &apkPath) -> const std::string * {
+        for (auto &r : g_repl)
+            if (r.apkPath == apkPath) return &r.source;
+        return nullptr;
+    };
+    for (auto &t : replaceableAssets()) {
+        ImGui::PushID(t.id.c_str());
+        ImGui::Separator();
+        const std::string *src = sourceFor(t.apkPath);
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted(t.title.c_str());
+        ImGui::PushFont(nullptr, g_theme.fontSize - 2);
+        if (src) coloured(g_theme.good, "Using " + fs::path(*src).filename().string());
+        else muted(t.about);
+        ImGui::PopFont();
+        ImGui::EndGroup();
+        rightSide(src ? px(180) : px(96));
+        if (ImGui::Button(src ? "Change..." : "Replace...", {px(96), 0})) pickAsset(t.apkPath);
+        if (src) {
+            ImGui::SameLine();
+            if (ImGui::Button("Reset", {px(76), 0})) {
+                std::string error;
+                if (removeReplacementSafely(g_paths, t.apkPath, error)) {
+                    toast("Back to Roblox's own texture.");
+                    g_replRead = false;
+                } else toast(error, true);
+            }
+        }
+        ImGui::PopID();
+    }
+    // Anything replaced that isn't one of the named textures above.
+    for (auto &r : g_repl) {
+        if (findAsset(r.apkPath)) continue;  // findAsset is by id; paths never match, so list every extra below
+        bool curated = false;
+        for (auto &t : replaceableAssets())
+            if (t.apkPath == r.apkPath) { curated = true; break; }
+        if (curated) continue;
+        ImGui::PushID(r.apkPath.c_str());
+        ImGui::Separator();
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted(r.apkPath.c_str());
+        ImGui::PushFont(nullptr, g_theme.fontSize - 2);
+        coloured(g_theme.good, "Using " + fs::path(r.source).filename().string());
+        ImGui::PopFont();
+        ImGui::EndGroup();
+        rightSide(px(76));
+        if (ImGui::Button("Reset", {px(76), 0})) {
+            std::string error;
+            if (removeReplacementSafely(g_paths, r.apkPath, error)) {
+                toast("Texture reset.");
+                g_replRead = false;
+            } else toast(error, true);
+        }
+        ImGui::PopID();
+    }
     endCard();
 
     beginCard("studio-textures");
@@ -1567,7 +1654,20 @@ void pageSkins() {
     ImGui::SameLine();
     ImGui::SetCursorPosY(previewTop);
     texture("Concrete wall", "studio/concrete_wall_001.jpg");
-    muted("For a weapon skin in your own experience, upload an image you can use and set the weapon MeshPart's TextureID or its SurfaceAppearance ColorMap.");
+    endCard();
+
+    beginCard("roblox-avatar");
+    ImGui::TextUnformatted("Roblox Avatar Editor");
+    muted("Opens Roblox in your browser to change your avatar's skin tone and clothing. Roblox handles sign-in and saves changes to your account.");
+    if (primary("Open Roblox Avatar Editor")) openOutside("https://www.roblox.com/my/avatar");
+    endCard();
+}
+
+void pageSkins() {
+    beginCard("weapon-texture");
+    muted("The Arc caster and sample skin are original, generic assets. For an accurate RIVALS preview, select a matching UV-mapped mesh and texture you own or are licensed to use. Chablis previews them locally.");
+    g_skins.draw(g_scale, busy(g_pickJob), pickSkinFile, [] { toast("Copied the weapon texture path."); });
+    muted("In Studio, import the image into an experience you can edit. Use it for the weapon MeshPart's TextureID or its SurfaceAppearance ColorMap. Manage equipped skins in RIVALS itself.");
     endCard();
 }
 
@@ -1597,7 +1697,7 @@ void pageAppearance() {
     beginCard("css");
     ImGui::TextUnformatted("Your own CSS");
     muted("A theme is a small .css file with colours, corner radius, font size and a background picture.");
-    if (ImGui::Button("Open a .css file...")) pickFile(false, false);
+    if (ImGui::Button("Open a .css file...")) pickFile(false);
     ImGui::SameLine();
     if (ImGui::Button("Make a starter theme")) {
         fs::path f = g_paths.data / "themes/my-theme.css";
@@ -1710,9 +1810,13 @@ void switchProfile(const std::string &user) {
     g_saved = g_edit = loadSettings(g_paths, &heads);
     if (!heads.empty()) toast(heads, true);
     useTheme(g_edit.theme);
-    g_librarySky = findPrivateSky(g_edit.sky) ? std::string() : g_edit.sky;
+    g_librarySky = g_edit.sky;
+#ifdef CHABLIS_PRIVATE
+    if (findPrivateSky(g_edit.sky)) g_librarySky.clear();
+#endif
 }
 
+#ifdef CHABLIS_PRIVATE
 // The Private page shows only to a signed-in account: the developer account, one
 // that has already unlocked it, or any signed-in account when this build carries
 // keys (so they can enter one). Guests and the signed-out never see it.
@@ -1720,6 +1824,7 @@ bool privateVisible() {
     if (g_user.empty()) return false;
     return developerUser(g_user) || privateUnlocked(g_paths) || !privateKeyHashes().empty();
 }
+#endif
 
 void pageAbout() {
     beginCard("about");
@@ -1855,7 +1960,7 @@ void pagePrivate() {
 #endif
 
 // ---- settings workspace ----
-constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IDrop, ILink, IInfo
+constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IPicture, IDrop, ILink, IInfo
 #ifdef CHABLIS_PRIVATE
                                          , IDrop
 #endif
@@ -1911,9 +2016,11 @@ void sidebar(float width, float height) {
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(8), px(3)});
     sidebarGroup("Roblox", {Launcher, Global, Engine});
-    sidebarGroup("Customization", {Mods, Sounds, Skins, Appearance});
+    sidebarGroup("Customization", {Mods, Sounds, Textures, Skins, Appearance});
     sidebarGroup("Manage", {Share, About});
+#ifdef CHABLIS_PRIVATE
     if (privateVisible()) sidebarGroup("Private", {Private});
+#endif
     ImGui::PopStyleVar();
     ImGui::EndChild();
 }
@@ -1951,6 +2058,7 @@ void settingsPage(float width, float height) {
         case Engine: pageEngine(); break;
         case Global: pageGlobal(); break;
         case Sounds: pageSounds(); break;
+        case Textures: pageTextures(); break;
         case Skins: pageSkins(); break;
         case Appearance: pageAppearance(); break;
         case Share: pageShare(); break;
@@ -2230,10 +2338,22 @@ void collect() {
         if (!preset.message.empty()) toast(preset.message, !preset.ok);
     }
     Picked p;
-    if (take(g_pickJob, p) && !p.error.empty()) toast(p.error, true);
+    if (take(g_pickJob, p)) {
+        if (!p.error.empty()) toast(p.error, true);
+        else if (!p.localSky.empty()) {
+            g_localSkies = std::move(p.localSkies);
+            g_librarySky = std::move(p.localSky);
+            g_localSkyError.clear();
+            toast(p.localSkyMessage);
+        }
+    }
     if (!p.path.empty()) {
         std::string error;
-        if (p.preset == PresetPick::Import) {
+        if (!p.weaponPreview.rgb.empty()) {
+            g_skins.add(p.path, std::move(p.weaponPreview));
+        } else if (!p.weaponMesh.empty()) {
+            g_skins.setMesh(p.path, std::move(p.weaponMesh));
+        } else if (p.preset == PresetPick::Import) {
             g_presetPreview.reset();
             g_presetJob = job([file = fs::path(p.path)] {
                 PresetDone done;
@@ -2285,6 +2405,7 @@ void appInit(float scale) {
     cfg.OversampleH = 2;
     io.FontDefault = io.Fonts->AddFontFromMemoryCompressedTTF(roboto_compressed_data, roboto_compressed_size, 17.f, &cfg);
     g_paths = findPaths(std::getenv("HOME"));
+    readLocalSkies(g_paths, g_localSkies, g_localSkyError);
     g_user = currentUser(g_paths);
     applyProfile(g_user);  // per-account settings + private unlock when signed in
     g_builds = listBuilds(g_paths);
@@ -2339,7 +2460,7 @@ void appFrame() {
 }
 
 bool appBusy() {
-    return busy(g_previewJob) || busy(g_slotJob) || busy(g_launchJob) || busy(g_listJob) || busy(g_rulesJob) || busy(g_skyJob) ||
+    return busy(g_pickJob) || busy(g_previewJob) || busy(g_slotJob) || busy(g_launchJob) || busy(g_listJob) || busy(g_rulesJob) || busy(g_skyJob) ||
            busy(g_fleasionJob) || busy(g_soundJob) || busy(g_presetJob) || (!g_statusKnown && busy(g_statusJob));
 }
 void appSetMinimized(bool minimized) { g_minimized = minimized; }
@@ -2351,6 +2472,7 @@ void appShutdown() {
     if (busy(g_soundJob)) g_soundJob.wait();
     if (busy(g_presetJob)) g_presetJob.wait();
     songShutdown();
+    g_skins.releaseTextures();
     if (g_previewTexture) platformFreeTexture(g_previewTexture);
     for (auto &[file, tex] : g_pictures) if (tex) platformFreeTexture(tex);
     g_pictures.clear();

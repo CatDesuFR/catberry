@@ -8,6 +8,7 @@
 void testSober();
 void testSettings();
 void testSky();
+void testSkinPreview();
 void testPacks();
 void testLaunch();
 void testTheme();

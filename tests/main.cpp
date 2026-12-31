@@ -7,6 +7,7 @@ int main() {
     testSober();
     testSettings();
     testSky();
+    testSkinPreview();
     testPacks();
     testLaunch();
     testTheme();

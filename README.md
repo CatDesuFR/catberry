@@ -11,11 +11,12 @@ After installing the Linux package, search your app menu for **Chablis**, **Robl
 
 Chablis opens directly to Launcher settings. Use the sidebar to switch pages. The bottom bar shows whether changes are saved and keeps **Save** and **Review and Launch** visible across all pages.
 
-- **Launcher → My Build:** choose one of five local slots, name it, then use **Save current setup** to save the selected sky, supported UI texture replacements, and optional sound and Studio place references. Use **Review saved build** and **Load for editing** to bring it back into My Build, or **Confirm and play** to start Roblox with that look. A saved build restores any allowlisted texture slot it omits to its prior overlay state. The FPS cap, FastFlags and close-on-leave setting come from the main launcher settings.
-- **Mods → Sky:** select a built-in sky and expand **Look around the selected sky** to drag the view. Choose **Add selected sky to My Build**, **Use a panorama...**, or **Use six pictures...**. The chosen sky applies in games using Roblox's default sky and is rebuilt when Roblox updates.
-- **Mods → Custom textures:** use **Replace...** beside a supported cursor or UI texture to choose your own PNG. The replacement uses Sober's asset overlay and survives Roblox updates. Use **Reset** to restore the original.
+- **Launcher → Builds:** save up to 100 named builds and optionally classify them by game. Each build stores its sky, supported UI texture replacements, and optional sound and Studio place references. Use **Open** to review a build, then **Load for editing** or **Confirm and play**. A saved build restores any allowlisted texture slot it omits to its prior overlay state. The FPS cap, FastFlags and close-on-leave setting come from the main launcher settings.
+- **Mods → Sky:** select a sky and expand **Look around the selected sky** to drag the view. Click **Add selected sky to My Build** and **Save** to keep your choice. Choose **Use a panorama...** for a single panorama, or register six-face skies in the local library below. The chosen sky applies in games using Roblox's default sky and is rebuilt when Roblox updates.
+- **Textures → Sober overlay: Custom textures:** use **Replace...** beside a supported cursor or UI texture to choose your own PNG. The replacement uses Sober's asset overlay and survives Roblox updates. Use **Reset** to restore the original.
 - **Sounds:** preview built-in effects or add a sound reference to My Build. Link an optional Studio place by its Place ID. For in-game audio, follow the Studio instructions below. In **My sounds**, import WAV, MP3 or FLAC audio you own, then use **Preview** to listen. Chablis keeps its own copy across restarts. Each file can be up to 20 MiB and two minutes, in mono or stereo at up to 192 kHz. **Remove copy** deletes only the library copy. The library stays on this device and is excluded from share strings.
-- **Skins (both editions):** **Open Roblox Avatar Editor** opens Roblox in your system browser to change your avatar's skin tone and clothing. Roblox handles sign-in and saves account changes. The same page previews the bundled CC0 textures and copies their local JPG paths for Studio.
+- **Textures (both editions):** preview the bundled CC0 wall and floor textures and copy their JPG paths for Studio. The **Roblox Avatar Editor** card opens Roblox in your browser to change your avatar's skin tone and clothing. Roblox handles sign-in and saves avatar changes.
+- **Skins (both editions):** orbit a generic weapon or an imported UV-mapped OBJ, switch between local skin images, and copy an image path for Studio.
 - **Launcher → Stop and restore:** close Roblox, then review and restore the sky, textures and Sober settings Chablis changed. The saved build slots are available to use again.
 - **Restore all assets:** close Roblox, then use **Mods → Restore All Assets** or `chablis restore-assets`. This restores the sky and textures Chablis changed and clears the saved sky choice so Chablis won't reapply it on the next launch.
 - **FastFlags:** graphics settings in plain words (texture quality, grass, antialiasing...) grouped like Bloxstrap/Fishstrap, plus presets. Type or paste raw flags, and save and load sets by name. Flags people use to cheat are refused.
@@ -30,6 +31,12 @@ Run `./catberry-chablis fps` in the Linux build folder to see the saved cap and 
 Use `chablis preset-export FILE` to export the saved sky and current supported replacements, and `chablis preset-import FILE` to preview and confirm a file in the terminal. Add `--yes` to apply after validation without the confirmation prompt. Export requires a new filename. Preset files are limited to 96 MiB in total and 64 MiB per picture. Community gallery skies are excluded from export.
 
 Chablis keeps its library in its own data folder. It backs up Sober settings and mods before changing them. `chablis undo` restores the Sober changes. Changing Roblox's settings is at your own risk. Roblox decides what is allowed.
+
+## Local sky library
+
+In **Mods → Sky**, click **Register sky folder...** to choose a folder containing six images named for the faces: `ft`, `bk`, `lf`, `rt`, `up` and `dn`. For example, use `ft.png` through `dn.png`. To register several at once, click **Register a group of skies...** and choose their parent folder. Each immediate sky folder must have all six images.
+
+The library uses the folder names as labels and saves the folder locations across restarts. Both editions share the same library for the same Linux user. Keep the image folders where you registered them. **Remove selected library entry** removes the reference. The images and any existing build choices are kept.
 
 ## Sounds in Roblox Studio
 
@@ -57,12 +64,20 @@ The module checks `game.PlaceId` and plays the matching cue through `SoundServic
 
 ## Textures in Roblox Studio
 
-In **Skins → Studio textures**, preview the concrete floor and wall and use **Copy JPG path** to find each image for upload. Use the resulting image asset on a part face with a **Texture**, and adjust its tiling to fit the floor or wall. For a weapon in an experience you can edit, import an image you have permission to use and set the weapon mesh's `TextureID` or its `SurfaceAppearance.ColorMap` as appropriate for the model. [Roblox Studio asset import guide](https://create.roblox.com/docs/projects/assets/asset-manager)
+In **Textures → Studio textures**, preview the concrete floor and wall and use **Copy JPG path** to find each image for upload. Use the resulting image asset on a part face with a **Texture**, and adjust its tiling to fit the floor or wall.
+
+In **Skins**, use **Import skin image...** to add up to 12 local PNG or JPEG images and switch between them in the **Skin** list. Images can be up to 60 MiB and 4096 pixels per side. The preview resizes larger images to a maximum side of 1536 pixels and displays opaque RGB. **Remove from list** keeps the original file. The list and the imported mesh last for the current Chablis session.
+
+Drag the model to orbit, scroll or use the zoom buttons, and choose **Reset view** to return to the original angle and zoom. Switch off **Lighting** to inspect the texture colors, or use **Flat image** to see the image on its own. The Arc caster and Circuit enamel sample are original generic assets. For an accurate RIVALS preview, open a matching UV-mapped OBJ and explicitly select its texture. Use assets you own or have a license to use. OBJ imports support one active local mesh, up to 8 MiB and 40,000 triangles after triangulation. Chablis uses the OBJ's face UVs, tiles UVs outside the unit square, and ignores material libraries and referenced files.
+
+Use **Copy file path** when importing your selected image into an experience you can edit in Studio. Set the weapon MeshPart's `TextureID` or its `SurfaceAppearance.ColorMap`, as appropriate. Equipping skins in RIVALS happens in RIVALS. [Roblox Studio asset import guide](https://create.roblox.com/docs/projects/assets/asset-manager)
 
 ## Build
 
     make          # needs a C++17 compiler, GLFW 3 and OpenGL
     make test
+    make PRIVATE=1          # builds catberry-chablis-private
+    make PRIVATE=1 test
 
 To stage the Linux package files under a scratch directory, run `packaging/stage.sh /absolute/path/to/stage` from the source directory. The binary goes in `usr/bin`, the logo and other app assets in `usr/share/catberry-chablis`, and the desktop entry and icon go in their standard directories under `usr/share`.
 

@@ -1,5 +1,6 @@
 #include "tests.h"
 #include "../src/sky.h"
+#include "../src/sky_library.h"
 #include "../src/zip.h"
 
 #include <cmath>
@@ -96,6 +97,35 @@ void testSky() {
         Image face = faceFromPanorama(pano, c, 16);
         CHECK(face.w == 16 && near(face, 8, 8, 20 + 160 * (c & 1) + c * 5, 20 + 160 * (c >> 1 & 1) + c * 5, 20 + 160 * (c >> 2 & 1) + c * 5, 2));
     }
+
+    // Local entries are shared across profiles, and a bad folder leaves the library intact.
+    const auto group = fs::path(tmp.path()) / "sky group";
+    const auto blue = group / "Blue sky", red = group / "Red sky";
+    for (auto face : kFaces) {
+        writeFile(blue / (std::string(face) + ".ppm"), ppm(flat(8, 40, 100, 220)));
+        writeFile(red / (std::string(face) + ".ppm"), ppm(flat(8, 220, 100, 40)));
+    }
+    const auto redUp = red / "up.ppm";
+    const auto redImage = slurp(redUp);
+    std::vector<LocalSky> library;
+    std::string choice;
+    CHECK(readLocalSkies(p, library, msg) && library.empty());
+    CHECK(registerLocalSkies(p, blue, false, library, choice, msg) && library.size() == 1 &&
+          choice == "folder:" + blue.string());
+    writeFile(redUp, "bad image");
+    CHECK(!registerLocalSkies(p, group, true, library, choice, msg) && !msg.empty() && choice.empty());
+    Paths profile = p;
+    profile.profile = p.data / "example-profile";
+    CHECK(readLocalSkies(profile, library, msg) && library.size() == 1 && library.front().name == "Blue sky");
+    writeFile(redUp, redImage);
+    CHECK(registerLocalSkies(profile, group, true, library, choice, msg) && library.size() == 2);
+    CHECK(registerLocalSkies(p, red, false, library, choice, msg) && library.size() == 2 &&
+          choice == "folder:" + red.string());
+    CHECK(unregisterLocalSky(p, choice, library, msg) && library.size() == 1 && slurp(redUp) == redImage);
+    CHECK(readLocalSkies(p, library, msg) && library.size() == 1 && library.front().folder == blue);
+    const auto catalog = p.data / "sky-library.json";
+    writeFile(catalog, "{broken");
+    CHECK(!registerLocalSkies(p, red, false, library, choice, msg) && slurp(catalog) == "{broken");
 
     // Applying
     fs::path six = fs::path(tmp.path()) / "six";
