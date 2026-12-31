@@ -1899,9 +1899,18 @@ struct VoteDone {
     bool like = false;
     std::string error;
 };
+struct FriendsDone {
+    bool ok = false;
+    std::vector<roblox::FriendPresence> friends;
+    std::string error;
+};
 std::future<GameLookup> g_gameJob;
 std::future<UserLookup> g_userJob;
 std::future<VoteDone> g_voteJob;
+std::future<FriendsDone> g_friendsJob;
+std::vector<roblox::FriendPresence> g_friends;
+bool g_haveFriends = false;
+std::string g_friendsError;
 
 std::string homeDir() {
     const char *h = std::getenv("HOME");
@@ -1948,6 +1957,17 @@ void startVote(const std::string &universeId, bool like) {
         r.like = like;
         const std::string cookie = roblox::readSessionCookie(roblox::defaultSoberCookieFile(homeDir()));
         r.ok = roblox::castVote(roblox::liveFetcher(), cookie, universeId, like, r.error);
+        return r;
+    });
+}
+
+void startFriends() {
+    if (busy(g_friendsJob)) return;
+    g_friendsError.clear();
+    g_friendsJob = job([] {
+        FriendsDone r;
+        const std::string cookie = roblox::readSessionCookie(roblox::defaultSoberCookieFile(homeDir()));
+        r.ok = roblox::myFriendsPresence(roblox::liveFetcher(), cookie, r.friends, r.error);
         return r;
     });
 }
@@ -2028,6 +2048,7 @@ void pageGames() {
     if (!g_gamesChecked) {
         refreshRobloxLogin();
         g_gamesChecked = true;
+        if (g_robloxLoggedIn) startFriends();
     }
     GameLookup gl;
     if (take(g_gameJob, gl)) {
@@ -2081,6 +2102,55 @@ void pageGames() {
 
     if (!g_usersMode && g_haveGame) gameCard(g_gameInfo);
     if (g_usersMode && g_haveUser) userCard(g_userInfo);
+
+    if (g_robloxLoggedIn) {
+        beginCard("friends");
+        ImGui::TextUnformatted("Friends in game");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(busy(g_friendsJob));
+        if (ImGui::Button("Refresh")) startFriends();
+        ImGui::EndDisabled();
+        FriendsDone fd;
+        if (take(g_friendsJob, fd)) {
+            if (fd.ok) {
+                g_friends = fd.friends;
+                g_haveFriends = true;
+                g_friendsError.clear();
+            } else {
+                g_friendsError = fd.error;
+            }
+        }
+        if (busy(g_friendsJob)) muted("Loading friends...");
+        if (!g_friendsError.empty()) ImGui::TextColored(rgba(0xE05555FF), "%s", g_friendsError.c_str());
+        if (g_haveFriends) {
+            int inGame = 0;
+            for (const auto &f : g_friends) {
+                if (f.presenceType != 2 || f.placeId.empty()) continue; // only friends joinable in a game
+                ++inGame;
+                ImGui::PushID(f.userId.c_str());
+                const std::string label = f.name.empty() ? ("User " + f.userId) : f.name;
+                ImGui::BeginDisabled(busy(g_launchJob));
+                if (ImGui::Button("Join")) {
+                    startLaunch({}, "roblox://experiences/start?placeId=" + f.placeId);
+                    toast("Joining " + label + "...");
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::TextUnformatted(label.c_str());
+                if (ImGui::BeginPopupContextItem("friend-ctx")) {
+                    if (ImGui::MenuItem("Copy user id")) {
+                        ImGui::SetClipboardText(f.userId.c_str());
+                        toast("Copied user id " + f.userId + ".");
+                    }
+                    ImGui::EndPopup();
+                }
+                if (!f.lastLocation.empty()) muted("in " + f.lastLocation);
+                ImGui::PopID();
+            }
+            if (inGame == 0) muted("No friends are in a game right now.");
+        }
+        endCard();
+    }
 }
 
 #ifdef CHABLIS_PRIVATE
