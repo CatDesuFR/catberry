@@ -16,7 +16,6 @@ def at(*parts):
 def glass(f, s=.9): return at((0, tone(f, s, 6, (1, 0, .25))), (0, tone(f*2.76, s, 11, (.45,))), (0, tone(f*5.4, s, 20, (.2,))))
 S = {'hit': at((0, drop(900, 260, .12, 38)), (0, hiss(.03, 160))),
      'headshot': at((0, glass(1850, .5)*.8), (0, hiss(.03, 120))),
-     'kill': at((0, drop(500, 90, .3, 14)), (.03, glass(1320, .7)*.6), (.10, glass(1980, .7)*.5)),
      'click': at((0, tone(1500, .05, 110)), (0, hiss(.012, 400)*.4)),
      'win': at(*[(i*.11, glass(f, 1.1)*.7) for i, f in enumerate((784, 988, 1175, 1568))]),
      'lose': at(*[(i*.17, tone(f, .7, 5)*.8) for i, f in enumerate((440, 370, 294))])}

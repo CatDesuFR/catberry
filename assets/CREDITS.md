@@ -12,7 +12,6 @@ Chablis originals use the same licence as Chablis. The third-party assets below 
 | `skies/clear-day` | CatDesuFR | Painted by `scripts/paint-skies.py` |
 | `sounds/hit.wav` | CatDesuFR | Made by `scripts/make-sounds.py` |
 | `sounds/headshot.wav` | CatDesuFR | Made by `scripts/make-sounds.py` |
-| `sounds/kill.wav` | CatDesuFR | Made by `scripts/make-sounds.py` |
 | `sounds/click.wav` | CatDesuFR | Made by `scripts/make-sounds.py` |
 | `sounds/win.wav` | CatDesuFR | Made by `scripts/make-sounds.py` |
 | `sounds/lose.wav` | CatDesuFR | Made by `scripts/make-sounds.py` |
@@ -31,6 +30,7 @@ Community packs are not part of Chablis. They are downloaded from their creators
 | `sounds/shoot.wav` | `laserSmall_000` from [Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). |
 | `sounds/reload.wav` | `metalClick` from [RPG Audio](https://kenney.nl/assets/rpg-audio), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). |
 | `sounds/equip.wav` | `switch_001` from [Interface Sounds](https://kenney.nl/assets/interface-sounds), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). |
+| `sounds/kill.wav` | `bong_001` from [Interface Sounds](https://kenney.nl/assets/interface-sounds), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). |
 | `sounds/weapon-cues/fire-*.wav` | 14 laser variants from [Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Converted to PCM WAV. |
 | `sounds/weapon-cues/hit-*.wav` | 22 metal and punch variants from [Impact Sounds](https://kenney.nl/assets/impact-sounds), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Converted to PCM WAV. |
 | `sounds/weapon-cues/reload-*.wav` | 6 mechanical switch variants from [Interface Sounds](https://kenney.nl/assets/interface-sounds), Kenney, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Converted to PCM WAV. |

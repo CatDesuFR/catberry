@@ -11,11 +11,12 @@ struct PlaceSoundProfile {
     std::string shootAssetId = {};
     std::string reloadAssetId = {};
     std::string equipAssetId = {};
+    std::string killAssetId = {};
 
     bool operator==(const PlaceSoundProfile &other) const {
         return name == other.name && placeId == other.placeId && assetId == other.assetId &&
                shootAssetId == other.shootAssetId && reloadAssetId == other.reloadAssetId &&
-               equipAssetId == other.equipAssetId;
+               equipAssetId == other.equipAssetId && killAssetId == other.killAssetId;
     }
 };
 

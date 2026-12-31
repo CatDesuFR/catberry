@@ -40,9 +40,9 @@ The library uses the folder names as labels and saves the folder locations acros
 
 ## Sounds in Roblox Studio
 
-Use **Sounds → Roblox Studio sound profiles** for experiences you can edit. In **Weapon action cues**, choose **Fire** (15), **Hit** (25), **Reload** (7) or **Equip** (1) to preview the bundled Kenney effects. Use **Copy WAV path** to locate a file for upload. Fire cues use the **Shoot** field in a Studio profile. You can also upload your own audio. Upload through Studio or Creator Dashboard, wait for moderation approval and grant the experience permission to use each audio asset. [Roblox audio assets guide](https://create.roblox.com/docs/audio/assets)
+Use **Sounds → Roblox Studio sound profiles** for experiences you can edit. In either Chablis edition, open **Weapon action cues** and choose **Fire**, **Hit**, **Reload**, **Equip**, or **Kill** to preview the bundled Kenney effects. The built-in **Kill** cue is Kenney's CC0 `bong_001`. Use **Copy WAV path** to locate a file for upload. Fire cues use the **Shoot** field in a Studio profile. You can also upload your own audio. Upload through Studio or Creator Dashboard, wait for moderation approval and grant the experience permission to use each audio asset. [Roblox audio assets guide](https://create.roblox.com/docs/audio/assets) · [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds)
 
-1. In Chablis, select **New profile**, give the place a name, and enter its **Place ID** and the uploaded hit sound's **Asset ID**. Add the separate **Shoot**, **Reload** and **Equip** Asset IDs for any cues you want to use. Use decimal digits for every ID. In Studio, `print(game.PlaceId)` in the Command Bar shows the open published place's ID. Click **Save profile** and repeat for each place. Existing hit-only profiles still work. Profiles are stored locally in `~/.local/share/catberry/chablis/place-sounds.json`.
+1. In Chablis, select **New profile**, give the place a name, and enter its **Place ID** and the uploaded hit sound's **Asset ID**. Add the optional **Shoot**, **Reload**, **Equip**, and **Kill** Asset IDs for any cues you want to use. Use decimal digits for every ID. In Studio, `print(game.PlaceId)` in the Command Bar shows the open published place's ID. Click **Save profile** and repeat for each place. Older profiles still work, and you can add a Kill Asset ID to an existing profile. Profiles are stored locally in `~/.local/share/catberry/chablis/place-sounds.json`.
 2. Click **Copy ModuleScript**. In each place where you want the sounds, create a **ModuleScript** under **ServerScriptService**, name it `ChablisHitSounds`, and replace its contents with the copied code. Copy and paste again after you change the profiles.
 3. In your existing server combat **Script**, require the module once near the top. Call the returned function from each existing handler after the server validates and performs that action.
 
@@ -58,6 +58,9 @@ Use **Sounds → Roblox Studio sound profiles** for experiences you can edit. In
    playSound("shoot")
    playSound("reload")
    playSound("equip")
+
+   -- Inside the server handler, once it confirms an elimination:
+   playSound("kill")
    ```
 
 The module checks `game.PlaceId` and plays the matching cue through `SoundService` for everyone on that server. Repeating an action restarts its own cue. Unlisted places and actions without an Asset ID stay silent. Existing calls such as `playConfirmedHit()` still work. Use a multi-client test in Studio to check which actions play and who can hear them.

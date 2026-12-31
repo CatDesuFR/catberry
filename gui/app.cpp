@@ -161,6 +161,7 @@ PlaceSounds g_placeSounds;
 int g_placeChoice = -1;
 char g_placeName[256] = "", g_placeId[128] = "", g_hitAssetId[128] = "";
 char g_shootAssetId[128] = "", g_reloadAssetId[128] = "", g_equipAssetId[128] = "";
+char g_killAssetId[128] = "";
 std::string g_placeError;
 bool g_placesRead = false, g_placesReady = false;
 std::string g_setToDelete;
@@ -1355,6 +1356,7 @@ void selectPlaceSound(int index) {
     std::snprintf(g_shootAssetId, sizeof g_shootAssetId, "%s", profile.shootAssetId.c_str());
     std::snprintf(g_reloadAssetId, sizeof g_reloadAssetId, "%s", profile.reloadAssetId.c_str());
     std::snprintf(g_equipAssetId, sizeof g_equipAssetId, "%s", profile.equipAssetId.c_str());
+    std::snprintf(g_killAssetId, sizeof g_killAssetId, "%s", profile.killAssetId.c_str());
 }
 
 void placeSoundProfiles() {
@@ -1388,10 +1390,11 @@ void placeSoundProfiles() {
     ImGui::InputText("Shoot Asset ID (optional)", g_shootAssetId, sizeof g_shootAssetId);
     ImGui::InputText("Reload Asset ID (optional)", g_reloadAssetId, sizeof g_reloadAssetId);
     ImGui::InputText("Equip Asset ID (optional)", g_equipAssetId, sizeof g_equipAssetId);
+    ImGui::InputText("Kill Asset ID (optional)", g_killAssetId, sizeof g_killAssetId);
     if (ImGui::Button("Save profile")) {
         PlaceSoundProfile profile;
         if (makePlaceSoundProfile({g_placeName, g_placeId, g_hitAssetId, g_shootAssetId,
-                                   g_reloadAssetId, g_equipAssetId}, profile, g_placeError)) {
+                                   g_reloadAssetId, g_equipAssetId, g_killAssetId}, profile, g_placeError)) {
             auto next = g_placeSounds;
             const int index = g_placeChoice < 0 ? static_cast<int>(next.size()) : g_placeChoice;
             if (g_placeChoice < 0) next.push_back(std::move(profile));
@@ -1437,7 +1440,7 @@ void placeSoundProfiles() {
     }
     ImGui::EndDisabled();
     muted("Copy includes all saved profiles. In each place, paste into a ModuleScript named ChablisHitSounds in ServerScriptService.");
-    muted("Call the module's function without an argument after a confirmed hit. Pass \"shoot\", \"reload\" or \"equip\" after the server accepts that action. The README shows how to connect it.");
+    muted("Call the module's function without an argument after a confirmed hit. Pass \"shoot\", \"reload\" or \"equip\" after the server accepts that action. Pass \"kill\" after the server confirms an elimination.");
     endCard();
 }
 
@@ -1482,7 +1485,7 @@ void pageSounds() {
     muted("Preview CC0 cues from Kenney. Copy a WAV path to upload the file for a place you can edit, then enter its Asset ID in a Studio profile.");
     if (ImGui::Button("Stop preview")) songStop();
     if (ImGui::BeginTabBar("cue-categories")) {
-        for (const char *category : {"Fire", "Hit", "Reload", "Equip"}) {
+        for (const char *category : {"Fire", "Hit", "Reload", "Equip", "Kill"}) {
             if (!ImGui::BeginTabItem(category)) continue;
             bundledSoundRows(category);
             ImGui::EndTabItem();

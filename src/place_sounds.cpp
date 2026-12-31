@@ -22,6 +22,7 @@ constexpr struct {
     {"shootAssetId", "shoot", &PlaceSoundProfile::shootAssetId},
     {"reloadAssetId", "reload", &PlaceSoundProfile::reloadAssetId},
     {"equipAssetId", "equip", &PlaceSoundProfile::equipAssetId},
+    {"killAssetId", "kill", &PlaceSoundProfile::killAssetId},
 };
 
 fs::path profilesFile(const Paths &paths) { return paths.data / "place-sounds.json"; }
@@ -172,7 +173,7 @@ bool makePlaceSoundModule(const PlaceSounds &profiles, std::string &script, std:
     if (!validateProfiles(profiles, error)) return false;
 
     std::string result = "-- Chablis: put this ModuleScript in ServerScriptService.\n"
-                         "-- Call with no argument on a confirmed hit, or pass \"shoot\", \"reload\", or \"equip\".\n"
+                         "-- Call with no argument on a confirmed hit, or pass \"shoot\", \"reload\", \"equip\", or \"kill\".\n"
                          "local soundIds = {\n";
     // Only validated decimal IDs enter the script. Profile names stay in Chablis.
     for (const auto &profile : profiles) {
@@ -189,6 +190,7 @@ local soundNames = {
     shoot = "ChablisShoot",
     reload = "ChablisReload",
     equip = "ChablisEquip",
+    kill = "ChablisKill",
 }
 
 return function(action)

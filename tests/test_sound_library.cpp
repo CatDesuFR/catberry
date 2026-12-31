@@ -36,8 +36,11 @@ void testSoundLibrary() {
         CHECK(findBundledSound("starter:" + entry.id) == &entry);
         CHECK(soundDecodes(slurp(assetFile(entry.asset)), ".wav", decodeError));
     }
-    const std::map<std::string, int> expected = {{"", 6}, {"Fire", 15}, {"Hit", 25}, {"Reload", 7}, {"Equip", 1}};
+    const std::map<std::string, int> expected = {{"", 5}, {"Fire", 15}, {"Hit", 25}, {"Reload", 7},
+                                                 {"Equip", 1}, {"Kill", 1}};
     CHECK(categoryCounts == expected);
+    const auto *kill = findBundledSound("starter:kill");
+    CHECK(kill && kill->title == "Kill" && kill->category == "Kill");
     for (const char *id : {"hit", "headshot", "kill", "click", "win", "lose",
                            "impactMetal_light_001", "impactPunch_heavy_004", "impactPunch_medium_001",
                            "shoot", "reload", "equip"}) {

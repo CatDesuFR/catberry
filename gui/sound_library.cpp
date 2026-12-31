@@ -112,7 +112,7 @@ const std::vector<BundledSound> &bundledSoundCatalog() {
         };
         add("hit", "Hit");
         add("headshot", "Headshot");
-        add("kill", "Kill");
+        add("kill", "Kill", "Kill");
         add("click", "Click");
         add("win", "Win");
         add("lose", "Lose");
