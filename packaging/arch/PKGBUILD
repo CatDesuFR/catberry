@@ -1,5 +1,5 @@
 pkgname=catberry-chablis
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Roblox launcher and settings for Sober'
 arch=('x86_64')
