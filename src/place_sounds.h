@@ -8,9 +8,14 @@ struct PlaceSoundProfile {
     std::string name;
     std::string placeId;
     std::string assetId;
+    std::string shootAssetId = {};
+    std::string reloadAssetId = {};
+    std::string equipAssetId = {};
 
     bool operator==(const PlaceSoundProfile &other) const {
-        return name == other.name && placeId == other.placeId && assetId == other.assetId;
+        return name == other.name && placeId == other.placeId && assetId == other.assetId &&
+               shootAssetId == other.shootAssetId && reloadAssetId == other.reloadAssetId &&
+               equipAssetId == other.equipAssetId;
     }
 };
 

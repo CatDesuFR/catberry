@@ -2,6 +2,8 @@
 
 #include "audio.h"
 #include "../src/fetch.h"
+#include "../src/safejson.h"
+#include "../src/sky.h"
 
 #include <algorithm>
 #include <cctype>
@@ -100,4 +102,55 @@ bool importSound(const Paths &paths, const fs::path &source, std::string &error)
 bool removeSound(const Paths &paths, const fs::path &name) {
     const auto file = librarySoundPath(paths, name);
     return !file.empty() && removeRegularFile(file);
+}
+
+const std::vector<BundledSound> &bundledSoundCatalog() {
+    static const auto catalog = [] {
+        std::vector<BundledSound> entries;
+        const auto add = [&](const char *id, const char *title, const char *category = "") {
+            entries.push_back({id, title, category, "sounds/" + std::string(id) + ".wav"});
+        };
+        add("hit", "Hit");
+        add("headshot", "Headshot");
+        add("kill", "Kill");
+        add("click", "Click");
+        add("win", "Win");
+        add("lose", "Lose");
+        add("shoot", "Shoot", "Fire");
+        add("impactMetal_light_001", "Light metal hit", "Hit");
+        add("impactPunch_heavy_004", "Heavy punch", "Hit");
+        add("impactPunch_medium_001", "Medium punch", "Hit");
+        add("reload", "Reload", "Reload");
+        add("equip", "Equip", "Equip");
+
+        const std::string folder = "sounds/weapon-cues/";
+        std::string bytes;
+        if (!readFile(assetFile(folder + "manifest.json"), bytes, 64u << 10)) return entries;
+        const auto manifest = parseUntrusted(bytes);
+        if (!manifest.is_array()) return entries;
+        for (const auto &row : manifest) {
+            if (!row.contains("category") || !row["category"].is_string() ||
+                !row.contains("file") || !row["file"].is_string() ||
+                !row.contains("label") || !row["label"].is_string()) continue;
+            const auto &category = row["category"].get_ref<const std::string &>();
+            const auto &file = row["file"].get_ref<const std::string &>();
+            const auto &title = row["label"].get_ref<const std::string &>();
+            if ((category != "Fire" && category != "Hit" && category != "Reload") ||
+                !validName(file) || fs::path(file).extension() != ".wav" || title.empty()) continue;
+
+            const auto id = fs::path(file).stem().string();
+            if (std::any_of(entries.begin(), entries.end(), [&](const auto &entry) { return entry.id == id; })) continue;
+            entries.push_back({id, title, category, folder + file});
+        }
+        return entries;
+    }();
+    return catalog;
+}
+
+const BundledSound *findBundledSound(std::string_view reference) {
+    constexpr std::string_view prefix = "starter:";
+    if (reference.substr(0, prefix.size()) != prefix) return nullptr;
+    for (const auto &entry : bundledSoundCatalog())
+        if (reference.substr(prefix.size()) == entry.id) return &entry;
+    return nullptr;
 }

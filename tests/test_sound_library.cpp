@@ -1,5 +1,9 @@
 #include "tests.h"
 #include "../gui/sound_library.h"
+#include "../gui/audio.h"
+#include "../src/sky.h"
+
+#include <map>
 
 namespace {
 std::string wave(unsigned frames) {
@@ -25,6 +29,24 @@ std::string wave(unsigned frames) {
 }
 
 void testSoundLibrary() {
+    std::map<std::string, int> categoryCounts;
+    std::string decodeError;
+    for (const auto &entry : bundledSoundCatalog()) {
+        ++categoryCounts[entry.category];
+        CHECK(findBundledSound("starter:" + entry.id) == &entry);
+        CHECK(soundDecodes(slurp(assetFile(entry.asset)), ".wav", decodeError));
+    }
+    const std::map<std::string, int> expected = {{"", 6}, {"Fire", 15}, {"Hit", 25}, {"Reload", 7}, {"Equip", 1}};
+    CHECK(categoryCounts == expected);
+    for (const char *id : {"hit", "headshot", "kill", "click", "win", "lose",
+                           "impactMetal_light_001", "impactPunch_heavy_004", "impactPunch_medium_001",
+                           "shoot", "reload", "equip"}) {
+        const auto *entry = findBundledSound("starter:" + std::string(id));
+        CHECK(entry && entry->asset == "sounds/" + std::string(id) + ".wav");
+    }
+    CHECK(!findBundledSound("starter:missing"));
+    CHECK(!findBundledSound("local:shoot.wav"));
+
     TempDir tmp;
     CHECK(!tmp.path().empty());
     if (tmp.path().empty()) return;

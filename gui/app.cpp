@@ -33,7 +33,7 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-enum Page { Launcher, Mods, Engine, Global, Sounds, Appearance, Share, About,
+enum Page { Launcher, Mods, Engine, Global, Sounds, Skins, Appearance, Share, About,
 #ifdef CHABLIS_PRIVATE
             Private
 #endif
@@ -43,7 +43,7 @@ constexpr int kPageCount = Private + 1;
 #else
 constexpr int kPageCount = About + 1;
 #endif
-const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Appearance", "Share", "About"
+const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Skins", "Appearance", "Share", "About"
 #ifdef CHABLIS_PRIVATE
                                   , "Private"
 #endif
@@ -53,7 +53,8 @@ const char *kPageAbout[kPageCount] = {
     "Change the default sky, replace textures, and browse community packs.",
     "Tune Roblox graphics with presets and custom FastFlags.",
     "Set the frame rate cap Roblox uses across games.",
-    "Preview your sounds and set up hit sounds for Roblox places you edit.",
+    "Preview audio and set up sounds for Roblox places you edit.",
+    "Edit your Roblox avatar or find textures for Studio.",
     "Choose a built-in theme or load your own CSS.",
     "Export a settings string or review changes before importing one.",
     "Find version details, project links, and restore options.",
@@ -152,6 +153,7 @@ bool g_soundsRead = false;
 PlaceSounds g_placeSounds;
 int g_placeChoice = -1;
 char g_placeName[256] = "", g_placeId[128] = "", g_hitAssetId[128] = "";
+char g_shootAssetId[128] = "", g_reloadAssetId[128] = "", g_equipAssetId[128] = "";
 std::string g_placeError;
 bool g_placesRead = false, g_placesReady = false;
 std::string g_setToDelete;
@@ -230,6 +232,10 @@ void useTheme(const std::string &name) {
     c[ImGuiCol_Header] = rgba(g_theme.accent, .30f);
     c[ImGuiCol_HeaderHovered] = rgba(g_theme.accent, .18f);
     c[ImGuiCol_HeaderActive] = rgba(g_theme.accent, .40f);
+    c[ImGuiCol_Tab] = c[ImGuiCol_Button];
+    c[ImGuiCol_TabHovered] = c[ImGuiCol_ButtonHovered];
+    c[ImGuiCol_TabSelected] = blend(g_theme.card, g_theme.accent, .35f);
+    c[ImGuiCol_TabSelectedOverline] = rgba(g_theme.accent);
     c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = rgba(g_theme.accent);
     c[ImGuiCol_Separator] = rgba(g_theme.border);
     c[ImGuiCol_ScrollbarBg] = {0, 0, 0, 0};
@@ -542,12 +548,6 @@ std::string skyTitle(const std::string &sky) {
     return "Custom sky";
 }
 
-const std::pair<const char *, const char *> kStarterSounds[] = {
-    {"hit", "Hit"}, {"headshot", "Headshot"}, {"kill", "Kill"}, {"click", "Click"},
-    {"win", "Win"}, {"lose", "Lose"}, {"impactMetal_light_001", "Light metal hit"},
-    {"impactPunch_heavy_004", "Heavy punch"}, {"impactPunch_medium_001", "Medium punch"}
-};
-
 #ifdef CHABLIS_PRIVATE
 const std::pair<const char *, const char *> kWorldCupSounds[] = {
     {"headshot_basketball_hard_hit.wav", "Basketball headshot"},
@@ -557,8 +557,7 @@ const std::pair<const char *, const char *> kWorldCupSounds[] = {
 
 std::string soundLabel(const std::string &sound) {
     if (sound.compare(0, 6, "local:") == 0) return sound.substr(6);
-    for (const auto &[id, title] : kStarterSounds)
-        if (sound == std::string("starter:") + id) return title;
+    if (const auto *entry = findBundledSound(sound)) return entry->title;
 #ifdef CHABLIS_PRIVATE
     for (const auto &[id, title] : kWorldCupSounds)
         if (sound == std::string("private:") + id) return privateUnlocked(g_paths) ? title : "Private sound (locked)";
@@ -568,8 +567,7 @@ std::string soundLabel(const std::string &sound) {
 
 fs::path buildSoundFile(const std::string &sound) {
     if (sound.compare(0, 6, "local:") == 0) return librarySoundPath(g_paths, sound.substr(6));
-    for (const auto &[id, title] : kStarterSounds)
-        if (sound == std::string("starter:") + id) return assetFile("sounds/" + std::string(id) + ".wav");
+    if (const auto *entry = findBundledSound(sound)) return assetFile(entry->asset);
 #ifdef CHABLIS_PRIVATE
     if (sound.compare(0, 8, "private:") == 0 && privateUnlocked(g_paths))
         for (const auto &[id, title] : kWorldCupSounds)
@@ -1323,12 +1321,15 @@ void selectPlaceSound(int index) {
     std::snprintf(g_placeName, sizeof g_placeName, "%s", profile.name.c_str());
     std::snprintf(g_placeId, sizeof g_placeId, "%s", profile.placeId.c_str());
     std::snprintf(g_hitAssetId, sizeof g_hitAssetId, "%s", profile.assetId.c_str());
+    std::snprintf(g_shootAssetId, sizeof g_shootAssetId, "%s", profile.shootAssetId.c_str());
+    std::snprintf(g_reloadAssetId, sizeof g_reloadAssetId, "%s", profile.reloadAssetId.c_str());
+    std::snprintf(g_equipAssetId, sizeof g_equipAssetId, "%s", profile.equipAssetId.c_str());
 }
 
 void placeSoundProfiles() {
     beginCard("place-sounds");
-    ImGui::TextUnformatted("Roblox Studio hit sounds");
-    muted("For places you can edit. Upload audio you own or can use in Studio, wait for approval and grant the experience access. Enter the Place ID and uploaded audio Asset ID as digits.");
+    ImGui::TextUnformatted("Roblox Studio sound profiles");
+    muted("For places you can edit. Upload audio you have permission to use, wait for approval and grant the experience access. Enter the Place ID and audio Asset IDs as digits.");
     if (!g_placesRead) {
         g_placesReady = loadPlaceSounds(g_paths, g_placeSounds, g_placeError);
         if (g_placesReady) selectPlaceSound(g_placeSounds.empty() ? -1 : 0);
@@ -1352,10 +1353,14 @@ void placeSoundProfiles() {
     }
     ImGui::InputText("Profile name", g_placeName, sizeof g_placeName);
     ImGui::InputText("Place ID", g_placeId, sizeof g_placeId);
-    ImGui::InputText("Audio Asset ID", g_hitAssetId, sizeof g_hitAssetId);
+    ImGui::InputText("Hit Asset ID", g_hitAssetId, sizeof g_hitAssetId);
+    ImGui::InputText("Shoot Asset ID (optional)", g_shootAssetId, sizeof g_shootAssetId);
+    ImGui::InputText("Reload Asset ID (optional)", g_reloadAssetId, sizeof g_reloadAssetId);
+    ImGui::InputText("Equip Asset ID (optional)", g_equipAssetId, sizeof g_equipAssetId);
     if (ImGui::Button("Save profile")) {
         PlaceSoundProfile profile;
-        if (makePlaceSoundProfile({g_placeName, g_placeId, g_hitAssetId}, profile, g_placeError)) {
+        if (makePlaceSoundProfile({g_placeName, g_placeId, g_hitAssetId, g_shootAssetId,
+                                   g_reloadAssetId, g_equipAssetId}, profile, g_placeError)) {
             auto next = g_placeSounds;
             const int index = g_placeChoice < 0 ? static_cast<int>(next.size()) : g_placeChoice;
             if (g_placeChoice < 0) next.push_back(std::move(profile));
@@ -1401,11 +1406,59 @@ void placeSoundProfiles() {
     }
     ImGui::EndDisabled();
     muted("Copy includes all saved profiles. In each place, paste into a ModuleScript named ChablisHitSounds in ServerScriptService.");
-    muted("Require that module in your server combat script. Call the returned function after validating a hit and applying damage. Everyone in that server can hear the sound for its Place ID. See the README for the code to connect it.");
+    muted("Call the module's function without an argument after a confirmed hit. Pass \"shoot\", \"reload\" or \"equip\" after the server accepts that action. The README shows how to connect it.");
     endCard();
 }
 
+void bundledSoundRows(const char *category) {
+    const bool weaponCues = *category != '\0';
+    if (!ImGui::BeginTable("bundled-sounds", weaponCues ? 4 : 3, ImGuiTableFlags_SizingFixedFit)) return;
+    ImGui::TableSetupColumn("Sound", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Preview");
+    if (weaponCues) ImGui::TableSetupColumn("Copy WAV path");
+    ImGui::TableSetupColumn("Add to My Build");
+    for (const auto &entry : bundledSoundCatalog()) {
+        if (entry.category != category) continue;
+        ImGui::PushID(entry.id.c_str());
+        const std::string sound = "starter:" + entry.id;
+        const auto file = assetFile(entry.asset);
+        ImGui::TableNextColumn();
+        ImGui::TextWrapped("%s", entry.title.c_str());
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(file.empty());
+        if (ImGui::SmallButton("Play")) previewBuildSound(sound);
+        if (weaponCues) {
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton("Copy WAV path")) {
+                ImGui::SetClipboardText(file.c_str());
+                toast("Copied the WAV path.");
+            }
+        }
+        ImGui::TableNextColumn();
+        if (ImGui::SmallButton("Add to My Build")) {
+            g_buildSound = sound;
+            toast("Added the sound reference to My Build.");
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
 void pageSounds() {
+    beginCard("weapon-cues");
+    ImGui::TextUnformatted("Weapon action cues");
+    muted("Preview CC0 cues from Kenney. Copy a WAV path to upload the file for a place you can edit, then enter its Asset ID in a Studio profile.");
+    if (ImGui::Button("Stop preview")) songStop();
+    if (ImGui::BeginTabBar("cue-categories")) {
+        for (const char *category : {"Fire", "Hit", "Reload", "Equip"}) {
+            if (!ImGui::BeginTabItem(category)) continue;
+            bundledSoundRows(category);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+    endCard();
     placeSoundProfiles();
     beginCard("sound-library");
     ImGui::TextUnformatted("My sounds");
@@ -1475,21 +1528,46 @@ void pageSounds() {
     endCard();
     beginCard("starter");
     ImGui::TextUnformatted("Starter sounds");
-    muted("Preview sounds and add a reference to My Build. For in-game use, set up the Studio profile above.");
-    for (const auto &[id, title] : kStarterSounds) {
-        ImGui::PushID(id);
-        const std::string sound = std::string("starter:") + id;
+    muted("Preview sounds and add a reference to My Build. For in-game use, set up a Studio profile.");
+    bundledSoundRows("");
+    if (ImGui::Button("Stop preview")) songStop();
+    endCard();
+}
+
+void pageSkins() {
+    beginCard("roblox-avatar");
+    ImGui::TextUnformatted("Roblox avatar");
+    muted("Change your avatar's skin tone and clothing in Roblox's Avatar Editor. Roblox handles sign-in and saves changes to your account.");
+    if (primary("Open Roblox Avatar Editor")) openOutside("https://www.roblox.com/my/avatar");
+    endCard();
+
+    beginCard("studio-textures");
+    ImGui::TextUnformatted("Studio textures");
+    muted("For experiences you can edit. Copy a local CC0 image path, then import it in Studio and use it on a floor or wall.");
+    const auto texture = [](const char *title, const char *asset) {
+        ImGui::PushID(asset);
+        ImGui::BeginGroup();
         ImGui::TextUnformatted(title);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Play")) previewBuildSound(sound);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Add to My Build")) {
-            g_buildSound = sound;
-            toast("Added the sound reference to My Build.");
+        const auto file = assetFile(asset);
+        if (const auto preview = file.empty() ? 0 : picture(file, 160, 160))
+            ImGui::Image(preview, {px(140), px(140)});
+        else
+            muted("Preview unavailable");
+        ImGui::BeginDisabled(file.empty());
+        if (ImGui::Button("Copy JPG path")) {
+            ImGui::SetClipboardText(file.c_str());
+            toast("Copied the texture path.");
         }
+        ImGui::EndDisabled();
+        ImGui::EndGroup();
         ImGui::PopID();
-    }
-    if (ImGui::Button("Stop starter preview")) songStop();
+    };
+    const float previewTop = ImGui::GetCursorPosY();
+    texture("Concrete floor", "studio/concrete_floor_02.jpg");
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(previewTop);
+    texture("Concrete wall", "studio/concrete_wall_001.jpg");
+    muted("For a weapon skin in your own experience, upload an image you can use and set the weapon MeshPart's TextureID or its SurfaceAppearance ColorMap.");
     endCard();
 }
 
@@ -1777,7 +1855,7 @@ void pagePrivate() {
 #endif
 
 // ---- settings workspace ----
-constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IDrop, ILink, IInfo
+constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IDrop, ILink, IInfo
 #ifdef CHABLIS_PRIVATE
                                          , IDrop
 #endif
@@ -1833,7 +1911,7 @@ void sidebar(float width, float height) {
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(8), px(3)});
     sidebarGroup("Roblox", {Launcher, Global, Engine});
-    sidebarGroup("Customization", {Mods, Sounds, Appearance});
+    sidebarGroup("Customization", {Mods, Sounds, Skins, Appearance});
     sidebarGroup("Manage", {Share, About});
     if (privateVisible()) sidebarGroup("Private", {Private});
     ImGui::PopStyleVar();
@@ -1873,6 +1951,7 @@ void settingsPage(float width, float height) {
         case Engine: pageEngine(); break;
         case Global: pageGlobal(); break;
         case Sounds: pageSounds(); break;
+        case Skins: pageSkins(); break;
         case Appearance: pageAppearance(); break;
         case Share: pageShare(); break;
         case About: pageAbout(); break;

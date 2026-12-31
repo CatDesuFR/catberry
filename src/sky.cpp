@@ -46,7 +46,8 @@ std::vector<fs::path> assetFolders() {
 const std::pair<const char *, const char *> kSkies[] = {
     {"vineyard-sunset", "Vineyard Sunset"}, {"morning-mist", "Morning Mist"}, {"harvest-moon", "Harvest Moon"},
     {"northern-lights", "Northern Lights"}, {"clear-day", "Clear Day"},
-    {"poly-haven-sunrise", "Mountain Sunrise"}, {"poly-haven-clouds", "Partly Cloudy"}};
+    {"poly-haven-sunrise", "Mountain Sunrise"}, {"poly-haven-clouds", "Partly Cloudy"},
+    {"sunflowers-pure-sky", "Sunflowers (Pure Sky)"}, {"kloppenheim-02-pure-sky", "Kloppenheim 02 (Pure Sky)"}};
 
 fs::path kept(const Paths &p) { return p.backups() / "sky"; }
 bool ours(const Paths &p) { std::error_code ec; return fs::exists(stateFile(p), ec); }

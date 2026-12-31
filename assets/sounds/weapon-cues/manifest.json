@@ -1,0 +1,296 @@
+[
+  {
+    "category": "Fire",
+    "file": "fire-laser-large-000.wav",
+    "label": "Laser large 000",
+    "original": "laserLarge_000",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-large-001.wav",
+    "label": "Laser large 001",
+    "original": "laserLarge_001",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-large-002.wav",
+    "label": "Laser large 002",
+    "original": "laserLarge_002",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-large-003.wav",
+    "label": "Laser large 003",
+    "original": "laserLarge_003",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-large-004.wav",
+    "label": "Laser large 004",
+    "original": "laserLarge_004",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-retro-000.wav",
+    "label": "Laser retro 000",
+    "original": "laserRetro_000",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-retro-001.wav",
+    "label": "Laser retro 001",
+    "original": "laserRetro_001",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-retro-002.wav",
+    "label": "Laser retro 002",
+    "original": "laserRetro_002",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-retro-003.wav",
+    "label": "Laser retro 003",
+    "original": "laserRetro_003",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-retro-004.wav",
+    "label": "Laser retro 004",
+    "original": "laserRetro_004",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-small-001.wav",
+    "label": "Laser small 001",
+    "original": "laserSmall_001",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-small-002.wav",
+    "label": "Laser small 002",
+    "original": "laserSmall_002",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-small-003.wav",
+    "label": "Laser small 003",
+    "original": "laserSmall_003",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Fire",
+    "file": "fire-laser-small-004.wav",
+    "label": "Laser small 004",
+    "original": "laserSmall_004",
+    "source": "https://kenney.nl/assets/sci-fi-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-heavy-000.wav",
+    "label": "Impact metal heavy 000",
+    "original": "impactMetal_heavy_000",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-heavy-001.wav",
+    "label": "Impact metal heavy 001",
+    "original": "impactMetal_heavy_001",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-heavy-002.wav",
+    "label": "Impact metal heavy 002",
+    "original": "impactMetal_heavy_002",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-heavy-003.wav",
+    "label": "Impact metal heavy 003",
+    "original": "impactMetal_heavy_003",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-heavy-004.wav",
+    "label": "Impact metal heavy 004",
+    "original": "impactMetal_heavy_004",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-light-000.wav",
+    "label": "Impact metal light 000",
+    "original": "impactMetal_light_000",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-light-002.wav",
+    "label": "Impact metal light 002",
+    "original": "impactMetal_light_002",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-light-003.wav",
+    "label": "Impact metal light 003",
+    "original": "impactMetal_light_003",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-light-004.wav",
+    "label": "Impact metal light 004",
+    "original": "impactMetal_light_004",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-medium-000.wav",
+    "label": "Impact metal medium 000",
+    "original": "impactMetal_medium_000",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-medium-001.wav",
+    "label": "Impact metal medium 001",
+    "original": "impactMetal_medium_001",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-medium-002.wav",
+    "label": "Impact metal medium 002",
+    "original": "impactMetal_medium_002",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-medium-003.wav",
+    "label": "Impact metal medium 003",
+    "original": "impactMetal_medium_003",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-metal-medium-004.wav",
+    "label": "Impact metal medium 004",
+    "original": "impactMetal_medium_004",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-heavy-000.wav",
+    "label": "Impact punch heavy 000",
+    "original": "impactPunch_heavy_000",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-heavy-001.wav",
+    "label": "Impact punch heavy 001",
+    "original": "impactPunch_heavy_001",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-heavy-002.wav",
+    "label": "Impact punch heavy 002",
+    "original": "impactPunch_heavy_002",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-heavy-003.wav",
+    "label": "Impact punch heavy 003",
+    "original": "impactPunch_heavy_003",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-medium-000.wav",
+    "label": "Impact punch medium 000",
+    "original": "impactPunch_medium_000",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-medium-002.wav",
+    "label": "Impact punch medium 002",
+    "original": "impactPunch_medium_002",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-medium-003.wav",
+    "label": "Impact punch medium 003",
+    "original": "impactPunch_medium_003",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Hit",
+    "file": "hit-impact-punch-medium-004.wav",
+    "label": "Impact punch medium 004",
+    "original": "impactPunch_medium_004",
+    "source": "https://kenney.nl/assets/impact-sounds"
+  },
+  {
+    "category": "Reload",
+    "file": "reload-switch-002.wav",
+    "label": "Switch 002",
+    "original": "switch_002",
+    "source": "https://kenney.nl/assets/interface-sounds"
+  },
+  {
+    "category": "Reload",
+    "file": "reload-switch-003.wav",
+    "label": "Switch 003",
+    "original": "switch_003",
+    "source": "https://kenney.nl/assets/interface-sounds"
+  },
+  {
+    "category": "Reload",
+    "file": "reload-switch-004.wav",
+    "label": "Switch 004",
+    "original": "switch_004",
+    "source": "https://kenney.nl/assets/interface-sounds"
+  },
+  {
+    "category": "Reload",
+    "file": "reload-switch-005.wav",
+    "label": "Switch 005",
+    "original": "switch_005",
+    "source": "https://kenney.nl/assets/interface-sounds"
+  },
+  {
+    "category": "Reload",
+    "file": "reload-switch-006.wav",
+    "label": "Switch 006",
+    "original": "switch_006",
+    "source": "https://kenney.nl/assets/interface-sounds"
+  },
+  {
+    "category": "Reload",
+    "file": "reload-switch-007.wav",
+    "label": "Switch 007",
+    "original": "switch_007",
+    "source": "https://kenney.nl/assets/interface-sounds"
+  }
+]

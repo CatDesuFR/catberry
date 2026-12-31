@@ -27,6 +27,15 @@ void testPlaceSounds() {
     CHECK(!makePlaceSoundProfile({"Mountain", "12", "9223372036854775808"}, boundary, error));
     CHECK(!makePlaceSoundProfile({"bad\nname", "42", "12"}, boundary, error));
 
+    PlaceSoundProfile actions;
+    CHECK(makePlaceSoundProfile({"Arena", "21", "42", "00064", "9223372036854775807", "0008"},
+                                actions, error));
+    CHECK(actions.shootAssetId == "64" && actions.reloadAssetId == "9223372036854775807" &&
+          actions.equipAssetId == "8");
+    CHECK(!makePlaceSoundProfile({"Arena", "21", "42", "0"}, actions, error));
+    CHECK(!makePlaceSoundProfile({"Arena", "21", "42", "", "1e2"}, actions, error));
+    CHECK(!makePlaceSoundProfile({"Arena", "21", "42", "", "", "9223372036854775808"}, actions, error));
+
     const PlaceSounds saved{profile, boundary};
     CHECK(savePlaceSounds(paths, empty, saved, error));
     const auto bytes = slurp(file);
@@ -44,14 +53,27 @@ void testPlaceSounds() {
     CHECK(!loadPlaceSounds(paths, loaded, error) && loaded == PlaceSounds{boundary});
     CHECK(!savePlaceSounds(paths, loaded, saved, error) && slurp(file) == "bad JSON");
 
+    const PlaceSounds legacy{{"Arena", "21", "42"}};
+    const PlaceSounds withActions{actions};
+    CHECK(writeFile(file, R"([{"name":"Arena","placeId":"21","assetId":"42"}])"));
+    CHECK(loadPlaceSounds(paths, loaded, error) && loaded == legacy);
+    CHECK(savePlaceSounds(paths, loaded, withActions, error));
+    CHECK(!savePlaceSounds(paths, loaded, saved, error));  // Only the stored action IDs may differ.
+    CHECK(loadPlaceSounds(paths, loaded, error) && loaded == withActions);
+    CHECK(writeFile(file, R"([{"name":"Arena","placeId":"21","assetId":"42","shootAssetId":64}])"));
+    CHECK(!loadPlaceSounds(paths, loaded, error) && loaded == withActions);
+
     std::string script = "unchanged";
     CHECK(!makePlaceSoundModule({}, script, error) && script == "unchanged");
     CHECK(!makePlaceSoundModule({profile, profile}, script, error) && script == "unchanged");
     const PlaceSounds unsafe{{"Harbor", "42", "1\"; error('injected')"}};
     CHECK(!makePlaceSoundModule(unsafe, script, error) && script == "unchanged");
-    CHECK(makePlaceSoundModule(saved, script, error));
-    CHECK(script.find("[42] = \"rbxassetid://9007199254740993\"") != std::string::npos);
-    CHECK(script.find("[9007199254740991] = \"rbxassetid://9223372036854775807\"") != std::string::npos);
+    CHECK(makePlaceSoundModule({profile, boundary, actions}, script, error));
+    CHECK(script.find("[42] = {hit = \"rbxassetid://9007199254740993\"}") != std::string::npos);
+    CHECK(script.find("[9007199254740991] = {hit = \"rbxassetid://9223372036854775807\"}") != std::string::npos);
+    CHECK(script.find("shoot = \"rbxassetid://64\", reload = \"rbxassetid://9223372036854775807\", "
+                      "equip = \"rbxassetid://8\"") != std::string::npos);
     CHECK(script.find("injected") == std::string::npos);
+    CHECK(script.find("action = \"hit\"") != std::string::npos);
     CHECK(script.find("soundIds[game.PlaceId]") != std::string::npos);
 }

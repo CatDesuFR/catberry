@@ -14,6 +14,16 @@ constexpr size_t kMaxProfiles = 128;
 constexpr auto kMaxPlaceId = "9007199254740991";  // Largest safe Luau integer.
 constexpr auto kMaxAssetId = "9223372036854775807";
 
+constexpr struct {
+    const char *key;
+    const char *action;
+    std::string PlaceSoundProfile::*id;
+} kActionSounds[] = {
+    {"shootAssetId", "shoot", &PlaceSoundProfile::shootAssetId},
+    {"reloadAssetId", "reload", &PlaceSoundProfile::reloadAssetId},
+    {"equipAssetId", "equip", &PlaceSoundProfile::equipAssetId},
+};
+
 fs::path profilesFile(const Paths &paths) { return paths.data / "place-sounds.json"; }
 
 bool normalizeId(std::string &id, std::string_view limit) {
@@ -58,6 +68,14 @@ bool makePlaceSoundProfile(PlaceSoundProfile draft, PlaceSoundProfile &profile, 
         error = "Enter a positive decimal audio Asset ID up to 9223372036854775807.";
     }
     if (!error.empty()) return false;
+    for (const auto &sound : kActionSounds) {
+        auto &id = draft.*sound.id;
+        if (!id.empty() && !normalizeId(id, kMaxAssetId)) {
+            error = std::string("Enter a positive decimal audio Asset ID for ") + sound.action +
+                    " up to 9223372036854775807, or leave it blank.";
+            return false;
+        }
+    }
     profile = std::move(draft);
     return true;
 }
@@ -83,14 +101,30 @@ bool loadPlaceSounds(const Paths &paths, PlaceSounds &profiles, std::string &err
     }
     PlaceSounds loaded;
     for (const auto &entry : data) {
-        if (!entry.is_object() || entry.size() != 3 ||
+        if (!entry.is_object() ||
             !entry.contains("name") || !entry["name"].is_string() ||
             !entry.contains("placeId") || !entry["placeId"].is_string() ||
             !entry.contains("assetId") || !entry["assetId"].is_string()) {
             error = "Couldn't read the saved place profiles. Check place-sounds.json.";
             return false;
         }
-        loaded.push_back({entry["name"], entry["placeId"], entry["assetId"]});
+        PlaceSoundProfile profile{entry["name"], entry["placeId"], entry["assetId"]};
+        size_t knownFields = 3;
+        for (const auto &sound : kActionSounds) {
+            const auto field = entry.find(sound.key);
+            if (field == entry.end()) continue;
+            if (!field->is_string()) {
+                error = "Couldn't read the saved action sounds. Check place-sounds.json.";
+                return false;
+            }
+            profile.*sound.id = field->get<std::string>();
+            ++knownFields;
+        }
+        if (entry.size() != knownFields) {
+            error = "Couldn't read the saved place profiles. Check place-sounds.json.";
+            return false;
+        }
+        loaded.push_back(std::move(profile));
     }
     if (!validateProfiles(loaded, error)) return false;
     profiles = std::move(loaded);
@@ -102,8 +136,12 @@ bool savePlaceSounds(const Paths &paths, const PlaceSounds &previous, const Plac
     error.clear();
     if (!validateProfiles(profiles, error)) return false;
     auto data = json::array();
-    for (const auto &profile : profiles)
-        data.push_back({{"name", profile.name}, {"placeId", profile.placeId}, {"assetId", profile.assetId}});
+    for (const auto &profile : profiles) {
+        json entry = {{"name", profile.name}, {"placeId", profile.placeId}, {"assetId", profile.assetId}};
+        for (const auto &sound : kActionSounds)
+            if (!(profile.*sound.id).empty()) entry[sound.key] = profile.*sound.id;
+        data.push_back(std::move(entry));
+    }
     std::string text;
     try {
         text = data.dump(2) + "\n";
@@ -134,29 +172,46 @@ bool makePlaceSoundModule(const PlaceSounds &profiles, std::string &script, std:
     if (!validateProfiles(profiles, error)) return false;
 
     std::string result = "-- Chablis: put this ModuleScript in ServerScriptService.\n"
-                         "-- Call the returned function from your server's confirmed-hit handler.\n"
+                         "-- Call with no argument on a confirmed hit, or pass \"shoot\", \"reload\", or \"equip\".\n"
                          "local soundIds = {\n";
     // Only validated decimal IDs enter the script. Profile names stay in Chablis.
-    for (const auto &profile : profiles)
-        result += "    [" + profile.placeId + "] = \"rbxassetid://" + profile.assetId + "\",\n";
+    for (const auto &profile : profiles) {
+        result += "    [" + profile.placeId + "] = {hit = \"rbxassetid://" + profile.assetId + "\"";
+        for (const auto &sound : kActionSounds)
+            if (!(profile.*sound.id).empty())
+                result += std::string(", ") + sound.action + " = \"rbxassetid://" + profile.*sound.id + "\"";
+        result += "},\n";
+    }
     result += R"luau(}
-local hitSound
+local sounds = {}
+local soundNames = {
+    hit = "ChablisConfirmedHit",
+    shoot = "ChablisShoot",
+    reload = "ChablisReload",
+    equip = "ChablisEquip",
+}
 
-return function()
-    local soundId = soundIds[game.PlaceId]
+return function(action)
+    if action == nil then
+        action = "hit"
+    end
+    local placeSounds = soundIds[game.PlaceId]
+    local soundId = placeSounds and placeSounds[action]
     if not soundId then
         return
     end
 
-    if not hitSound then
-        hitSound = Instance.new("Sound")
-        hitSound.Name = "ChablisConfirmedHit"
-        hitSound.SoundId = soundId
-        hitSound.Parent = game:GetService("SoundService")
+    local sound = sounds[action]
+    if not sound then
+        sound = Instance.new("Sound")
+        sound.Name = soundNames[action]
+        sound.Parent = game:GetService("SoundService")
+        sounds[action] = sound
     end
 
-    hitSound:Stop()
-    hitSound:Play()
+    sound:Stop()
+    sound.SoundId = soundId
+    sound:Play()
 end
 )luau";
     script = std::move(result);

@@ -12,9 +12,10 @@ After installing the Linux package, search your app menu for **Chablis**, **Robl
 Chablis opens directly to Launcher settings. Use the sidebar to switch pages. The bottom bar shows whether changes are saved and keeps **Save** and **Review and Launch** visible across all pages.
 
 - **Launcher → My Build:** choose one of five local slots, name it, then use **Save current setup** to save the selected sky, supported UI texture replacements, and optional sound and Studio place references. Use **Review saved build** and **Load for editing** to bring it back into My Build, or **Confirm and play** to start Roblox with that look. A saved build restores any allowlisted texture slot it omits to its prior overlay state. The FPS cap, FastFlags and close-on-leave setting come from the main launcher settings.
-- **Mods → Sky:** select one of seven built-in skies and expand **Look around the selected sky** to drag the view. Choose **Add selected sky to My Build**, **Use a panorama...**, or **Use six pictures...**. The chosen sky applies in games using Roblox's default sky and is rebuilt when Roblox updates.
+- **Mods → Sky:** select a built-in sky and expand **Look around the selected sky** to drag the view. Choose **Add selected sky to My Build**, **Use a panorama...**, or **Use six pictures...**. The chosen sky applies in games using Roblox's default sky and is rebuilt when Roblox updates.
 - **Mods → Custom textures:** use **Replace...** beside a supported cursor or UI texture to choose your own PNG. The replacement uses Sober's asset overlay and survives Roblox updates. Use **Reset** to restore the original.
 - **Sounds:** preview built-in effects or add a sound reference to My Build. Link an optional Studio place by its Place ID. For in-game audio, follow the Studio instructions below. In **My sounds**, import WAV, MP3 or FLAC audio you own, then use **Preview** to listen. Chablis keeps its own copy across restarts. Each file can be up to 20 MiB and two minutes, in mono or stereo at up to 192 kHz. **Remove copy** deletes only the library copy. The library stays on this device and is excluded from share strings.
+- **Skins (both editions):** **Open Roblox Avatar Editor** opens Roblox in your system browser to change your avatar's skin tone and clothing. Roblox handles sign-in and saves account changes. The same page previews the bundled CC0 textures and copies their local JPG paths for Studio.
 - **Launcher → Stop and restore:** close Roblox, then review and restore the sky, textures and Sober settings Chablis changed. The saved build slots are available to use again.
 - **Restore all assets:** close Roblox, then use **Mods → Restore All Assets** or `chablis restore-assets`. This restores the sky and textures Chablis changed and clears the saved sky choice so Chablis won't reapply it on the next launch.
 - **FastFlags:** graphics settings in plain words (texture quality, grass, antialiasing...) grouped like Bloxstrap/Fishstrap, plus presets. Type or paste raw flags, and save and load sets by name. Flags people use to cheat are refused.
@@ -30,24 +31,33 @@ Use `chablis preset-export FILE` to export the saved sky and current supported r
 
 Chablis keeps its library in its own data folder. It backs up Sober settings and mods before changing them. `chablis undo` restores the Sober changes. Changing Roblox's settings is at your own risk. Roblox decides what is allowed.
 
-## Hit sounds in Roblox Studio
+## Sounds in Roblox Studio
 
-Use **Sounds → Roblox Studio hit sounds** for Roblox experiences you can edit. Preview your own audio in **My sounds**, then upload your original through Studio or Creator Dashboard. Wait for moderation approval and grant the experience permission to use the audio. [Roblox audio assets guide](https://create.roblox.com/docs/audio/assets)
+Use **Sounds → Roblox Studio sound profiles** for experiences you can edit. In **Weapon action cues**, choose **Fire** (15), **Hit** (25), **Reload** (7) or **Equip** (1) to preview the bundled Kenney effects. Use **Copy WAV path** to locate a file for upload. Fire cues use the **Shoot** field in a Studio profile. You can also upload your own audio. Upload through Studio or Creator Dashboard, wait for moderation approval and grant the experience permission to use each audio asset. [Roblox audio assets guide](https://create.roblox.com/docs/audio/assets)
 
-1. In Chablis, select **New profile**, give the place a name, and enter its **Place ID** and the uploaded audio's **Asset ID**. Use decimal digits for both. In Studio, `print(game.PlaceId)` in the Command Bar shows the open published place's ID. Each place can have one hit sound. Click **Save profile** and repeat for each place. The profile list is stored locally in `~/.local/share/catberry/chablis/place-sounds.json`.
+1. In Chablis, select **New profile**, give the place a name, and enter its **Place ID** and the uploaded hit sound's **Asset ID**. Add the separate **Shoot**, **Reload** and **Equip** Asset IDs for any cues you want to use. Use decimal digits for every ID. In Studio, `print(game.PlaceId)` in the Command Bar shows the open published place's ID. Click **Save profile** and repeat for each place. Existing hit-only profiles still work. Profiles are stored locally in `~/.local/share/catberry/chablis/place-sounds.json`.
 2. Click **Copy ModuleScript**. In each place where you want the sounds, create a **ModuleScript** under **ServerScriptService**, name it `ChablisHitSounds`, and replace its contents with the copied code. Copy and paste again after you change the profiles.
-3. In your existing server combat **Script**, require the module once near the top. Add `playConfirmedHit()` inside the existing branch where the server has confirmed the hit and applied damage.
+3. In your existing server combat **Script**, require the module once near the top. Call the returned function from each existing handler after the server validates and performs that action.
 
    ```lua
    -- Near the top of the existing server combat Script:
    local ServerScriptService = game:GetService("ServerScriptService")
-   local playConfirmedHit = require(ServerScriptService:WaitForChild("ChablisHitSounds"))
+   local playSound = require(ServerScriptService:WaitForChild("ChablisHitSounds"))
 
    -- Inside the existing confirmed-hit branch, after damage is applied:
-   playConfirmedHit()
+   playSound()
+
+   -- In the respective server handlers, after each action succeeds:
+   playSound("shoot")
+   playSound("reload")
+   playSound("equip")
    ```
 
-The module checks `game.PlaceId` when called and plays the matching sound through `SoundService`. Everyone in that server can hear it. Rapid hits restart the sound. An unlisted place stays silent. Test a hit and a miss in Studio, then use a multi-client test to check who hears it. Chablis copies the script to your clipboard and Studio setup is manual.
+The module checks `game.PlaceId` and plays the matching cue through `SoundService` for everyone on that server. Repeating an action restarts its own cue. Unlisted places and actions without an Asset ID stay silent. Existing calls such as `playConfirmedHit()` still work. Use a multi-client test in Studio to check which actions play and who can hear them.
+
+## Textures in Roblox Studio
+
+In **Skins → Studio textures**, preview the concrete floor and wall and use **Copy JPG path** to find each image for upload. Use the resulting image asset on a part face with a **Texture**, and adjust its tiling to fit the floor or wall. For a weapon in an experience you can edit, import an image you have permission to use and set the weapon mesh's `TextureID` or its `SurfaceAppearance.ColorMap` as appropriate for the model. [Roblox Studio asset import guide](https://create.roblox.com/docs/projects/assets/asset-manager)
 
 ## Build
 
