@@ -25,5 +25,6 @@ void testCrypto();
 void testAccounts();
 void testRobloxSession();
 void testFetchAuthed();
+void testRobloxApi();
 
 inline std::string slurp(const fs::path &p) { std::string s; readFile(p, s); return s; }
