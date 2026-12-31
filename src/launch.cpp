@@ -84,7 +84,8 @@ bool applySettings(const Paths &paths, const Settings &s, std::vector<std::strin
     return true;
 }
 
-LaunchResult launch(const Paths &paths, const Settings &s, std::string &message, const UniversalPreset *build) {
+LaunchResult launch(const Paths &paths, const Settings &s, std::string &message, const UniversalPreset *build,
+                    const std::string &joinUri) {
     message.clear();
     if (!soberInstalled()) {
         message = "Sober isn't installed. Chablis uses it to run Roblox on Linux. Install it with: flatpak install flathub org.vinegarhq.Sober";
@@ -110,7 +111,9 @@ LaunchResult launch(const Paths &paths, const Settings &s, std::string &message,
     }
     if (build && !build->applyBuild(paths, selected.sky, message)) return LaunchResult::Failed;
     if (!applySettings(paths, selected, notes, message)) return LaunchResult::Failed;
-    if (!startDetached({"flatpak", "run", kApp})) {
+    std::vector<std::string> argv = {"flatpak", "run", kApp};
+    if (!joinUri.empty()) argv.push_back(joinUri);
+    if (!startDetached(argv)) {
         message = "Couldn't start Sober.";
         return LaunchResult::Failed;
     }

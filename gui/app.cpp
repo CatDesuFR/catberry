@@ -19,6 +19,8 @@
 #include "../src/flagsets.h"
 #include "../src/privategate.h"
 #include "../src/accounts.h"
+#include "../src/roblox_api.h"
+#include "../src/roblox_session.h"
 #include "stb_image.h"
 #include "build-stamp.h"
 
@@ -35,7 +37,7 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-enum Page { Launcher, Mods, Engine, Global, Sounds, Textures, Skins, Appearance, Share, About,
+enum Page { Launcher, Games, Mods, Engine, Global, Sounds, Textures, Skins, Appearance, Share, About,
 #ifdef CHABLIS_PRIVATE
             Private
 #endif
@@ -45,13 +47,14 @@ constexpr int kPageCount = Private + 1;
 #else
 constexpr int kPageCount = About + 1;
 #endif
-const char *kPages[kPageCount] = {"Launcher", "Mods", "Engine", "Global", "Sounds", "Textures", "Skins", "Appearance", "Share", "About"
+const char *kPages[kPageCount] = {"Launcher", "Games", "Mods", "Engine", "Global", "Sounds", "Textures", "Skins", "Appearance", "Share", "About"
 #ifdef CHABLIS_PRIVATE
                                   , "Private"
 #endif
 };
 const char *kPageAbout[kPageCount] = {
     "Choose a saved build, review launch changes, or restore Sober.",
+    "Look up Roblox games and users by id, vote, and see friends in game.",
     "Change the default sky and browse community packs.",
     "Tune Roblox graphics with presets and custom FastFlags.",
     "Set the frame rate cap Roblox uses across games.",
@@ -584,12 +587,12 @@ bool save() {
     g_saved = g_edit;
     return true;
 }
-void startLaunch(std::shared_ptr<BuildSlot> build = {}) {
+void startLaunch(std::shared_ptr<BuildSlot> build = {}, std::string joinUri = {}) {
     if (busy(g_launchJob)) return;
-    g_launchJob = job([s = g_saved, build = std::move(build)] {
+    g_launchJob = job([s = g_saved, build = std::move(build), joinUri = std::move(joinUri)] {
         LaunchDone d;
         d.message.clear();
-        d.result = launch(g_paths, s, d.message, build ? &build->look : nullptr);
+        d.result = launch(g_paths, s, d.message, build ? &build->look : nullptr, joinUri);
         return d;
     });
 }
@@ -1870,6 +1873,216 @@ void pageAbout() {
     endCard();
 }
 
+// ---- Games & Users ----
+char g_gamesQuery[80] = "";
+bool g_usersMode = false;      // false = games, true = users
+bool g_robloxLoggedIn = false; // Sober holds a Roblox session
+bool g_gamesChecked = false;   // login state refreshed since the page opened
+bool g_haveGame = false;
+roblox::GameInfo g_gameInfo;
+bool g_haveUser = false;
+roblox::UserInfo g_userInfo;
+std::string g_gamesError;
+
+struct GameLookup {
+    bool ok = false;
+    roblox::GameInfo game;
+    std::string error;
+};
+struct UserLookup {
+    bool ok = false;
+    roblox::UserInfo user;
+    std::string error;
+};
+struct VoteDone {
+    bool ok = false;
+    bool like = false;
+    std::string error;
+};
+std::future<GameLookup> g_gameJob;
+std::future<UserLookup> g_userJob;
+std::future<VoteDone> g_voteJob;
+
+std::string homeDir() {
+    const char *h = std::getenv("HOME");
+    return h ? h : "";
+}
+fs::path soberCookieFile() { return roblox::defaultSoberCookieFile(homeDir()); }
+void refreshRobloxLogin() { g_robloxLoggedIn = roblox::loggedIn(soberCookieFile()); }
+
+void startGameLookup(const std::string &placeId) {
+    if (busy(g_gameJob)) return;
+    g_haveGame = false;
+    g_gamesError.clear();
+    g_gameJob = job([placeId] {
+        GameLookup r;
+        // Read the session cookie on the worker thread so it never lingers in UI
+        // state; lookups work logged out too.
+        const std::string cookie = roblox::readSessionCookie(roblox::defaultSoberCookieFile(homeDir()));
+        r.ok = roblox::lookupGame(roblox::liveFetcher(), cookie, placeId, r.game, r.error);
+        return r;
+    });
+}
+
+void startUserLookup(const std::string &query) {
+    if (busy(g_userJob)) return;
+    g_haveUser = false;
+    g_gamesError.clear();
+    const roblox::Query kind = roblox::classifyQuery(query, true);
+    g_userJob = job([query, kind] {
+        UserLookup r;
+        if (kind == roblox::Query::UserId)
+            r.ok = roblox::lookupUserById(roblox::liveFetcher(), query, r.user, r.error);
+        else if (kind == roblox::Query::Username)
+            r.ok = roblox::lookupUserByName(roblox::liveFetcher(), query, r.user, r.error);
+        else
+            r.error = "Type a user id or username.";
+        return r;
+    });
+}
+
+void startVote(const std::string &universeId, bool like) {
+    if (busy(g_voteJob)) return;
+    g_voteJob = job([universeId, like] {
+        VoteDone r;
+        r.like = like;
+        const std::string cookie = roblox::readSessionCookie(roblox::defaultSoberCookieFile(homeDir()));
+        r.ok = roblox::castVote(roblox::liveFetcher(), cookie, universeId, like, r.error);
+        return r;
+    });
+}
+
+void submitGamesQuery() {
+    refreshRobloxLogin(); // pick up a Sober sign-in that happened while the app was open
+    const std::string q = g_gamesQuery;
+    if (g_usersMode) {
+        if (roblox::classifyQuery(q, true) == roblox::Query::Invalid) {
+            g_gamesError = "Type a user id or a username (3-20 letters, digits or _).";
+            return;
+        }
+        startUserLookup(q);
+    } else {
+        if (roblox::classifyQuery(q, false) != roblox::Query::GameId) {
+            g_gamesError = "Type a numeric game (place) id — copy it from a game with right-click.";
+            return;
+        }
+        startGameLookup(q);
+    }
+}
+
+void gameCard(const roblox::GameInfo &g) {
+    beginCard("game-result");
+    big(g.name.c_str(), 20);
+    if (ImGui::BeginPopupContextItem("game-ctx")) {
+        if (ImGui::MenuItem("Copy game id")) {
+            ImGui::SetClipboardText(g.placeId.c_str());
+            toast("Copied game id " + g.placeId + ".");
+        }
+        ImGui::EndPopup();
+    }
+    if (!g.creator.empty()) muted("By " + g.creator);
+    muted("Place id " + g.placeId + "  \xc2\xb7  Universe " + g.universeId);
+    muted(std::to_string(g.playing) + " playing  \xc2\xb7  " + std::to_string(g.up) + " likes  \xc2\xb7  " +
+          std::to_string(g.down) + " dislikes");
+    if (ImGui::Button("Copy game id")) {
+        ImGui::SetClipboardText(g.placeId.c_str());
+        toast("Copied game id " + g.placeId + ".");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(busy(g_launchJob));
+    if (ImGui::Button("Launch this game")) {
+        startLaunch({}, "roblox://experiences/start?placeId=" + g.placeId);
+        toast("Starting Sober into this game...");
+    }
+    ImGui::EndDisabled();
+    if (g_robloxLoggedIn) {
+        ImGui::BeginDisabled(busy(g_voteJob));
+        if (ImGui::Button("Like")) startVote(g.universeId, true);
+        ImGui::SameLine();
+        if (ImGui::Button("Dislike")) startVote(g.universeId, false);
+        ImGui::EndDisabled();
+    }
+    endCard();
+}
+
+void userCard(const roblox::UserInfo &u) {
+    beginCard("user-result");
+    big((u.displayName.empty() ? u.name : u.displayName).c_str(), 20);
+    if (ImGui::BeginPopupContextItem("user-ctx")) {
+        if (ImGui::MenuItem("Copy user id")) {
+            ImGui::SetClipboardText(u.userId.c_str());
+            toast("Copied user id " + u.userId + ".");
+        }
+        ImGui::EndPopup();
+    }
+    if (!u.displayName.empty() && u.displayName != u.name) muted("@" + u.name);
+    muted("User id " + u.userId);
+    if (ImGui::Button("Copy user id")) {
+        ImGui::SetClipboardText(u.userId.c_str());
+        toast("Copied user id " + u.userId + ".");
+    }
+    endCard();
+}
+
+void pageGames() {
+    if (!g_gamesChecked) {
+        refreshRobloxLogin();
+        g_gamesChecked = true;
+    }
+    GameLookup gl;
+    if (take(g_gameJob, gl)) {
+        if (gl.ok) {
+            g_gameInfo = gl.game;
+            g_haveGame = true;
+            g_gamesError.clear();
+        } else {
+            g_haveGame = false;
+            g_gamesError = gl.error;
+        }
+    }
+    UserLookup ul;
+    if (take(g_userJob, ul)) {
+        if (ul.ok) {
+            g_userInfo = ul.user;
+            g_haveUser = true;
+            g_gamesError.clear();
+        } else {
+            g_haveUser = false;
+            g_gamesError = ul.error;
+        }
+    }
+    VoteDone vd;
+    if (take(g_voteJob, vd)) toast(vd.ok ? (vd.like ? "Liked." : "Disliked.") : vd.error, !vd.ok);
+
+    beginCard("games-search");
+    if (ImGui::RadioButton("Games", !g_usersMode)) {
+        g_usersMode = false;
+        g_gamesError.clear();
+    }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Users", g_usersMode)) {
+        g_usersMode = true;
+        g_gamesError.clear();
+    }
+    const char *hint = g_usersMode ? "User id or username" : "Game (place) id";
+    const bool enter = ImGui::InputTextWithHint("##gamesq", hint, g_gamesQuery, sizeof g_gamesQuery,
+                                                ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    const bool looking = busy(g_gameJob) || busy(g_userJob);
+    ImGui::BeginDisabled(looking);
+    const bool go = ImGui::Button("Look up");
+    ImGui::EndDisabled();
+    if ((enter || go) && !looking) submitGamesQuery();
+    if (looking) muted("Looking up...");
+    if (!g_gamesError.empty()) ImGui::TextColored(rgba(0xE05555FF), "%s", g_gamesError.c_str());
+    muted(g_robloxLoggedIn ? "Signed in to Roblox through Sober \xe2\x80\x94 voting is on."
+                           : "Not signed in to Roblox (sign in through Sober to vote).");
+    endCard();
+
+    if (!g_usersMode && g_haveGame) gameCard(g_gameInfo);
+    if (g_usersMode && g_haveUser) userCard(g_userInfo);
+}
+
 #ifdef CHABLIS_PRIVATE
 
 void privateSkyTiles() {
@@ -1963,7 +2176,7 @@ void pagePrivate() {
 #endif
 
 // ---- settings workspace ----
-constexpr Icon kPageIcons[kPageCount] = {IPlay, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IPicture, IDrop, ILink, IInfo
+constexpr Icon kPageIcons[kPageCount] = {IPlay, IGlobe, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IPicture, IDrop, ILink, IInfo
 #ifdef CHABLIS_PRIVATE
                                          , IDrop
 #endif
@@ -2018,7 +2231,7 @@ void sidebar(float width, float height) {
     ImGui::Separator();
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(8), px(3)});
-    sidebarGroup("Roblox", {Launcher, Global, Engine});
+    sidebarGroup("Roblox", {Launcher, Games, Global, Engine});
     sidebarGroup("Customization", {Mods, Sounds, Textures, Skins, Appearance});
     sidebarGroup("Manage", {Share, About});
 #ifdef CHABLIS_PRIVATE
@@ -2057,6 +2270,7 @@ void settingsPage(float width, float height) {
         ImGui::BeginDisabled(g_presetApplying);
         switch (g_page) {
         case Launcher: pageLauncher(); break;
+        case Games: pageGames(); break;
         case Mods: pageMods(); break;
         case Engine: pageEngine(); break;
         case Global: pageGlobal(); break;
