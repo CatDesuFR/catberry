@@ -4,7 +4,7 @@ Release:        %{pkgrel}%{?dist}
 Summary:        Roblox launcher and settings for Sober
 License:        LicenseRef-custom
 URL:            https://github.com/CatDesuFR/catberry/tree/chablis
-BuildRequires:  gcc-c++ make pkgconf-pkg-config glfw-devel mesa-libGL-devel
+BuildRequires:  gcc-c++ make pkgconf-pkg-config glfw-devel mesa-libGL-devel libX11-devel libXrandr-devel wayland-devel
 Requires:       curl
 Suggests:       flatpak, xdg-utils, zenity
 
