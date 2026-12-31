@@ -49,6 +49,24 @@ bool statusOk(int status, std::string &error) {
     return false;
 }
 
+// Sends an authenticated state-changing request; Roblox answers an unprimed
+// write with 403 and a fresh CSRF token, so retry exactly once with it.
+// Returns false only when the fetcher couldn't run at all.
+bool authedWrite(const Fetcher &fetch, const std::string &method, const std::string &url, const std::string &cookie,
+                 const std::string &body, Response &resp) {
+    Request req;
+    req.method = method;
+    req.url = url;
+    req.cookie = cookie;
+    req.body = body;
+    if (!fetch(req, resp)) return false;
+    if (resp.status == 403 && !resp.csrfToken.empty()) {
+        req.csrfToken = resp.csrfToken;
+        if (!fetch(req, resp)) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 Fetcher liveFetcher() {
@@ -204,24 +222,10 @@ bool castVote(const Fetcher &fetch, const std::string &cookie, const std::string
               std::string &error) {
     const std::string url = "https://games.roblox.com/v1/games/" + universeId + "/user-votes";
     const std::string body = like ? "{\"vote\":true}" : "{\"vote\":false}";
-    Request req;
-    req.method = "PATCH";
-    req.url = url;
-    req.cookie = cookie;
-    req.body = body;
     Response resp;
-    if (!fetch(req, resp)) {
+    if (!authedWrite(fetch, "PATCH", url, cookie, body, resp)) {
         error = "Couldn't reach Roblox.";
         return false;
-    }
-    // Roblox answers an unprimed write with 403 and a fresh CSRF token; retry
-    // exactly once with it.
-    if (resp.status == 403 && !resp.csrfToken.empty()) {
-        req.csrfToken = resp.csrfToken;
-        if (!fetch(req, resp)) {
-            error = "Couldn't reach Roblox.";
-            return false;
-        }
     }
     if (resp.status == 401 || resp.status == 403) {
         error = "Sign in to Roblox in Sober to vote.";
@@ -263,8 +267,12 @@ bool myFriendsPresence(const Fetcher &fetch, const std::string &cookie, std::vec
     for (const auto &f : friends) ids += (ids.empty() ? "" : ",") + f.userId;
     const std::string body = "{\"userIds\":[" + ids + "]}";
     Response presence;
-    if (!call(fetch, "POST", "https://presence.roblox.com/v1/presence/users", cookie, body, presence)) {
+    if (!authedWrite(fetch, "POST", "https://presence.roblox.com/v1/presence/users", cookie, body, presence)) {
         error = "Couldn't reach Roblox.";
+        return false;
+    }
+    if (presence.status == 401 || presence.status == 403) {
+        error = "Sign in to Roblox in Sober to see friends.";
         return false;
     }
     if (!statusOk(presence.status, error)) return false;
@@ -299,7 +307,8 @@ Query classifyQuery(const std::string &text, bool userMode) {
         }
     if (allDigits) return userMode ? Query::UserId : Query::GameId;
     if (!userMode) return Query::Invalid; // games are searched by id only
-    // A username: 3-20 chars of letters, digits or a single underscore.
+    // A username: 3-20 chars of letters, digits or underscores. A string that
+    // slips through just yields one failed lookup and a clean "not found".
     if (t.size() < 3) return Query::Invalid;
     for (char c : t)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') return Query::Invalid;

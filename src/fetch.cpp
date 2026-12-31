@@ -126,8 +126,9 @@ bool authedRequest(const std::string &method, const std::string &url, const std:
     TempDir tmp;
     const std::string bodyFile = tmp.path() + "/body";
     const std::string hdrFile = tmp.path() + "/hdr";
-    std::vector<std::string> args = {curl,     "-sL",     "--retry", "2",   "-X", method,
-                                     "-o",     bodyFile,  "-D",      hdrFile, "-w", "%{http_code}"};
+    // --proto-redir =https keeps the cookie from following a redirect off HTTPS.
+    std::vector<std::string> args = {curl, "-sL", "--proto-redir", "=https", "--retry", "2", "-X", method,
+                                     "-o",   bodyFile, "-D", hdrFile, "-w", "%{http_code}"};
     // The cookie is a full-account secret: pass it from a file inside the 0700
     // TempDir (curl -H @file), never on the command line where other processes
     // could read it from argv.

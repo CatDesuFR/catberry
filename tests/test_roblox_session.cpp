@@ -25,6 +25,14 @@ void testRobloxSession() {
         const auto cookie = roblox::readSessionCookie(file);
         CHECK(cookie == ".ROBLOSECURITY=TOK; x=1");
     }
+    // A cookie carrying an interior newline is rejected (no header injection).
+    {
+        TempDir tmp;
+        const fs::path file = fs::path(tmp.path()) / "cookies";
+        CHECK(writeFile(file, ".ROBLOSECURITY=TOK\nInjected: bad"));
+        CHECK(roblox::readSessionCookie(file).empty());
+        CHECK(!roblox::loggedIn(file));
+    }
     // No .ROBLOSECURITY → empty, not logged in.
     {
         TempDir tmp;

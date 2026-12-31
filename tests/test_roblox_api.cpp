@@ -117,6 +117,21 @@ void testRobloxApi() {
         CHECK(!castVote(s.fn(), "ck", "9876", true, err) && s.calls == 2);
     }
 
+    // --- myFriendsPresence: the authenticated presence POST does the CSRF
+    //     handshake (403+token → retry once), so friends still resolve ---
+    {
+        StubFetcher s;
+        s.responses = {
+            {200, "{\"id\":5,\"name\":\"me\"}", ""},                                   // authenticated
+            {200, "{\"data\":[{\"id\":9,\"name\":\"pal\"}]}", ""},                      // friends
+            {403, "", "T"},                                                            // presence needs CSRF
+            {200, "{\"userPresences\":[{\"userPresenceType\":2,\"placeId\":77,\"universeId\":88,\"userId\":9}]}", ""}};
+        std::vector<FriendPresence> fr;
+        std::string err;
+        CHECK(myFriendsPresence(s.fn(), "ck", fr, err));
+        CHECK(s.calls == 4 && fr.size() == 1 && fr[0].placeId == "77" && fr[0].name == "pal");
+    }
+
     // --- the cookie never appears in a URL (only in Request.cookie) ---
     {
         StubFetcher s;
