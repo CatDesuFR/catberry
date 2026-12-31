@@ -104,7 +104,7 @@ struct PresetDone {
     std::string sky, message = kOops;
 };
 struct SlotDone {
-    int index = 0;
+    std::string id;
     bool ok = false;
     bool saved = false;
     bool applied = false;
@@ -121,11 +121,13 @@ std::future<Picked> g_pickJob;
 std::future<PresetDone> g_presetJob;
 std::shared_ptr<UniversalPreset> g_presetPreview;
 std::future<SlotDone> g_slotJob;
-std::array<std::string, kBuildSlots> g_slotNames;
-int g_slotIndex = 0;
+std::vector<BuildMeta> g_builds;
+std::string g_buildId;            // the open build; empty for a new one
 char g_buildName[81] = {};
+char g_buildGame[65] = {};
 std::string g_buildSound, g_buildPlace;
 std::shared_ptr<BuildSlot> g_launchBuild;
+std::string g_launchBuildId;      // id behind g_launchBuild, for Load for editing
 bool g_presetApplying = false;
 std::future<SoundDone> g_soundJob;
 std::future<int> g_fleasionJob;
@@ -606,19 +608,32 @@ void showSoundAndPlace(const std::string &sound, const std::string &place) {
     }
 }
 
+void refreshBuilds() { g_builds = listBuilds(g_paths); }
+
+void openBuildForReview(const std::string &id) {
+    g_slotJob = job([id] {
+        SlotDone result;
+        result.id = id;
+        result.build = std::make_shared<BuildSlot>();
+        result.ok = readBuild(g_paths, id, *result.build, result.message);
+        if (!result.ok && result.message.empty()) result.message = "That build is no longer there.";
+        return result;
+    });
+}
+
 void saveSelectedBuild() {
-    const int index = g_slotIndex;
     BuildSlot build;
     build.name = g_buildName;
     build.sound = g_buildSound;
     build.placeId = g_buildPlace;
-    g_slotJob = job([index, build = std::move(build), sky = g_edit.sky] {
+    build.game = g_buildGame;
+    g_slotJob = job([build = std::move(build), id = g_buildId, sky = g_edit.sky]() mutable {
         SlotDone result;
-        result.index = index;
         result.saved = true;
+        result.ok = saveBuild(g_paths, id, build, sky, result.message);
+        result.id = id;
         result.build = std::make_shared<BuildSlot>(build);
-        result.ok = saveBuildSlot(g_paths, index, build, sky, result.message);
-        if (result.ok) result.message = "Saved " + build.name + " to slot " + std::to_string(index + 1) + ".";
+        if (result.ok) result.message = "Saved " + build.name + ".";
         return result;
     });
 }
@@ -632,55 +647,81 @@ void readTextures() {
 
 void pageBuilds() {
     beginCard("my-build");
-    ImGui::TextUnformatted("My Build");
-    muted("Save the current default sky, supported UI textures and a sound reference to one of five slots on this device.");
+    ImGui::TextUnformatted("Builds");
+    muted("Save up to 100 builds on this device. Each keeps a sky, the supported UI textures and a sound reference, classified by the game it's for. Skies work for every build.");
     ImGui::BeginDisabled(changingAssets());
-    const auto slotLabel = [](int index) {
-        return std::to_string(index + 1) + "  " + (g_slotNames[index].empty() ? "Empty" : g_slotNames[index]);
-    };
-    if (ImGui::BeginCombo("Build slot", slotLabel(g_slotIndex).c_str())) {
-        for (int i = 0; i < kBuildSlots; ++i) {
-            ImGui::PushID(i);
-            if (ImGui::Selectable(slotLabel(i).c_str(), i == g_slotIndex)) {
-                g_slotIndex = i;
-                std::snprintf(g_buildName, sizeof g_buildName, "%s", g_slotNames[i].c_str());
-            }
+
+    if (g_builds.empty())
+        muted("No saved builds yet. Set up the sky, textures and sound below, then save your first build.");
+    else {
+        ImGui::Text("Saved builds (%zu / %d)", g_builds.size(), kMaxBuilds);
+        std::string toOpen, toDelete;
+        ImGui::BeginChild("builds-list", ImVec2(0, px(170)), true);
+        for (const auto &meta : g_builds) {
+            ImGui::PushID(meta.id.c_str());
+            ImGui::TextUnformatted(meta.name.c_str());
+            if (!meta.game.empty()) { ImGui::SameLine(); ImGui::TextDisabled("[%s]", meta.game.c_str()); }
+            if (meta.id == g_buildId) { ImGui::SameLine(); ImGui::TextDisabled("(editing)"); }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Open")) toOpen = meta.id;
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Delete")) toDelete = meta.id;
             ImGui::PopID();
         }
+        ImGui::EndChild();
+        if (!toOpen.empty()) openBuildForReview(toOpen);
+        if (!toDelete.empty()) {
+            std::string err;
+            if (deleteBuild(g_paths, toDelete, err)) {
+                if (g_buildId == toDelete) { g_buildId.clear(); g_buildName[0] = 0; g_buildGame[0] = 0; }
+                refreshBuilds();
+            } else toast(err.empty() ? "Couldn't delete that build." : err, true);
+        }
+    }
+    ImGui::Separator();
+
+    ImGui::TextUnformatted(g_buildId.empty() ? "New build" : "Editing a saved build");
+    ImGui::InputText("Build name", g_buildName, sizeof g_buildName);
+    ImGui::InputText("Game (optional)", g_buildGame, sizeof g_buildGame);
+    std::vector<std::string> games;
+    for (const auto &m : g_builds) if (!m.game.empty()) games.push_back(m.game);
+    for (const auto &t : replaceableAssets()) if (!t.game.empty()) games.push_back(t.game);
+    std::sort(games.begin(), games.end());
+    games.erase(std::unique(games.begin(), games.end()), games.end());
+    if (!games.empty() && ImGui::BeginCombo("Pick a game", "Choose")) {
+        for (const auto &g : games)
+            if (ImGui::Selectable(g.c_str(), g == g_buildGame))
+                std::snprintf(g_buildGame, sizeof g_buildGame, "%s", g.c_str());
         ImGui::EndCombo();
     }
-    ImGui::InputText("Build name", g_buildName, sizeof g_buildName);
-    if (ImGui::Button("Save current setup")) {
-        if (g_slotNames[g_slotIndex].empty()) saveSelectedBuild();
+
+    const bool full = g_buildId.empty() && (int)g_builds.size() >= kMaxBuilds;
+    ImGui::BeginDisabled(full);
+    if (ImGui::Button(g_buildId.empty() ? "Save as new build" : "Save changes")) {
+        if (g_buildId.empty()) saveSelectedBuild();
         else ImGui::OpenPopup("Replace saved build");
     }
+    ImGui::EndDisabled();
+    if (full) { ImGui::SameLine(); coloured(g_theme.warning, "100-build limit reached — delete one first."); }
     if (ImGui::BeginPopupModal("Replace saved build", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextWrapped("Replace the contents of slot %d with the current setup?", g_slotIndex + 1);
-        if (ImGui::Button("Replace slot")) { saveSelectedBuild(); ImGui::CloseCurrentPopup(); }
+        ImGui::TextWrapped("Replace the saved build with the current setup?");
+        if (ImGui::Button("Replace")) { saveSelectedBuild(); ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(g_slotNames[g_slotIndex].empty());
-    if (ImGui::Button("Review saved build")) {
-        g_slotJob = job([index = g_slotIndex] {
-            SlotDone result;
-            result.index = index;
-            result.build = std::make_shared<BuildSlot>();
-            result.ok = readBuildSlot(g_paths, index, *result.build, result.message);
-            if (!result.ok && result.message.empty()) result.message = "That build slot is empty.";
-            return result;
-        });
+    if (!g_buildId.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button("Start a new build")) { g_buildId.clear(); g_buildName[0] = 0; g_buildGame[0] = 0; }
     }
-    ImGui::EndDisabled();
+
     ImGui::EndDisabled();
     ImGui::Separator();
     ImGui::TextUnformatted("Current setup");
     ImGui::TextWrapped("Sky: %s", skyTitle(g_edit.sky).c_str());
     readTextures();
     if (!g_replError.empty()) coloured(g_theme.warning, g_replError);
-    for (const auto &target : replaceableAssets())
+    for (const auto &target : assetsForGame(g_buildGame))
         if (std::any_of(g_repl.begin(), g_repl.end(), [&](const auto &r) { return target.apkPath == r.apkPath; }))
             ImGui::BulletText("%s", target.title.c_str());
     showSoundAndPlace(g_buildSound, g_buildPlace);
@@ -2006,22 +2047,24 @@ void screenSettings(float footerHeight) {
         ImGui::BeginDisabled(!ready || changingAssets());
         if (ImGui::Button("Confirm and play") && save()) {
             startLaunch(std::move(g_launchBuild));
+            g_launchBuildId.clear();
             ImGui::CloseCurrentPopup();
         }
         if (g_launchBuild) {
             ImGui::SameLine();
             if (ImGui::Button("Load for editing")) {
-                g_slotJob = job([build = std::move(g_launchBuild), index = g_slotIndex] {
+                g_slotJob = job([build = std::move(g_launchBuild), id = g_launchBuildId] {
                     SlotDone result;
-                    result.index = index;
+                    result.id = id;
                     result.build = build;
                     result.applied = true;
                     OverlayLock lock(g_paths, result.message);
                     if (lock && !blockedWhileRunning(result.message))
                         result.ok = build->look.applyBuild(g_paths, result.sky, result.message, true);
-                    if (result.ok) result.message = "Loaded " + build->name + " into My Build.";
+                    if (result.ok) result.message = "Loaded " + build->name + " into Builds.";
                     return result;
                 });
+                g_launchBuildId.clear();
                 ImGui::CloseCurrentPopup();
             }
         }
@@ -2029,6 +2072,7 @@ void screenSettings(float footerHeight) {
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
             g_launchBuild.reset();
+            g_launchBuildId.clear();
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -2044,16 +2088,23 @@ void collect() {
     }
     SlotDone slot;
     if (take(g_slotJob, slot)) {
-        if (slot.ok && slot.saved) g_slotNames[slot.index] = slot.build->name;
+        if (slot.ok && slot.saved) {
+            g_buildId = slot.id;
+            refreshBuilds();
+        }
         if (slot.applied) {
             g_replRead = false;
             if (slot.ok) {
                 g_saved.sky = g_edit.sky = slot.sky;
                 g_buildSound = slot.build->sound;
                 g_buildPlace = slot.build->placeId;
+                g_buildId = slot.id;
+                std::snprintf(g_buildName, sizeof g_buildName, "%s", slot.build->name.c_str());
+                std::snprintf(g_buildGame, sizeof g_buildGame, "%s", slot.build->game.c_str());
             }
         } else if (slot.ok && !slot.saved) {
             g_launchBuild = std::move(slot.build);
+            g_launchBuildId = slot.id;
         }
         if (!slot.message.empty()) toast(slot.message, !slot.ok);
     }
@@ -2157,8 +2208,7 @@ void appInit(float scale) {
     g_paths = findPaths(std::getenv("HOME"));
     g_user = currentUser(g_paths);
     applyProfile(g_user);  // per-account settings + private unlock when signed in
-    for (int i = 0; i < kBuildSlots; ++i) g_slotNames[i] = buildSlotName(g_paths, i);
-    std::snprintf(g_buildName, sizeof g_buildName, "%s", g_slotNames[0].c_str());
+    g_builds = listBuilds(g_paths);
     std::string heads;
     g_saved = g_edit = loadSettings(g_paths, &heads);
 #ifdef CHABLIS_PRIVATE
