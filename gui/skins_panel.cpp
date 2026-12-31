@@ -2,41 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace skin {
 namespace {
-constexpr int maxTextureSide = 1536;
-
 void wrap(const char *text) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextUnformatted(text);
     ImGui::PopTextWrapPos();
 }
 } // namespace
-
-bool readTexture(const fs::path &file, Image &image, std::string &error) {
-    std::string bytes;
-    if (!readFile(file, bytes, 60u << 20) ||
-        (bytes.compare(0, 8, "\x89PNG\r\n\x1a\n") != 0 && bytes.compare(0, 3, "\xff\xd8\xff") != 0) ||
-        !loadImage(bytes, image, 4096)) {
-        error = "Choose a readable PNG or JPEG up to 60 MiB and 4096 pixels per side.";
-        return false;
-    }
-    const double scale = double(maxTextureSide) / std::max(image.w, image.h);
-    if (scale < 1)
-        image = resize(image, std::max(1, int(std::round(image.w * scale))),
-                      std::max(1, int(std::round(image.h * scale))));
-    return true;
-}
-
-bool readMesh(const fs::path &file, Mesh &mesh, std::string &error) {
-    std::string bytes;
-    if (!readFile(file, bytes, maxObjBytes)) {
-        error = "Choose a readable UV-mapped OBJ up to 8 MiB.";
-        return false;
-    }
-    return parseObj(bytes, mesh, error);
-}
 
 void Panel::releaseTextures() {
     if (orbitTexture) platformFreeTexture(orbitTexture);
@@ -45,7 +20,18 @@ void Panel::releaseTextures() {
     dirty = true;
 }
 
+void Panel::loadLibrary(const Paths &data, const fs::path &root, bool required) {
+    paths = data;
+    readPreviews(paths, saved, libraryError);
+    readPreviewBundle(root, required, bundled, bundleError);
+}
+
 void Panel::select(size_t entry) {
+    opened = {};
+    pairedMesh = {};
+    pairedImage = {};
+    previewLoaded = false;
+    previewError.clear();
     selected = entry;
     dirty = true;
     if (flatTexture) platformFreeTexture(flatTexture);
@@ -66,6 +52,7 @@ void Panel::add(fs::path file, Image image) {
 }
 
 void Panel::setMesh(fs::path file, Mesh mesh) {
+    select(selected);
     importedMesh = std::move(mesh);
     meshFile = std::move(file);
     useImportedMesh = true;
@@ -74,7 +61,7 @@ void Panel::setMesh(fs::path file, Mesh mesh) {
     dirty = true;
 }
 
-void Panel::drawOrbit(float width, float height, float scale) {
+void Panel::drawOrbit(const Mesh &mesh, const Image &image, float width, float height, float scale) {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##orbit", {width, height});
     ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
@@ -107,8 +94,6 @@ void Panel::drawOrbit(float width, float height, float scale) {
     const float ratio = std::min(1.f, maxRenderSide / std::max(width, height));
     const int w = std::max(1, int(width * ratio)), h = std::max(1, int(height * ratio));
     if (dirty || w != renderW || h != renderH) {
-        const Mesh &mesh = useImportedMesh ? importedMesh : builtin;
-        const Image &image = selected ? entries[selected - 1].image : sample;
         dirty = false;
         renderW = w;
         renderH = h;
@@ -135,8 +120,7 @@ void Panel::drawOrbit(float width, float height, float scale) {
     }
 }
 
-void Panel::drawFlat(float width, float height) {
-    const Image &image = selected ? entries[selected - 1].image : sample;
+void Panel::drawFlat(const Image &image, float width, float height) {
     if (!flatTexture) {
         std::vector<uint8_t> rgba;
         rgba.reserve(size_t(image.w) * image.h * 4);
@@ -150,67 +134,155 @@ void Panel::drawFlat(float width, float height) {
     }
 }
 
-void Panel::draw(float scale, bool picking, void (*pick)(bool), void (*copied)()) {
-    ImGui::BeginDisabled(picking || full());
-    if (ImGui::Button("Import skin image...")) pick(false);
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(picking);
-    if (ImGui::Button("Open UV-mapped OBJ...")) pick(true);
-    ImGui::EndDisabled();
-    if (picking) wrap("Waiting for the file picker or loading your selection.");
-    if (full()) wrap("12 imported skins. Remove one to add another.");
+void Panel::openPreview(const Preview &entry) {
+    select(selected);
+    opened = entry;
+    camera = {};
+    flat = false;
+    previewLoaded = loadPreview(opened, pairedMesh, pairedImage, previewError);
+}
 
+void Panel::drawPreviewList() {
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Skin");
+    ImGui::TextUnformatted("Preview");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
-    const auto label = [&](size_t i) {
-        if (i == 0) return std::string("Sample / Circuit enamel");
-        return std::to_string(i) + " / " + entries[i - 1].file.filename().string();
+    const auto label = [](const Preview &entry) {
+        return (entry.bundled ? "Local bundle / " : "Saved / ") + entry.name;
     };
-    if (ImGui::BeginCombo("##skin-list", label(selected).c_str())) {
-        for (size_t i = 0; i <= entries.size(); ++i) {
-            ImGui::PushID(int(i));
-            if (ImGui::Selectable(label(i).c_str(), i == selected)) select(i);
-            if (i && ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", entries[i - 1].file.c_str());
-            if (i == selected) ImGui::SetItemDefaultFocus();
-            ImGui::PopID();
+    const auto current = opened.name.empty() ? "Quick preview" : label(opened);
+    if (ImGui::BeginCombo("##preview-list", current.c_str())) {
+        if (ImGui::Selectable("Quick preview", opened.name.empty())) select(selected);
+        for (const auto *group : {&saved, &bundled}) {
+            for (const auto &entry : *group) {
+                if (ImGui::Selectable(label(entry).c_str(), entry.name == opened.name && entry.bundled == opened.bundled))
+                    openPreview(entry);
+            }
         }
         ImGui::EndCombo();
     }
-    if (selected) {
-        if (ImGui::Button("Copy file path")) {
-            ImGui::SetClipboardText(entries[selected - 1].file.c_str());
+    if (!libraryError.empty()) wrap(libraryError.c_str());
+    if (!bundleError.empty()) wrap(bundleError.c_str());
+}
+
+void Panel::drawSavePreview() {
+    ImGui::BeginDisabled(!useImportedMesh);
+    if (ImGui::Button("Save named preview...")) {
+        std::snprintf(previewName, sizeof previewName, "%s", meshFile.stem().c_str());
+        neutral = selected == 0;
+        saveError.clear();
+        ImGui::OpenPopup("Save named preview");
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !useImportedMesh)
+        ImGui::SetTooltip("Open and select a local OBJ first.");
+    if (!ImGui::BeginPopupModal("Save named preview", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::InputText("Name", previewName, sizeof previewName);
+    ImGui::BeginDisabled(selected == 0);
+    ImGui::Checkbox("Use neutral material", &neutral);
+    ImGui::EndDisabled();
+    if (!neutral && selected) ImGui::Text("Texture: %s", entries[selected - 1].file.filename().c_str());
+    if (ImGui::Button("Save preview")) {
+        Preview entry{previewName, meshFile, neutral || !selected ? fs::path{} : entries[selected - 1].file};
+        if (addPreview(paths, entry, saved, saveError)) {
+            libraryError.clear();
+            openPreview(entry);
+            ImGui::CloseCurrentPopup();
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    if (!saveError.empty()) wrap(saveError.c_str());
+    ImGui::EndPopup();
+}
+
+void Panel::draw(float scale, bool picking, void (*pick)(bool), void (*copied)()) {
+    drawPreviewList();
+    if (!opened.name.empty()) {
+        if (opened.texture.empty()) wrap("Neutral material");
+        else if (ImGui::Button("Copy file path")) {
+            ImGui::SetClipboardText(opened.texture.c_str());
             copied();
         }
+        if (!opened.bundled) {
+            if (!opened.texture.empty()) ImGui::SameLine();
+            if (ImGui::Button("Remove saved preview")) {
+                if (removePreview(paths, opened.name, saved, libraryError)) select(selected);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keeps the original OBJ and texture on disk.");
+        }
+        if (!previewError.empty()) {
+            wrap(previewError.c_str());
+            if (ImGui::Button("Retry loading")) {
+                const auto entry = opened;
+                openPreview(entry);
+            }
+        }
+        if (!previewLoaded) return;
+    } else {
+        ImGui::BeginDisabled(picking || full());
+        if (ImGui::Button("Import skin image...")) pick(false);
+        ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Remove from list")) {
-            entries.erase(entries.begin() + (selected - 1));
-            select(std::min(selected, entries.size()));
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keeps the original image on disk.");
-    }
+        ImGui::BeginDisabled(picking);
+        if (ImGui::Button("Open UV-mapped OBJ...")) pick(true);
+        ImGui::EndDisabled();
+        if (picking) wrap("Waiting for the file picker or loading your selection.");
+        if (full()) wrap("12 imported skins. Remove one to add another.");
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Mesh");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(-1);
-    const std::string ownMesh = meshFile.empty() ? "" : "Local / " + meshFile.filename().string();
-    const char *generic = "Generic / Arc caster";
-    if (ImGui::BeginCombo("##mesh-list", useImportedMesh ? ownMesh.c_str() : generic)) {
-        if (ImGui::Selectable(generic, !useImportedMesh)) {
-            useImportedMesh = false;
-            camera = {};
-            dirty = true;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Skin");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        const auto label = [&](size_t i) {
+            if (i == 0) return std::string("Sample / Circuit enamel");
+            return std::to_string(i) + " / " + entries[i - 1].file.filename().string();
+        };
+        if (ImGui::BeginCombo("##skin-list", label(selected).c_str())) {
+            for (size_t i = 0; i <= entries.size(); ++i) {
+                ImGui::PushID(int(i));
+                if (ImGui::Selectable(label(i).c_str(), i == selected)) select(i);
+                if (i && ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", entries[i - 1].file.c_str());
+                if (i == selected) ImGui::SetItemDefaultFocus();
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
         }
-        if (!ownMesh.empty() && ImGui::Selectable(ownMesh.c_str(), useImportedMesh)) {
-            useImportedMesh = true;
-            camera = {};
-            dirty = true;
+        if (selected) {
+            if (ImGui::Button("Copy file path")) {
+                ImGui::SetClipboardText(entries[selected - 1].file.c_str());
+                copied();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Remove from list")) {
+                entries.erase(entries.begin() + (selected - 1));
+                select(std::min(selected, entries.size()));
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keeps the original image on disk.");
         }
-        ImGui::EndCombo();
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Mesh");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        const std::string ownMesh = meshFile.empty() ? "" : "Local / " + meshFile.filename().string();
+        const char *generic = "Generic / Arc caster";
+        if (ImGui::BeginCombo("##mesh-list", useImportedMesh ? ownMesh.c_str() : generic)) {
+            if (ImGui::Selectable(generic, !useImportedMesh)) {
+                useImportedMesh = false;
+                camera = {};
+                dirty = true;
+            }
+            if (!ownMesh.empty() && ImGui::Selectable(ownMesh.c_str(), useImportedMesh)) {
+                useImportedMesh = true;
+                camera = {};
+                dirty = true;
+            }
+            ImGui::EndCombo();
+        }
+
+        drawSavePreview();
     }
 
     if (ImGui::RadioButton("3D preview", !flat)) flat = false;
@@ -219,8 +291,9 @@ void Panel::draw(float scale, bool picking, void (*pick)(bool), void (*copied)()
     const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
     const float room = ImGui::GetMainViewport()->Size.y - 490 * scale;
     const float height = std::clamp(std::min(width * .48f, room), 160 * scale, 350 * scale);
-    if (flat) drawFlat(width, height);
-    else drawOrbit(width, height, scale);
-    wrap("Imported skins and the local mesh stay in this session. Removing a skin keeps its original file.");
+    const Image &image = previewLoaded ? pairedImage : selected ? entries[selected - 1].image : sample;
+    const Mesh &mesh = previewLoaded ? pairedMesh : useImportedMesh ? importedMesh : builtin;
+    if (flat) drawFlat(image, width, height);
+    else drawOrbit(mesh, image, width, height, scale);
 }
 } // namespace skin

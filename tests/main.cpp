@@ -8,6 +8,7 @@ int main() {
     testSettings();
     testSky();
     testSkinPreview();
+    testSkinLibrary();
     testPacks();
     testLaunch();
     testTheme();

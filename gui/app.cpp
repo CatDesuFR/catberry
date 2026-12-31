@@ -2406,6 +2406,11 @@ void appInit(float scale) {
     io.FontDefault = io.Fonts->AddFontFromMemoryCompressedTTF(roboto_compressed_data, roboto_compressed_size, 17.f, &cfg);
     g_paths = findPaths(std::getenv("HOME"));
     readLocalSkies(g_paths, g_localSkies, g_localSkyError);
+    const char *skinBundle = std::getenv("CHABLIS_SKIN_BUNDLE");
+    const auto exeDir = platformExeDir();
+    const fs::path bundle = skinBundle && *skinBundle ? fs::path(skinBundle) :
+        exeDir.empty() ? fs::path{} : fs::path(exeDir) / "local-skins";
+    g_skins.loadLibrary(g_paths, bundle, skinBundle && *skinBundle);
     g_user = currentUser(g_paths);
     applyProfile(g_user);  // per-account settings + private unlock when signed in
     g_builds = listBuilds(g_paths);

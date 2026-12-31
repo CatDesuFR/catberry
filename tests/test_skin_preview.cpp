@@ -1,5 +1,6 @@
 #include "tests.h"
 #include "../src/skin_preview.h"
+#include "../src/skin_library.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,4 +83,50 @@ void testSkinPreview() {
     CHECK(skin::render(mesh, grid, front, false, 100, 100, pixels));
     CHECK(pixel(50, 40)[0] < 40 && pixel(50, 55)[0] == 255);
     CHECK(!skin::render(skin::Mesh(40000, near), grid, front, false, 640, 640, pixels));
+}
+
+void testSkinLibrary() {
+    TempDir tmp;
+    const Paths paths = findPaths(tmp.path());
+    const auto bundle = fs::path(tmp.path()) / "local-skins";
+    const auto source = bundle / "Example";
+    const auto obj = source / "model.obj";
+    const auto png = source / "texture.png";
+    const std::string triangle = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/1 2/1 3/1\n";
+    std::string error;
+    std::vector<skin::Preview> entries, reopened;
+    skin::Mesh mesh;
+    Image image;
+
+    CHECK(skin::readPreviews(paths, entries, error) && entries.empty());
+    CHECK(skin::readPreviewBundle(bundle, false, entries, error) && entries.empty());
+    CHECK(!skin::readPreviewBundle(bundle, true, entries, error) && !error.empty());
+    CHECK(writeFile(obj, triangle));
+    CHECK(skin::addPreview(paths, {"Neutral", obj, {}}, entries, error) && entries.size() == 1);
+    CHECK(skin::readPreviews(paths, reopened, error) && reopened.size() == 1);
+    if (reopened.size() != 1) return;
+    CHECK(reopened.front().name == "Neutral" && reopened.front().model == obj && reopened.front().texture.empty());
+    CHECK(skin::loadPreview(reopened.front(), mesh, image, error) && mesh.size() == 1 && image.w == 1);
+    CHECK(!skin::addPreview(paths, {"Neutral", obj, {}}, entries, error));
+    CHECK(!skin::addPreview(paths, {"##", obj, {}}, entries, error));
+    CHECK(writeFile(png, "invalid image"));
+    CHECK(!skin::addPreview(paths, {"Wrong image", obj, png}, entries, error) && error.find("texture") != std::string::npos);
+    CHECK(skin::readPreviewBundle(bundle, true, entries, error) && entries.size() == 1);
+    if (entries.size() != 1) return;
+    CHECK(entries.front().bundled && entries.front().texture == png);
+    CHECK(!skin::loadPreview(entries.front(), mesh, image, error) && error.find("texture") != std::string::npos);
+    CHECK(removeRegularFile(png));
+    fs::create_symlink(obj, png);
+    CHECK(skin::readPreviewBundle(bundle, true, entries, error) && entries.size() == 1);
+    CHECK(!skin::loadPreview(entries.front(), mesh, image, error) && error.find("regular file") != std::string::npos);
+    CHECK(removeRegularFile(obj));
+    CHECK(!skin::loadPreview(reopened.front(), mesh, image, error) && error.find("OBJ") != std::string::npos);
+    CHECK(skin::removePreview(paths, "Neutral", entries, error) && entries.empty());
+    CHECK(skin::readPreviews(paths, reopened, error) && reopened.empty());
+    const auto file = paths.data / "skin-library.json";
+    CHECK(writeFile(file, "[[[[[[[]]]]]]]"));
+    CHECK(!skin::readPreviews(paths, reopened, error));
+    CHECK(writeFile(obj, triangle));
+    CHECK(!skin::addPreview(paths, {"Still malformed", obj, {}}, entries, error));
+    CHECK(slurp(file) == "[[[[[[[]]]]]]]");
 }

@@ -16,7 +16,7 @@ Chablis opens directly to Launcher settings. Use the sidebar to switch pages. Th
 - **Textures → Sober overlay: Custom textures:** use **Replace...** beside a supported cursor or UI texture to choose your own PNG. The replacement uses Sober's asset overlay and survives Roblox updates. Use **Reset** to restore the original.
 - **Sounds:** preview built-in effects or add a sound reference to My Build. Link an optional Studio place by its Place ID. For in-game audio, follow the Studio instructions below. In **My sounds**, import WAV, MP3 or FLAC audio you own, then use **Preview** to listen. Chablis keeps its own copy across restarts. Each file can be up to 20 MiB and two minutes, in mono or stereo at up to 192 kHz. **Remove copy** deletes only the library copy. The library stays on this device and is excluded from share strings.
 - **Textures (both editions):** preview the bundled CC0 wall and floor textures and copy their JPG paths for Studio. The **Roblox Avatar Editor** card opens Roblox in your browser to change your avatar's skin tone and clothing. Roblox handles sign-in and saves avatar changes.
-- **Skins (both editions):** orbit a generic weapon or an imported UV-mapped OBJ, switch between local skin images, and copy an image path for Studio.
+- **Skins (both editions):** orbit a generic weapon or a local UV-mapped OBJ, save named mesh and texture pairs, and browse local preview bundles.
 - **Launcher → Stop and restore:** close Roblox, then review and restore the sky, textures and Sober settings Chablis changed. The saved build slots are available to use again.
 - **Restore all assets:** close Roblox, then use **Mods → Restore All Assets** or `chablis restore-assets`. This restores the sky and textures Chablis changed and clears the saved sky choice so Chablis won't reapply it on the next launch.
 - **FastFlags:** graphics settings in plain words (texture quality, grass, antialiasing...) grouped like Bloxstrap/Fishstrap, plus presets. Type or paste raw flags, and save and load sets by name. Flags people use to cheat are refused.
@@ -66,11 +66,26 @@ The module checks `game.PlaceId` and plays the matching cue through `SoundServic
 
 In **Textures → Studio textures**, preview the concrete floor and wall and use **Copy JPG path** to find each image for upload. Use the resulting image asset on a part face with a **Texture**, and adjust its tiling to fit the floor or wall.
 
-In **Skins**, use **Import skin image...** to add up to 12 local PNG or JPEG images and switch between them in the **Skin** list. Images can be up to 60 MiB and 4096 pixels per side. The preview resizes larger images to a maximum side of 1536 pixels and displays opaque RGB. **Remove from list** keeps the original file. The list and the imported mesh last for the current Chablis session.
+In **Skins → Quick preview**, use **Open UV-mapped OBJ...** to choose a model and **Import skin image...** to add up to 12 local PNG or JPEG images for the session. Pick the matching image in **Skin**, then choose **Save named preview...**. Choose **Use neutral material** for a plain preview with no texture. Find saved entries in **Preview** after restarting either edition.
+
+Chablis saves up to 32 names and source paths in `~/.local/share/catberry/chablis/skin-library.json`. Both editions share that list on the same machine. Keep the source files in place. If one moves or becomes unreadable, the entry reports which source failed. Restore it and click **Retry loading**, or save a new entry using the new path. **Remove saved preview** keeps the source files. Images can be up to 60 MiB and 4096 pixels per side. Chablis resizes them to a maximum side of 1536 pixels for preview and displays opaque RGB.
 
 Drag the model to orbit, scroll or use the zoom buttons, and choose **Reset view** to return to the original angle and zoom. Switch off **Lighting** to inspect the texture colors, or use **Flat image** to see the image on its own. The Arc caster and Circuit enamel sample are original generic assets. For an accurate RIVALS preview, open a matching UV-mapped OBJ and explicitly select its texture. Use assets you own or have a license to use. OBJ imports support one active local mesh, up to 8 MiB and 40,000 triangles after triangulation. Chablis uses the OBJ's face UVs, tiles UVs outside the unit square, and ignores material libraries and referenced files.
 
 Use **Copy file path** when importing your selected image into an experience you can edit in Studio. Set the weapon MeshPart's `TextureID` or its `SurfaceAppearance.ColorMap`, as appropriate. Equipping skins in RIVALS happens in RIVALS. [Roblox Studio asset import guide](https://create.roblox.com/docs/projects/assets/asset-manager)
+
+### Local preview bundles
+
+Both editions can preload a folder named `local-skins` next to the executable. To use a different local folder, set `CHABLIS_SKIN_BUNDLE` to its path before starting Chablis. Restart to pick up folder or filename changes. Use each immediate subfolder name as the display name and put these files inside.
+
+- `model.obj`, a UV-mapped mesh.
+- Optionally one of `texture.png`, `texture.jpg`, or `texture.jpeg`. Omit the texture for a neutral material.
+
+The bundle lists up to 32 previews as **Local bundle** entries. Use regular files and directories for entries. Chablis reads a pair when you select it and uses the same limits as Quick preview. Bundle previews are local visual references. The public distribution includes Arc caster and Circuit enamel as the Skins examples.
+
+### What to request from community creators
+
+Ask for a UV-mapped OBJ, its matching PNG or JPEG color texture, the preview name, and the credit the creator wants shown. Ask whether the model and texture are both theirs to share and get written permission for the intended use. For public inclusion in Chablis, request terms that explicitly allow redistribution of both files with the app and clarify any attribution or modification requirements. Request the source files and permission directly. Keep private posts private.
 
 ## Build
 
