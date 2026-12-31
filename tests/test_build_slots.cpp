@@ -5,10 +5,12 @@
 #include "../src/sky.h"
 #include "../gui/audio.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 void testBuildSlots() {
     std::string error;
@@ -31,11 +33,14 @@ void testBuildSlots() {
         b.game = std::string(65, 'x');
         std::string id3;
         CHECK(!saveBuild(p, id3, b, "", error));                // over 64 bytes rejected
+        b.game = std::string(64, 'y');
+        std::string id4;
+        CHECK(saveBuild(p, id4, b, "", error) && readBuild(p, id4, r, error) && r.game.size() == 64);  // exactly 64 accepted
         BuildSlot dup;
         dup.name = "Dup";
         std::string ia, ib;
         CHECK(saveBuild(p, ia, dup, "", error) && saveBuild(p, ib, dup, "", error) && ia != ib);
-        CHECK(listBuilds(p).size() == 4);                       // Morning, id2, ia, ib
+        CHECK(listBuilds(p).size() == 5);                       // Morning, id2, id4, ia, ib
     }
 
     // Hard cap of 100; delete frees a slot.
@@ -65,18 +70,26 @@ void testBuildSlots() {
         TempDir tmp;
         const fs::path root(tmp.path());
         const Paths p = findPaths(root);
-        BuildSlot b;
+        BuildSlot b, b2;
         b.name = "Legacy";
-        std::string id;
-        CHECK(saveBuild(p, id, b, "", error));
+        b2.name = "Legacy2";
+        std::string id, id2;
+        CHECK(saveBuild(p, id, b, "", error) && saveBuild(p, id2, b2, "", error));
         const auto src = p.data / "builds" / (id + ".build");
+        const auto src2 = p.data / "builds" / (id2 + ".build");
         std::error_code ec;
         CHECK(fs::copy_file(src, p.data / "builds/slot-1.build", ec) && !ec);
-        CHECK(fs::remove(src));
-        CHECK(writeFile(p.data / "builds/slot-2.build", "CHABLIS-BUILD-1\n{bad"));
+        CHECK(fs::copy_file(src2, p.data / "builds/slot-3.build", ec) && !ec);
+        CHECK(fs::remove(src) && fs::remove(src2));
+        CHECK(writeFile(p.data / "builds/slot-2.build", "CHABLIS-BUILD-1\n{bad"));   // corrupt legacy
         auto metas = listBuilds(p);
-        CHECK(metas.size() == 1 && metas[0].name == "Legacy");
-        CHECK(!fs::exists(p.data / "builds/slot-1.build"));               // renamed to an id
+        std::vector<std::string> names;
+        for (auto &m : metas) names.push_back(m.name);
+        CHECK(metas.size() == 2);                                        // both valid ones migrate
+        CHECK(std::find(names.begin(), names.end(), "Legacy") != names.end());
+        CHECK(std::find(names.begin(), names.end(), "Legacy2") != names.end());
+        CHECK(!fs::exists(p.data / "builds/slot-1.build") && !fs::exists(p.data / "builds/slot-3.build"));
+        CHECK(fs::exists(p.data / "builds/slot-2.build"));               // corrupt one left in place
 
         BuildSlot r;
         const std::string bad = "0123456789ab";
@@ -84,6 +97,28 @@ void testBuildSlots() {
         CHECK(!readBuild(p, bad, r, error) && !error.empty());            // corrupt body
         CHECK(!readBuild(p, "nothexvalue!", r, error));                   // bad id form
         CHECK(!readBuild(p, "deadbeef0000", r, error) && error.empty());  // missing
+    }
+
+    // The list order is stable: editing a build does not move it.
+    {
+        TempDir tmp;
+        const fs::path root(tmp.path());
+        const Paths p = findPaths(root);
+        BuildSlot a, b, c;
+        a.name = "A";
+        b.name = "B";
+        c.name = "C";
+        std::string ia, ib, ic;
+        CHECK(saveBuild(p, ia, a, "", error) && saveBuild(p, ib, b, "", error) && saveBuild(p, ic, c, "", error));
+        std::vector<std::string> before;
+        for (auto &m : listBuilds(p)) before.push_back(m.id);
+        usleep(20000);                                   // guarantee a later mtime for the edited file
+        b.name = "B edited";
+        CHECK(saveBuild(p, ib, b, "", error));           // update in place
+        std::vector<std::string> after;
+        for (auto &m : listBuilds(p)) after.push_back(m.id);
+        CHECK(before == after);                          // the edit did not reorder the list
+
     }
 
     // Overlay capture/apply through a saved build is unchanged (the legit path).

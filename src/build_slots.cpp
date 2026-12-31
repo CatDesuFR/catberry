@@ -106,19 +106,17 @@ int buildCount(const Paths &paths) {
 
 std::vector<BuildMeta> listBuilds(const Paths &paths) {
     migrateLegacy(paths);
-    std::vector<std::pair<fs::file_time_type, fs::path>> files;
+    std::vector<fs::path> files;
     std::error_code ec;
     const auto dir = buildsDir(paths);
     if (fs::is_directory(fs::symlink_status(dir, ec)))
         for (const auto &entry : fs::directory_iterator(dir, ec)) {
             if (entry.path().extension() != ".build" || !validId(entry.path().stem().string())) continue;
-            files.emplace_back(fs::last_write_time(entry.path(), ec), entry.path());
+            files.push_back(entry.path());
         }
-    std::sort(files.begin(), files.end(), [](const auto &a, const auto &b) {
-        return a.first != b.first ? a.first < b.first : a.second < b.second;
-    });
+    std::sort(files.begin(), files.end());   // by id: a stable order an edit never reshuffles
     std::vector<BuildMeta> out;
-    for (const auto &[time, file] : files) {
+    for (const auto &file : files) {
         BuildSlot meta;
         if (readMeta(file, meta)) out.push_back({file.stem().string(), meta.name, meta.game});
     }

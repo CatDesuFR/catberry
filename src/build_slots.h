@@ -23,7 +23,7 @@ struct BuildMeta {
     std::string game;
 };
 
-// Lists saved builds, oldest first, migrating any legacy slot files once.
+// Lists saved builds in a stable order (by id), migrating any legacy slot files once.
 std::vector<BuildMeta> listBuilds(const Paths &paths);
 
 // Reads one build by id. A missing build returns false with an empty error;
