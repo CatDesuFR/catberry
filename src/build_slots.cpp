@@ -5,26 +5,48 @@
 
 #include <algorithm>
 #include <fstream>
-#include <cerrno>
-#include <sys/stat.h>
+#include <random>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 constexpr std::string_view kMagic = "CHABLIS-BUILD-1\n";
 constexpr size_t kHeaderLimit = 4096;
 
-fs::path slotPath(const Paths &paths, int slot) {
-    if (slot < 0 || slot >= kBuildSlots) return {};
-    return paths.data / "builds" / ("slot-" + std::to_string(slot + 1) + ".build");
+fs::path buildsDir(const Paths &p) { return p.data / "builds"; }
+
+// Ids are exactly 12 lowercase hex chars so a build file name can never escape
+// the builds folder.
+bool validId(const std::string &id) {
+    return id.size() == 12 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    });
+}
+
+std::string genId() {
+    static const char hex[] = "0123456789abcdef";
+    std::random_device rd;
+    std::string id(12, '0');
+    for (auto &c : id) c = hex[rd() & 0xF];
+    return id;
+}
+
+fs::path buildPath(const Paths &paths, const std::string &id) {
+    if (!validId(id)) return {};
+    return buildsDir(paths) / (id + ".build");
+}
+
+bool printable(const std::string &s) {
+    return std::all_of(s.begin(), s.end(), [](unsigned char ch) { return ch >= 32 && ch != 127; });
 }
 
 bool validBuild(const BuildSlot &build) {
-    auto plain = [](unsigned char ch) { return ch >= 32 && ch != 127; };
     return !build.name.empty() && build.name.size() <= 80 &&
-        build.name.find_first_not_of(' ') != std::string::npos &&
-        std::all_of(build.name.begin(), build.name.end(), plain) &&
-        build.sound.size() <= 300 && build.placeId.size() <= 20 &&
-        std::all_of(build.sound.begin(), build.sound.end(), plain) &&
+        build.name.find_first_not_of(' ') != std::string::npos && printable(build.name) &&
+        build.sound.size() <= 300 && printable(build.sound) &&
+        build.game.size() <= 64 && printable(build.game) &&
+        build.placeId.size() <= 20 &&
         std::all_of(build.placeId.begin(), build.placeId.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
 }
 
@@ -36,26 +58,77 @@ bool parseHeader(const std::string &line, BuildSlot &build) {
     build.name = fields["name"].get<std::string>();
     build.sound = fields["sound"].get<std::string>();
     build.placeId = fields["place"].get<std::string>();
+    build.game = (fields.contains("game") && fields["game"].is_string()) ? fields["game"].get<std::string>() : "";
     return validBuild(build);
+}
+
+// Reads just the header (name/game); the embedded preset can be large.
+bool readMeta(const fs::path &file, BuildSlot &meta) {
+    std::error_code ec;
+    if (!fs::is_regular_file(fs::symlink_status(file, ec))) return false;
+    std::ifstream input(file, std::ios::binary);
+    char header[kHeaderLimit] = {};
+    return input.getline(header, sizeof header) && std::string(header) + "\n" == kMagic &&
+           input.getline(header, sizeof header) && parseHeader(header, meta);
+}
+
+// Rename any readable legacy slot-*.build to a fresh id file. Corrupt legacy
+// files are left in place and ignored.
+void migrateLegacy(const Paths &paths) {
+    std::error_code ec;
+    const auto dir = buildsDir(paths);
+    if (!fs::is_directory(fs::symlink_status(dir, ec))) return;
+    std::vector<fs::path> legacy;
+    for (const auto &entry : fs::directory_iterator(dir, ec)) {
+        const auto name = entry.path().filename().string();
+        if (name.rfind("slot-", 0) == 0 && entry.path().extension() == ".build") legacy.push_back(entry.path());
+    }
+    std::sort(legacy.begin(), legacy.end());
+    for (const auto &old : legacy) {
+        BuildSlot meta;
+        if (!readMeta(old, meta)) continue;
+        fs::path dest;
+        do { dest = buildPath(paths, genId()); } while (fs::exists(dest));
+        fs::rename(old, dest, ec);
+    }
+}
+
+int buildCount(const Paths &paths) {
+    std::error_code ec;
+    const auto dir = buildsDir(paths);
+    int n = 0;
+    if (!fs::is_directory(fs::symlink_status(dir, ec))) return 0;
+    for (const auto &entry : fs::directory_iterator(dir, ec))
+        if (entry.path().extension() == ".build" && validId(entry.path().stem().string())) ++n;
+    return n;
 }
 } // namespace
 
-std::string buildSlotName(const Paths &paths, int slot) {
-    const auto file = slotPath(paths, slot);
-    // Look at the metadata only. The embedded preset can be large.
+std::vector<BuildMeta> listBuilds(const Paths &paths) {
+    migrateLegacy(paths);
+    std::vector<std::pair<fs::file_time_type, fs::path>> files;
     std::error_code ec;
-    if (!fs::is_regular_file(fs::symlink_status(file, ec))) return {};
-    std::ifstream input(file, std::ios::binary);
-    char header[kHeaderLimit] = {};
-    BuildSlot build;
-    if (input.getline(header, sizeof header) && std::string(header) + "\n" == kMagic &&
-        input.getline(header, sizeof header) && parseHeader(header, build)) return build.name;
-    return {};
+    const auto dir = buildsDir(paths);
+    if (fs::is_directory(fs::symlink_status(dir, ec)))
+        for (const auto &entry : fs::directory_iterator(dir, ec)) {
+            if (entry.path().extension() != ".build" || !validId(entry.path().stem().string())) continue;
+            files.emplace_back(fs::last_write_time(entry.path(), ec), entry.path());
+        }
+    std::sort(files.begin(), files.end(), [](const auto &a, const auto &b) {
+        return a.first != b.first ? a.first < b.first : a.second < b.second;
+    });
+    std::vector<BuildMeta> out;
+    for (const auto &[time, file] : files) {
+        BuildSlot meta;
+        if (readMeta(file, meta)) out.push_back({file.stem().string(), meta.name, meta.game});
+    }
+    return out;
 }
 
-bool readBuildSlot(const Paths &paths, int slot, BuildSlot &build, std::string &error) {
+bool readBuild(const Paths &paths, const std::string &id, BuildSlot &build, std::string &error) {
     error.clear();
-    const auto file = slotPath(paths, slot);
+    const auto file = buildPath(paths, id);
+    if (file.empty()) return false;
     std::error_code ec;
     auto status = fs::symlink_status(file, ec);
     if (status.type() == fs::file_type::not_found) return false;
@@ -65,34 +138,57 @@ bool readBuildSlot(const Paths &paths, int slot, BuildSlot &build, std::string &
         bytes.compare(0, kMagic.size(), kMagic) != 0) return false;
     const auto end = bytes.find('\n', kMagic.size());
     BuildSlot next;
-    if (end >= kHeaderLimit || !parseHeader(bytes.substr(kMagic.size(), end - kMagic.size()), next)) return false;
+    if (end == std::string::npos || end >= kHeaderLimit ||
+        !parseHeader(bytes.substr(kMagic.size(), end - kMagic.size()), next)) return false;
     if (!next.look.decode(std::string_view(bytes).substr(end + 1), error, true)) return false;
     build = std::move(next);
+    error.clear();
     return true;
 }
 
-bool saveBuildSlot(const Paths &paths, int slot, const BuildSlot &build,
-                   const std::string &sky, std::string &error) {
-    const auto file = slotPath(paths, slot);
-    if (file.empty() || !validBuild(build)) {
+bool saveBuild(const Paths &paths, std::string &id, const BuildSlot &build,
+               const std::string &sky, std::string &error) {
+    if (!validBuild(build)) {
         error = "Enter a build name with 1 to 80 bytes of text.";
+        return false;
+    }
+    const bool creating = id.empty();
+    if (!creating && !validId(id)) {
+        error = "That build id isn't valid.";
         return false;
     }
     OverlayLock lock(paths, error);
     if (!lock) return false;
-    const auto folder = file.parent_path();
     std::error_code ec;
-    if ((mkdir(folder.c_str(), 0700) != 0 && errno != EEXIST) ||
-        !fs::is_directory(fs::symlink_status(folder, ec))) {
-        error = "Couldn't create the local build folder.";
-        return false;
+    fs::create_directories(buildsDir(paths), ec);
+    if (creating) {
+        if (buildCount(paths) >= kMaxBuilds) {
+            error = "You can keep at most 100 builds. Delete one first.";
+            return false;
+        }
+        do { id = genId(); } while (fs::exists(buildPath(paths, id)));
     }
+    const auto file = buildPath(paths, id);
     std::string look;
     if (!UniversalPreset::capture(paths, sky, look, error, true)) return false;
-    nlohmann::json fields = {{"name", build.name}, {"sound", build.sound}, {"place", build.placeId}};
-    std::string bytes = std::string(kMagic) + fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
-    bytes += look;
+    nlohmann::json fields = {{"name", build.name}, {"sound", build.sound},
+                             {"place", build.placeId}, {"game", build.game}};
+    std::string bytes = std::string(kMagic) +
+        fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n" + look;
     if (writeFile(file, bytes)) return true;
-    error = "Couldn't save the build slot.";
+    error = "Couldn't save the build.";
+    return false;
+}
+
+bool deleteBuild(const Paths &paths, const std::string &id, std::string &error) {
+    error.clear();
+    const auto file = buildPath(paths, id);
+    if (file.empty()) {
+        error = "That build id isn't valid.";
+        return false;
+    }
+    std::error_code ec;
+    if (fs::remove(file, ec)) return true;
+    error = ec ? "Couldn't delete the build." : "";
     return false;
 }

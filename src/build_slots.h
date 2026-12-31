@@ -2,17 +2,38 @@
 
 #include "preset.h"
 
-inline constexpr int kBuildSlots = 5;
+#include <string>
+#include <vector>
+
+// A saved build can hold at most this many entries on this device.
+inline constexpr int kMaxBuilds = 100;
 
 struct BuildSlot {
     std::string name;
     std::string sound;   // Built-in ID or a local sound library filename.
     std::string placeId; // Optional Studio profile, for reference only.
+    std::string game;    // Free-form classification label; may be empty.
     UniversalPreset look;
 };
 
-// Missing slots return false with an empty error.
-bool readBuildSlot(const Paths &paths, int slot, BuildSlot &build, std::string &error);
-bool saveBuildSlot(const Paths &paths, int slot, const BuildSlot &build,
-                   const std::string &sky, std::string &error);
-std::string buildSlotName(const Paths &paths, int slot);
+// Lightweight entry for the builds list (header only, no preset payload).
+struct BuildMeta {
+    std::string id;
+    std::string name;
+    std::string game;
+};
+
+// Lists saved builds, oldest first, migrating any legacy slot files once.
+std::vector<BuildMeta> listBuilds(const Paths &paths);
+
+// Reads one build by id. A missing build returns false with an empty error;
+// an unreadable one returns false with a message.
+bool readBuild(const Paths &paths, const std::string &id, BuildSlot &build, std::string &error);
+
+// Saves a build. An empty id creates a new build (and is filled in; fails past
+// kMaxBuilds); a set id updates that build in place.
+bool saveBuild(const Paths &paths, std::string &id, const BuildSlot &build,
+               const std::string &sky, std::string &error);
+
+// Deletes one build by id.
+bool deleteBuild(const Paths &paths, const std::string &id, std::string &error);
