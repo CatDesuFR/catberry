@@ -3,9 +3,14 @@
 #include <functional>
 #include <string>
 #include <vector>
-struct AssetTarget { std::string id, title, about, apkPath; };
+struct AssetTarget { std::string id, title, about, apkPath, game; };
 std::vector<AssetTarget> replaceableAssets();
 const AssetTarget *findAsset(const std::string &id);
+// Whether an asset belongs in a build classified for `game`: a universal asset
+// (empty game) matches every build; a tagged asset matches only its own game.
+bool inGame(const AssetTarget &target, const std::string &game);
+// The replaceable assets that belong in a build classified for `game`.
+std::vector<AssetTarget> assetsForGame(const std::string &game);
 struct AssetReplacement { std::string apkPath, source; };
 std::vector<AssetReplacement> loadReplacements(const Paths &paths);
 bool replaceAsset(const Paths &paths, const std::string &apkPath, const fs::path &source, std::string &error);

@@ -17,6 +17,15 @@ void testAssets() {
     }
     CHECK(!findAsset("nope"));
 
+    // Game classification: built-ins are universal (shown for every build's game).
+    for (auto &t : replaceableAssets()) CHECK(t.game.empty());
+    CHECK(assetsForGame("RIVALS").size() == replaceableAssets().size());
+    CHECK(assetsForGame("").size() == replaceableAssets().size());
+    const AssetTarget tagged{"x", "X", "about", "content/x.png", "RIVALS"};
+    CHECK(inGame(tagged, "RIVALS") && !inGame(tagged, "Other") && !inGame(tagged, ""));
+    const AssetTarget universal{"u", "U", "about", "content/u.png", ""};
+    CHECK(inGame(universal, "RIVALS") && inGame(universal, "") && inGame(universal, "anything"));
+
     TempDir tmp;
     Paths p;
     p.data = fs::path(tmp.path()) / "data";

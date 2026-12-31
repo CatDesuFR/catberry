@@ -82,6 +82,17 @@ const AssetTarget *findAsset(const std::string &id) {
     return nullptr;
 }
 
+bool inGame(const AssetTarget &target, const std::string &game) {
+    return target.game.empty() || target.game == game;
+}
+
+std::vector<AssetTarget> assetsForGame(const std::string &game) {
+    std::vector<AssetTarget> out;
+    for (auto &t : replaceableAssets())
+        if (inGame(t, game)) out.push_back(t);
+    return out;
+}
+
 bool loadReplacements(const Paths &paths, std::vector<AssetReplacement> &out, std::string &error) {
     out.clear();
     json state;
