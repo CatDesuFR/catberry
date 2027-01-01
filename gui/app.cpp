@@ -189,6 +189,7 @@ SkyPreview g_preview;
 std::string g_librarySky;
 std::vector<LocalSky> g_localSkies;
 std::string g_localSkyError;
+char g_skySearch[64] = {};
 ImTextureID g_previewTexture = 0;
 fs::path g_textureFolder, g_selectedTexture;
 std::vector<fs::path> g_bundledTextures, g_chosenTextures;
@@ -910,7 +911,10 @@ void skyTile(const std::string &sky, const std::string &title, float w,
     }
     if (chosen || hot) d->AddRect(at, to, chosen ? col(g_theme.accent) : col(g_theme.muted, .6f), r, 0, px(chosen ? 3 : 2));
     ImGui::PushStyleColor(ImGuiCol_Text, rgba(chosen ? g_theme.text : g_theme.muted));
-    ImGui::TextUnformatted((title + (g_edit.sky == sky ? "  (in build)" : "")).c_str());
+    std::string suffix;
+    if (g_saved.sky == sky) suffix += "  (active)";
+    if (g_edit.sky == sky && g_edit.sky != g_saved.sky) suffix += "  (in build)";
+    ImGui::TextUnformatted((title + suffix).c_str());
     ImGui::PopStyleColor();
     ImGui::EndGroup();
     ImGui::PopID();
@@ -1047,11 +1051,21 @@ void pageMods() {
     if ((g_edit.sky.rfind("folder:", 0) == 0 || g_edit.sky.rfind("image:", 0) == 0) &&
         std::none_of(tiles.begin(), tiles.end(), [](const auto &tile) { return tile.first == g_edit.sky; }))
         tiles.push_back({g_edit.sky, "Current custom sky"});
-    float gap = ImGui::GetStyle().ItemSpacing.x, w = std::floor((ImGui::GetContentRegionAvail().x - gap * 3) / 4);
-    for (size_t i = 0; i < tiles.size(); i++) {
-        if (i % 4) ImGui::SameLine();
-        skyTile(tiles[i].first, tiles[i].second, w, true);
+    if (tiles.size() > 8) {
+        ImGui::SetNextItemWidth(px(240));
+        ImGui::InputTextWithHint("##sky-search", "Search skies", g_skySearch, sizeof g_skySearch);
     }
+    auto lowSky = [](std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return s; };
+    const std::string wantSky = lowSky(g_skySearch);
+    std::vector<std::pair<std::string, std::string>> shownTiles;
+    for (auto &t : tiles)
+        if (wantSky.empty() || lowSky(t.second).find(wantSky) != std::string::npos) shownTiles.push_back(t);
+    float gap = ImGui::GetStyle().ItemSpacing.x, w = std::floor((ImGui::GetContentRegionAvail().x - gap * 3) / 4);
+    for (size_t i = 0; i < shownTiles.size(); i++) {
+        if (i % 4) ImGui::SameLine();
+        skyTile(shownTiles[i].first, shownTiles[i].second, w, true);
+    }
+    if (shownTiles.empty()) muted("No skies match.");
     if (ImGui::Button("Add selected sky to My Build")) {
         g_edit.sky = g_librarySky;
         toast("Added " + skyTitle(g_edit.sky) + " to My Build.");
