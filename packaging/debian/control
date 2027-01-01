@@ -2,9 +2,9 @@ Package: catberry-olive
 Version: @VERSION@
 Architecture: amd64
 Maintainer: Catberry maintainers
-Depends: bash, coreutils, catberry
+Depends: @SHLIBS@, bash, catberry
 Suggests: git, rustup, clang, lld, python3
 Homepage: https://github.com/CatDesuFR/catberry/tree/olive
 Description: Olive, a launcher for LarpCity
- The catberry olive command, and the source changes and script that build
- Olive into your own LarpCity folder. The game is not included.
+ The catberry olive command, and the programs it puts into your own LarpCity
+ 1.4.3 folder. The game and LarpCity's other files are not included.

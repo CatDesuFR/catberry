@@ -12,8 +12,8 @@ source=${OLIVE_SOURCE:-https://git.larpcity.xyz/larpcity/larp}
 commit=64c1b7decf1714ea38e218eb5403bf66fe5b07bf
 work=${OLIVE_WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/catberry/olive}
 
-[[ $# -eq 1 && -f $1/bin/larp.exe && -d $1/linux ]] || { echo "usage: build.sh <Larp folder of LarpCity 1.4.3 for Linux>" >&2; exit 2; }
-larp=$(cd "$1" && pwd)
+[[ ${OLIVE_ONLY_SOURCE:-0} == 1 || ( $# -eq 1 && -f $1/bin/larp.exe && -d $1/linux ) ]] || { echo "usage: build.sh <Larp folder of LarpCity 1.4.3 for Linux>" >&2; exit 2; }
+larp=$(cd "${1:-.}" && pwd)
 if [[ ! -d $work/src/.git ]]; then
   mkdir -p "$work"
   git clone --quiet "$source" "$work/src"

@@ -6,11 +6,16 @@ pkgdesc='Olive: a launcher for LarpCity with skies, sounds, mods, saves and them
 arch=('x86_64')
 url='https://github.com/CatDesuFR/catberry/tree/olive'
 license=('GPL-3.0-or-later')
-depends=('bash' 'coreutils' 'catberry')
+depends=('gcc-libs' 'bash' 'catberry')
 optdepends=('git: build Olive' 'rustup: build Olive' 'clang: build Olive' 'lld: build Olive'
             'python: build Olive' 'directx-shader-compiler: build Olive')
-options=('!debug')
+options=('!debug' '!strip')
 source=()
+
+build() {
+    cd "$startdir/../.."
+    make catberry-olive CXXFLAGS="$CXXFLAGS" LDFLAGS="$LDFLAGS"
+}
 
 package() {
     cd "$startdir/../.."

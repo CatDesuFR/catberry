@@ -1818,6 +1818,19 @@ index 80f26a2..d6f66b9 100644
  pub mod discord;
  pub mod disk;
  pub mod download;
+diff --git a/apps/launcher/src/core/preflight.rs b/apps/launcher/src/core/preflight.rs
+index a16851c..1cbf8a6 100644
+--- a/apps/launcher/src/core/preflight.rs
++++ b/apps/launcher/src/core/preflight.rs
+@@ -86,7 +86,7 @@ mod windows {
+         ) -> i32;
+     }
+ 
+-    #[link(name = "PowrProf")]
++    #[link(name = "powrprof")]
+     unsafe extern "system" {
+         #[link_name = "PowerGetActiveScheme"]
+         fn power_get_active_scheme(
 diff --git a/apps/launcher/src/core/settings_schema.rs b/apps/launcher/src/core/settings_schema.rs
 index d5c0729..1fd72dd 100644
 --- a/apps/launcher/src/core/settings_schema.rs

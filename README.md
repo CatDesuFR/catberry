@@ -1,6 +1,6 @@
 # Olive
 
-A launcher for [LarpCity](https://git.larpcity.xyz/larpcity/larp) on Linux, added to catberry. It replaces LarpCity's own launcher and adds to its program.
+A launcher for [LarpCity](https://git.larpcity.xyz/larpcity/larp) for Linux and Windows, added to catberry. It replaces LarpCity's own launcher and adds to its program.
 
 - **Skies:** your own six pictures, a zip with six (also one made for Roblox), or one panorama.
 - **Sounds:** your own effects in place of the game's.
@@ -16,16 +16,21 @@ The game is not included, and neither are LarpCity's files. You need your own co
 ## Install
 1. `catberry login NAME` (new here? `catberry register NAME`), then `catberry activate KEY` with the key you were given.
 2. `catberry install olive`, or press Install in the Catberry window.
-3. Unpack LarpCity 1.4.3 for Linux from its releases page.
-4. `catberry olive build /path/to/Larp` builds Olive into it. It says which programs it needs.
+3. Unpack LarpCity 1.4.3 (the FULL zip for your system) from its releases page.
+4. `catberry olive setup /path/to/Larp` puts Olive into it. Nothing has to be compiled.
 5. `catberry olive run`
+
+There are packages for Arch, Fedora, Debian 13, Ubuntu 26.04 and Windows 10/11. **The Windows version has been started under Wine only, not yet on a real Windows PC.**
+
+To compile it yourself on Linux: `catberry olive build /path/to/Larp`. It says which programs it needs.
 
 Installing an official LarpCity version over that folder takes Olive out again. The two replaced programs are kept as `*.original`.
 
 ## Files
 - `olive.patch`: all changes to LarpCity at commit `64c1b7decf17` (v1.4.3)
 - `build.sh`: fetches the source, adds the patch and builds
-- `catberry-olive`: the command, tested by `make test`
+- `olive.cpp`: the command, tested by `make test`
+- `packaging/files.sh`: builds the ready-made programs in the packages
 
 Making mods and themes: `sdk/README.md` and `sdk/THEMES.md` in the Larp folder.
 
