@@ -28,7 +28,7 @@ echo "== launcher for Linux"
 mkdir -p "$work/launcher-linux"
 podman run --rm -v "$src:$src:ro" -v "$rustup_home:$rustup_home:ro" -v "$cargo_home:$cargo_home" -v "$work/launcher-linux:/target" \
   -w "$src/apps/launcher" -e CARGO_HOME -e RUSTUP_HOME -e LARP_BUILD -e LARP_COMMIT -e RUSTFLAGS="$remap" -e CARGO_TARGET_DIR=/target \
-  docker.io/library/debian:13 bash -c "apt-get update -qq && apt-get install -y -qq gcc libc6-dev pkg-config > /dev/null && PATH=$toolchain:\$PATH cargo build --locked --release"
+  docker.io/library/debian:13 bash -c "for try in 1 2 3; do apt-get update -qq && apt-get install -y -qq gcc libc6-dev pkg-config > /dev/null && break; sleep 5; done; PATH=$toolchain:\$PATH cargo build --locked --release"
 
 for system in linux windows; do
   rm -rf "${out:?}/$system"

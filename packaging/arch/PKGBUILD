@@ -1,6 +1,6 @@
 # cd packaging/arch && makepkg -si
 pkgname=catberry-olive
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='Olive: a launcher for LarpCity with skies, sounds, mods, saves and themes'
 arch=('x86_64')
