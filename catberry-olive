@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# catberry olive: opens Olive, the launcher for LarpCity, from your Larp folder.
+set -euo pipefail
+version=0.1.0
+config=${XDG_CONFIG_HOME:-$HOME/.config}/catberry/olive.conf
+
+usage() {
+  cat <<'EOF'
+Usage:
+  catberry olive run          open Olive
+  catberry olive use FOLDER   say where the Larp folder with Olive is
+  catberry olive folder       print that folder
+  catberry olive -v           print the version
+
+Neither the game nor LarpCity's files come with catberry. README.md says how to build Olive.
+EOF
+}
+fail() { echo "olive: $*" >&2; exit 1; }
+is_olive() { [[ -x $1/larpcity-launcher && -f $1/bin/larp.exe && -f $1/sdk/larp_mod.h ]]; }
+
+folder() {
+  local dir=""
+  [[ ! -f $config ]] || IFS= read -r dir < "$config" || [[ -n $dir ]]
+  [[ -n $dir ]] || fail "no Larp folder yet. Choose it with: catberry olive use FOLDER"
+  is_olive "$dir" || fail "Olive is not in $dir any more. Choose it again with: catberry olive use FOLDER"
+  printf '%s\n' "$dir"
+}
+
+case ${1:-help} in
+  run | gui) shift; dir=$(folder); cd "$dir"; exec ./larpcity-launcher "$@" ;;
+  folder) folder ;;
+  use)
+    [[ $# -eq 2 && -d $2 ]] || fail "give a folder: catberry olive use FOLDER"
+    dir=$(cd "$2" && pwd)
+    is_olive "$dir" || { is_olive "$dir/Larp" && dir=$dir/Larp; } || fail "$dir is not a Larp folder with Olive"
+    [[ $dir != *$'\n'* ]] || fail "a folder name with a line break cannot be used"
+    mkdir -p "$(dirname "$config")"
+    printf '%s\n' "$dir" > "$config"
+    echo "Olive is in $dir. Open it with: catberry olive run"
+    ;;
+  -v | --version | version) echo "catberry-olive $version" ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac
