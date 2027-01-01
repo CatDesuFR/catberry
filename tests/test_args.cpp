@@ -34,6 +34,18 @@ void testArgs() {
     CHECK(c.kind == Command::Install && c.tool == "catberry");
     CHECK(parse({"catberry", "uninstall"}).kind == Command::Uninstall);
 
+    c = parse({"login", "alex"});
+    CHECK(c.kind == Command::Login && c.value == "alex");
+    CHECK(parse({"register", "alex"}).kind == Command::Register && parse({"login"}).kind == Command::Unknown);
+    CHECK(parse({"logout"}).kind == Command::Logout && parse({"whoami"}).kind == Command::WhoAmI);
+    c = parse({"key", "olive", "alex#7F3K9QWX"});
+    CHECK(c.kind == Command::Key && c.tool == "olive" && c.value == "alex#7F3K9QWX");
+    CHECK(parse({"key", "olive"}).kind == Command::Key && parse({"key", "nope"}).kind == Command::Unknown);
+    c = parse({"activate", "OLIVE-ABC"});
+    CHECK(c.kind == Command::Activate && c.value == "OLIVE-ABC");
+    c = parse({"chablis", "login", "alex"}); // Chablis has its own
+    CHECK(c.kind == Command::RunTool && c.tool == "chablis");
+
     // Everything else still goes to the tool, untouched.
     c = parse({"cbmm", "load"});
     CHECK(c.kind == Command::RunTool && c.tool == "cbmm" && c.toolArgStart == 2);

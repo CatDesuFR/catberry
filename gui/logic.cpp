@@ -19,6 +19,35 @@ Prompt detectPrompt(const std::string &output) {
     return Prompt::None;
 }
 
+static const std::string kProgress = "@catberry-progress ";
+
+Progress latestProgress(const std::string &output) {
+    Progress p;
+    size_t at = output.rfind(kProgress);
+    // Only whole lines, and only at the start of one.
+    while (at != std::string::npos && ((at > 0 && output[at - 1] != '\n') || output.find('\n', at) == std::string::npos))
+        at = at == 0 ? std::string::npos : output.rfind(kProgress, at - 1);
+    if (at == std::string::npos) return p;
+    std::istringstream line(output.substr(at + kProgress.size(), output.find('\n', at) - at - kProgress.size()));
+    if (!(line >> p.percent)) return Progress();
+    std::getline(line >> std::ws, p.what);
+    while (!p.what.empty() && p.what.back() == '\r') p.what.pop_back();
+    p.percent = p.percent < 0 ? -1 : p.percent > 100 ? 100 : p.percent;
+    p.any = true;
+    return p;
+}
+
+std::string withoutProgress(const std::string &output) {
+    std::string out;
+    for (size_t at = 0; at < output.size();) {
+        size_t end = output.find('\n', at);
+        end = end == std::string::npos ? output.size() : end + 1;
+        if (output.compare(at, kProgress.size(), kProgress) != 0) out.append(output, at, end - at);
+        at = end;
+    }
+    return out;
+}
+
 bool toolOnPlatform(const std::string &tool, bool windows) {
     if (tool == "catberry") return false;
     if (tool == "scan") return windows;

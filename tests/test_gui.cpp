@@ -19,6 +19,17 @@ bool hasAction(const std::vector<ToolAction> &actions, const std::string &label,
 } // namespace
 
 void testGui() {
+    {
+        const std::string out = "Hello\n@catberry-progress -1 Downloading ac 2.0.1\n@catberry-progress 42 Downloading ac 2.0.1\n:: Proceed? [Y/n] ";
+        Progress p = latestProgress(out);
+        CHECK(p.any && p.percent == 42 && p.what == "Downloading ac 2.0.1");
+        CHECK(withoutProgress(out) == "Hello\n:: Proceed? [Y/n] ");
+        CHECK(!latestProgress("Hello\n").any && !latestProgress("").any);
+        CHECK(latestProgress("@catberry-progress 7 a\n@catberry-progress 9").percent == 7);
+        CHECK(latestProgress("@catberry-progress 900 a\n").percent == 100);
+        CHECK(!latestProgress("say @catberry-progress 7 a\n").any);
+        CHECK(detectPrompt(out) == Prompt::YesNoDefaultYes);
+    }
 #ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);  // as the window does
 #endif

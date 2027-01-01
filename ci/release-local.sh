@@ -2,7 +2,7 @@
 # Builds, tests and publishes one version of one catberry tool as a GitHub
 # Release, using podman containers on this PC. Same steps as
 # .github/workflows/release.yml (which needs GitHub Actions):
-#   ci/release-local.sh <catberry|ac|mtools|roofce|chablis|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]
+#   ci/release-local.sh <catberry|ac|mtools|roofce|chablis|olive|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]
 # REF=<git ref> builds that ref instead of origin/<branch> (trial builds of
 # unpushed work; use with --no-publish).
 # scan signs its reports with a key kept out of the source code, in
@@ -12,7 +12,7 @@
 # android (the Android app, branch android) takes its version from VERSION and
 # ships catberry-android.apk, signed with ~/.config/catberry/android-key.jks.
 set -euo pipefail
-tool=${1:?usage: ci/release-local.sh <catberry|ac|mtools|roofce|chablis|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]}
+tool=${1:?usage: ci/release-local.sh <catberry|ac|mtools|roofce|chablis|olive|cbmm|vskm|scan|spotifyao|android|ac-android|mtools-android> [--no-publish]}
 publish=yes
 [ "${2:-}" = --no-publish ] && publish=no
 
@@ -22,6 +22,7 @@ ac) branch=ac program=catberry-ac ;;
 mtools) branch=mtools program=catberry-mtools ;;
 roofce) branch=roof-carton-engine program=catberry-roofce ;;
 chablis) branch=chablis program=catberry-chablis ;;
+olive) branch=olive program=catberry-olive ;;
 cbmm) branch=cbmm program=catberry-cbmm ;;
 vskm) branch=vskm program=catberry-vskm ;;
 scan) branch=scan program=catberry-scan ;;
@@ -96,7 +97,7 @@ echo "== working in $work"
 
 # The tools are tested with the launcher installed: its newest release.
 launcher=""
-if [ "$tool" = ac ] || [ "$tool" = mtools ] || [ "$tool" = cbmm ] || [ "$tool" = vskm ] || [ "$tool" = spotifyao ]; then
+if [ "$tool" = ac ] || [ "$tool" = mtools ] || [ "$tool" = cbmm ] || [ "$tool" = vskm ] || [ "$tool" = spotifyao ] || [ "$tool" = olive ]; then
     ltag=$(gh release list -R "$repo" --limit 200 --json tagName -q '.[].tagName' | grep '^catberry-v' | sort -V | tail -1 || true)
     [ -n "$ltag" ] || { echo "no catberry-v* release yet: publish catberry first" >&2; exit 1; }
     mkdir -p "$work/launcher"
@@ -117,7 +118,7 @@ image_of() {
 }
 
 targets=(arch fedora debian13 ubuntu26.04)
-[ "$tool" != roofce ] && [ "$tool" != vskm ] && [ "$tool" != chablis ] && targets+=(windows)
+[ "$tool" != roofce ] && [ "$tool" != vskm ] && [ "$tool" != chablis ] && [ "$tool" != olive ] && targets+=(windows)
 build=build.sh
 [ "$tool" = chablis ] && build=build-chablis.sh
 [ "$tool" = scan ] && targets=(windows) # Windows only

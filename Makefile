@@ -14,13 +14,14 @@ LIB_SRCS = $(filter-out src/main.cpp,$(SRCS))
 TEST_SRCS = $(wildcard tests/*.cpp)
 
 $(PROGRAM): $(SRCS) $(HEADERS)
-	$(CXX) $(CXXFLAGS) -std=c++17 $(SRCS) -o $@
+	$(CXX) $(CXXFLAGS) -std=c++17 $(SRCS) -pthread -o $@
 
 # The window (catberry -gui): Dear ImGui; GLFW + OpenGL on Linux, Win32 + D3D11 on Windows.
 IMGUI = third_party/imgui
 IMGUI_SRCS = $(IMGUI)/imgui.cpp $(IMGUI)/imgui_draw.cpp $(IMGUI)/imgui_tables.cpp $(IMGUI)/imgui_widgets.cpp
-GUI_SRCS = gui/app.cpp gui/audio.cpp gui/logic.cpp gui/runner.cpp src/version.cpp
-GUI_HEADERS = $(wildcard gui/*.h)
+GUI_SRCS = gui/app.cpp gui/audio.cpp gui/logic.cpp gui/runner.cpp src/version.cpp src/accounts.cpp src/keys.cpp src/ed25519.cpp \
+	src/pbkdf2.cpp src/sha256.cpp
+GUI_HEADERS = $(wildcard gui/*.h) $(wildcard src/*.h)
 GUI_FLAGS = -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends
 GUI_PROGRAM = catberry-gui
 
@@ -57,7 +58,7 @@ windows: $(WINDOWS_DIST)/$(PROGRAM).exe $(WINDOWS_DIST)/$(GUI_PROGRAM).exe $(WIN
 
 $(WINDOWS_DIST)/$(PROGRAM).exe: $(SRCS) $(HEADERS)
 	mkdir -p $(@D)
-	$(WINCXX) $(CXXFLAGS) -std=c++17 -static -s $(SRCS) -o $@
+	$(WINCXX) $(CXXFLAGS) -std=c++17 -static -s $(SRCS) -ladvapi32 -o $@
 
 # The window on Windows: Win32 + Direct3D 11, no console.
 WINDRES ?= $(patsubst %-g++,%-windres,$(patsubst %-g++-posix,%-g++,$(WINCXX)))
@@ -66,7 +67,7 @@ $(WINDOWS_DIST)/$(GUI_PROGRAM).exe: $(GUI_SRCS) gui/platform_win32.cpp $(GUI_HEA
 	cd gui && $(WINDRES) catberry.rc -O coff -o ../$(@D)/catberry-icon.o
 	$(WINCXX) $(CXXFLAGS) $(GUI_FLAGS) -static -s -mwindows -municode $(GUI_SRCS) gui/platform_win32.cpp $(IMGUI_SRCS) \
 		$(IMGUI)/backends/imgui_impl_win32.cpp $(IMGUI)/backends/imgui_impl_dx11.cpp $(@D)/catberry-icon.o \
-		-ld3d11 -ld3dcompiler -ldxgi -ldwmapi -lgdi32 -lole32 -o $@
+		-ld3d11 -ld3dcompiler -ldxgi -ldwmapi -lgdi32 -lole32 -ladvapi32 -o $@
 	rm -f $(@D)/catberry-icon.o
 
 # Batch files need Windows line endings.

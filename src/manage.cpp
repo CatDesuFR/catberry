@@ -1,6 +1,7 @@
 #include "manage.h"
 
 #include "fetch.h"
+#include "keys.h"
 #include "process.h"
 #include "releases.h"
 #include "system.h"
@@ -109,11 +110,12 @@ bool ghTags(std::vector<std::string> &tags) {
 }
 
 // One file of a release, the same way the list was got.
-bool fetchAsset(const std::string &tag, const std::string &name, const std::string &file) {
+bool fetchAsset(const std::string &tag, const std::string &name, const std::string &file, const std::string &what = "") {
+    if (!what.empty() && g_viaGh) showProgress(-1, what);
     if (g_viaGh)
         return captureOutputQuiet({"gh", "release", "download", tag, "-R", kRepoName, "-p", name, "-O", file,
                                    "--clobber"});
-    return download(assetUrl(tag, name), file);
+    return what.empty() ? download(assetUrl(tag, name), file) : downloadShown(assetUrl(tag, name), file, what);
 }
 
 // The published versions of a tool, newest first; false (with a message)
@@ -209,7 +211,7 @@ SystemInfo thisSystem() {
 bool installedAsPackage(Family family, const std::string &program) {
     std::string out;
     switch (family) {
-    case Family::Arch: return captureOutput({"pacman", "-Q", program}, out);
+    case Family::Arch: return captureOutput({"sh", "-c", "pacman -Q \"$0\" 2>/dev/null", program}, out);
     case Family::Fedora: return captureOutput({"rpm", "-q", program}, out);
     case Family::Debian13:
     case Family::Ubuntu:
@@ -225,7 +227,7 @@ std::string packageVersion(Family family, const std::string &program) {
     bool ok = false;
     switch (family) {
     case Family::Arch:
-        ok = captureOutput({"pacman", "-Q", program}, out); // "catberry-ac 1.1.2-1"
+        ok = captureOutput({"sh", "-c", "pacman -Q \"$0\" 2>/dev/null", program}, out); // "catberry-ac 1.1.2-1"
         if (ok) out = out.substr(out.find(' ') + 1);
         break;
     case Family::Fedora: ok = captureOutput({"rpm", "-q", "--qf", "%{VERSION}", program}, out); break;
@@ -262,7 +264,7 @@ int installPackage(const SystemInfo &sys, const Tool &tool, const std::string &v
         return 1;
     }
     const std::string file = tmp.path() + "/" + asset.name;
-    if (!fetchAsset(tag, asset.name, file) || !sha256Matches(file, asset.sha256)) {
+    if (!fetchAsset(tag, asset.name, file, std::string("Downloading ") + tool.name + " " + version) || !sha256Matches(file, asset.sha256)) {
         std::fprintf(stderr, "catberry: download damaged, nothing was installed.\n");
         return 1;
     }
@@ -282,6 +284,7 @@ int installPackage(const SystemInfo &sys, const Tool &tool, const std::string &v
                        : std::vector<std::string>{"apt", "install", "--allow-downgrades", file};
         break;
     }
+    showProgress(-1, std::string("Installing ") + tool.name + " " + version);
     int code = runProgram(withSudo(command));
     if (code != 0) {
         std::fprintf(stderr, "catberry: %s failed; nothing more was changed.\n", command[0].c_str());
@@ -312,6 +315,11 @@ int listVersions(const std::string &name) {
 int installTool(const std::string &name, const std::string &wanted, bool reinstall) {
     const Tool *tool = toolByName(name);
     if (!tool) return 2;
+    std::string why;
+    if (!mayUse(name, why)) {
+        std::fprintf(stderr, "%s\n", why.c_str());
+        return 1;
+    }
     SystemInfo sys = thisSystem();
     if (sys.family == Family::Unsupported) {
         std::fprintf(stderr,
@@ -351,6 +359,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
 
     bool samePackage = sameInstalled && asPackage;
     if (int code = installPackage(sys, *tool, version, installed, samePackage, tmp)) return code;
+    showProgress(100, std::string(tool->name) + " " + version + " is installed");
     std::printf("%s %s installed.\n", tool->name, version.c_str());
     if (name == "roofce")
         std::printf("If the wallpaper is running, restart it: catberry roofce stop; catberry roofce start\n");
@@ -358,7 +367,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
     if (name == "vskm") std::printf("List the plugins with: catberry vskm -list\n");
     if (name == "spotifyao") return setUpSpotifyao();
     if (name == "chablis") std::printf("Open Chablis with: catberry chablis run\n");
-    if (name == "olive") std::printf("Open Olive with: catberry olive run\n");
+    if (name == "olive") std::printf("Build it into your LarpCity folder: catberry olive build FOLDER\nThen open it with: catberry olive run\n");
     return 0;
 }
 
@@ -716,10 +725,11 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
         return 1;
     }
     const std::string zip = tmp.path() + "\\" + asset.name;
-    if (!fetchAsset(tag, asset.name, zip) || !sha256Matches(zip, asset.sha256)) {
+    if (!fetchAsset(tag, asset.name, zip, std::string("Downloading ") + tool->name + " " + version) || !sha256Matches(zip, asset.sha256)) {
         std::fprintf(stderr, "catberry: download damaged, nothing was installed.\n");
         return 1;
     }
+    showProgress(-1, std::string("Installing ") + tool->name + " " + version);
     if (runProgram({"tar.exe", "-xf", zip, "-C", tmp.path()}) != 0) {
         std::fprintf(stderr, "catberry: could not unpack %s; nothing was installed.\n", asset.name.c_str());
         return 1;
@@ -744,6 +754,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
     }
     if (name == "catberry") installGui(tmp.path() + "\\catberry-windows");
     addToPath();
+    showProgress(100, std::string(tool->name) + " " + version + " is installed");
     std::printf("%s %s installed.\n", tool->name, version.c_str());
     if (name == "spotifyao") return setUpSpotifyao();
     return 0;
@@ -904,6 +915,15 @@ int updateTools(const std::string &only) {
                 std::fprintf(stderr, "%s is not installed. Install it with: catberry install %s\n", t->name, t->name);
                 return 1;
             }
+            continue;
+        }
+        std::string why;
+        if (!mayUse(t->name, why)) {
+            if (!only.empty()) {
+                std::fprintf(stderr, "%s\n", why.c_str());
+                return 1;
+            }
+            std::printf("  %-8s %s (skipped: needs a login and a key)\n", t->name, current.c_str());
             continue;
         }
         std::vector<std::string> published;

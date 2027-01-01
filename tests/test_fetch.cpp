@@ -14,6 +14,9 @@ bool exists(const std::string &path) {
 } // namespace
 
 void testFetch() {
+    CHECK(lengthFromHeaders("HTTP/2 302\r\ncontent-length: 7\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 12345\r\n\r\n") == 12345);
+    CHECK(lengthFromHeaders("HTTP/2 302\r\ncontent-length: 7\r\n\r\nHTTP/2 200\r\n\r\n") == 0);
+    CHECK(lengthFromHeaders("") == 0);
     std::string dirPath;
     {
         TempDir dir;

@@ -21,3 +21,4 @@ void testSystem();
 void testArgs();
 void testFetch();
 void testGui();
+void testAccounts();

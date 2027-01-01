@@ -26,7 +26,7 @@ case "$target" in
 arch)
     case "$TOOL" in
     ac | mtools) extra="cmake qt6-base" ;;
-    roofce) extra="cmake qt6-base qt6-multimedia layer-shell-qt" ;;
+    roofce) extra="cmake qt6-base qt6-multimedia layer-shell-qt wayland" ;;
     catberry) extra="pkgconf glfw libglvnd libxrandr wayland" ;;
     *) extra="" ;;
     esac
@@ -53,7 +53,7 @@ fedora)
 debian13 | ubuntu26.04)
     case "$TOOL" in
     ac | mtools) extra="cmake qt6-base-dev" ;;
-    roofce) extra="cmake qt6-base-dev qt6-multimedia-dev liblayershellqtinterface-dev" ;;
+    roofce) extra="cmake qt6-base-dev qt6-multimedia-dev liblayershellqtinterface-dev libwayland-dev libwayland-bin" ;;
     catberry) extra="pkg-config libglfw3-dev libgl-dev libx11-dev libxrandr-dev libwayland-dev" ;;
     *) extra="" ;;
     esac
@@ -62,8 +62,10 @@ debian13 | ubuntu26.04)
     rm -rf root shlibs
     packaging/stage.sh "$PWD/root"
     # Library dependencies, in this distro's package names.
+    # (olive is a script: it has none.)
     mkdir -p shlibs/debian && echo "Source: $PROGRAM" >shlibs/debian/control
-    shlibs=$(cd shlibs && dpkg-shlibdeps -O ../root/usr/bin/* | sed 's/^shlibs:Depends=//')
+    shlibs=""
+    [ "$TOOL" = olive ] || shlibs=$(cd shlibs && dpkg-shlibdeps -O ../root/usr/bin/* | sed 's/^shlibs:Depends=//')
     mkdir -p root/DEBIAN
     sed -e "/^#/d" -e "s/@VERSION@/$debver/" -e "s/@SHLIBS@/$shlibs/" packaging/debian/control >root/DEBIAN/control
     if [ -f packaging/debian/postinst ]; then install -m755 packaging/debian/postinst root/DEBIAN/postinst; fi

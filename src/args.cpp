@@ -57,6 +57,15 @@ Command parseCommand(int argc, char **argv) {
         c.kind = Command::Versions_;
     } else if (first == "update" && a.size() == 1) {
         c.kind = Command::Update; // everything installed
+    } else if ((first == "register" || first == "login" || first == "activate") && a.size() == 2) {
+        c.kind = first == "register" ? Command::Register : first == "login" ? Command::Login : Command::Activate;
+        c.value = a[1];
+    } else if ((first == "logout" || first == "whoami") && a.size() == 1) {
+        c.kind = first == "logout" ? Command::Logout : Command::WhoAmI;
+    } else if (first == "key" && (a.size() == 2 || a.size() == 3) && isToolName(a[1])) {
+        c.kind = Command::Key;
+        c.tool = a[1];
+        if (a.size() == 3) c.value = a[2];
     } else if (isVerb(first)) {
         if (a.size() >= 2) c = manage(first, a[1], std::vector<std::string>(a.begin() + 2, a.end()));
     } else if (isManaged(first) && a.size() >= 2 && isVerb(a[1])) {

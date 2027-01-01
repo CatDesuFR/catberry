@@ -2,7 +2,7 @@
 
 `catberry` is one command for a set of input tools, on **Linux** and
 **Windows 10/11**. This branch is the `catberry` command itself (version
-1.4.2). Each tool lives on its own branch and is installed separately:
+1.5.0). Each tool lives on its own branch and is installed separately:
 
 | Tool | Branch | Version | What it does |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@
 | `catberry vskm` | [`vskm`](https://github.com/CatDesuFR/catberry/tree/vskm) | 1.0.3 | Vencord plugins for Vesktop: `catberry vskm load NAME` (Linux) |
 | — | [`spotifyao`](https://github.com/CatDesuFR/catberry/tree/spotifyao) | 1.1.2 | Spotify add-ons: import songs and SoundCloud links into playlists, local-only songs and edits, CSS themes; no commands, it starts with Spotify |
 | `catberry chablis` | [`chablis`](https://github.com/CatDesuFR/catberry/tree/chablis) | — | Roblox launcher and settings for Sober (Linux) |
-| `catberry olive` | `olive` (not released yet) | — | Launcher for LarpCity: skies, sounds, mods, save copies, themes (Linux) |
+| `catberry olive` | [`olive`](https://github.com/CatDesuFR/catberry/tree/olive) | 0.2.0 | Launcher for LarpCity: skies, sounds, mods, save copies, themes (Linux) |
 | `catberry scan` | [`scan`](https://github.com/CatDesuFR/catberry/tree/scan) | 1.0.2 | PC check for cheats (Roblox, CS2, Easy Anti-Cheat games) with a signed report: `catberry scan roblox` (Windows) |
 
 Install this launcher once; it then installs, updates and removes the tools.
@@ -25,28 +25,28 @@ Install this launcher once; it then installs, updates and removes the tools.
 **CachyOS, Garuda and other Arch-based distros**
 
 ```bash
-curl -LO https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.4.2/catberry-1.4.2-1-x86_64.pkg.tar.zst && sudo pacman -U catberry-1.4.2-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.5.0/catberry-1.5.0-1-x86_64.pkg.tar.zst && sudo pacman -U catberry-1.5.0-1-x86_64.pkg.tar.zst
 ```
 
 **Fedora**
 
 ```bash
-sudo dnf install https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.4.2/catberry-1.4.2-1.fc44.x86_64.rpm
+sudo dnf install https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.5.0/catberry-1.5.0-1.fc44.x86_64.rpm
 ```
 
 **Debian 13**
 
 ```bash
-curl -LO https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.4.2/catberry_1.4.2-1+debian13_amd64.deb && sudo apt install ./catberry_1.4.2-1+debian13_amd64.deb
+curl -LO https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.5.0/catberry_1.5.0-1+debian13_amd64.deb && sudo apt install ./catberry_1.5.0-1+debian13_amd64.deb
 ```
 
 **Ubuntu 26.04 or newer** (and distros built on it, like Linux Mint)
 
 ```bash
-curl -LO https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.4.2/catberry_1.4.2-1+ubuntu26.04_amd64.deb && sudo apt install ./catberry_1.4.2-1+ubuntu26.04_amd64.deb
+curl -LO https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.5.0/catberry_1.5.0-1+ubuntu26.04_amd64.deb && sudo apt install ./catberry_1.5.0-1+ubuntu26.04_amd64.deb
 ```
 
-**Windows 10/11**: download [`catberry-windows.zip`](https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.4.2/catberry-windows.zip),
+**Windows 10/11**: download [`catberry-windows.zip`](https://github.com/CatDesuFR/catberry/releases/download/catberry-v1.5.0/catberry-windows.zip),
 extract it and double-click `install.bat` (if Windows shows "Windows protected
 your PC", click **More info** → **Run anyway**). It goes into
 `%LOCALAPPDATA%\Programs\catberry`, which is added to your PATH; open a new
@@ -86,7 +86,23 @@ catberry uninstall catberry       remove the launcher (and ac and mtools, which 
 
 #Chablis installs from a published `chablis-v<VERSION>` release with a Linux package for your distro and a matching `SHA256SUMS`. Install Sober separately to launch Roblox. To restore Sober settings and assets before removing Chablis, run `catberry chablis undo` while Roblox is closed.
 
-### Build it yourself (Arch-based)
+## Accounts and keys
+
+Chablis and Olive need a Catberry account and a key; every other tool works without one.
+
+```
+catberry register NAME          make an account (Chablis accounts work here too)
+catberry login NAME             log in
+catberry logout                 log out
+catberry whoami                 show your account with its code, such as alex#7F3K9QWX
+catberry activate KEY           unlock chablis or olive
+```
+
+Send CatDesu what `catberry whoami` shows; the key you get back works for that account only. The Catberry window (`catberry -gui`) has the same: a login screen, and a field for the key on the tool's card. Accounts are kept on your PC, not on a server, so there is no password reset. `catberry chablis undo` and uninstalling work without a key.
+
+The developer makes keys with `catberry key chablis NAME#CODE` or `catberry key olive NAME#CODE`. That takes the signing key in `~/.config/catberry/key-signing-key`, which is on the developer's PC only.
+
+## Build it yourself (Arch-based)
 
 Install what it needs:
 
@@ -187,7 +203,7 @@ catberry scan verify FILE       check a results_scan_<id>.txt was not edited
 `catberry -v` shows which tools are installed:
 
 ```
-catberry 1.4.2
+catberry 1.5.0
   ac      2.0.1
   mtools  2.1.3
   roofce  1.2.8
@@ -210,7 +226,7 @@ tools work.
 | Linux program | `make` | `catberry` |
 | Install on Linux | `make install` | `~/.local/bin/catberry` |
 | Windows package | `make windows` | `dist/catberry-windows.zip` |
-| Arch package | `cd packaging/arch && makepkg` | `catberry-1.4.2-1-x86_64.pkg.tar.zst` |
+| Arch package | `cd packaging/arch && makepkg` | `catberry-1.5.0-1-x86_64.pkg.tar.zst` |
 | Unit tests | `make test` | |
 | Every package, tested and published | `ci/release-local.sh catberry` (or `ac`, `mtools`, `roofce`, `cbmm`, `vskm`, `scan`, `spotifyao`, `chablis`; podman) | a GitHub Release |
 | install/uninstall on every distro | `ci/test-install-local.sh` (podman) | |

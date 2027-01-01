@@ -12,6 +12,16 @@ enum class Prompt { None, YesNoDefaultNo, YesNoDefaultYes };
 // `output` is everything printed so far; only an unfinished last line counts.
 Prompt detectPrompt(const std::string &output);
 
+// The loading bar: the launcher prints "@catberry-progress PERCENT WHAT" lines.
+struct Progress {
+    bool any = false;
+    int percent = -1;  // -1: not known
+    std::string what;
+};
+Progress latestProgress(const std::string &output);
+// The output without those lines, for the log.
+std::string withoutProgress(const std::string &output);
+
 // A button on a tool's card: runs `catberry ARGS...`. Detached ones (opening a
 // tool's own window) are started and left running; the others show their
 // output in the log.

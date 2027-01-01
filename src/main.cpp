@@ -10,7 +10,9 @@
 #include <cstring>
 #include <string>
 
+#include "accounts.h"
 #include "args.h"
+#include "keys.h"
 #include "manage.h"
 #include "process.h"
 #include "tools.h"
@@ -22,6 +24,7 @@
 #include <windows.h>
 #else
 #include <limits.h>
+#include <termios.h>
 #include <unistd.h>
 #endif
 
@@ -74,8 +77,16 @@ void usage(FILE *out) {
                  "  catberry chablis launch         start Roblox with your Chablis settings\n"
                  "  catberry chablis -v             print the Chablis version\n"
                  "  catberry olive run              open Olive, the launcher for LarpCity (Linux)\n"
+                 "  catberry olive build FOLDER     build Olive into your LarpCity folder\n"
                  "  catberry olive use FOLDER       say where the Larp folder with Olive is\n"
                  "  catberry olive -v               print the Olive version\n"
+                 "\n"
+                 "  catberry register NAME          make a Catberry account on this PC (Chablis uses it too)\n"
+                 "  catberry login NAME             log in\n"
+                 "  catberry logout                 log out\n"
+                 "  catberry whoami                 show your account with its code: NAME#CODE\n"
+                 "  catberry activate KEY           unlock chablis or olive; you must be logged in\n"
+                 "  catberry key TOOL NAME#CODE     make a key for one account (developer only)\n"
                  "\n"
                  "Releases: %s/releases\n",
                  kVersion, kRepo);
@@ -146,7 +157,100 @@ int runTool(const std::string &path, int argc, char **argv) {
 
 #endif
 
+// Reads a password without showing it in a terminal.
+std::string readPassword(const char *prompt) {
+    std::printf("%s", prompt);
+    std::fflush(stdout);
+#ifdef _WIN32
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    const bool hidden = GetConsoleMode(in, &mode) && SetConsoleMode(in, mode & ~DWORD(ENABLE_ECHO_INPUT));
+#else
+    termios mode{};
+    bool hidden = isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &mode) == 0;
+    if (hidden) {
+        termios quiet = mode;
+        quiet.c_lflag &= ~tcflag_t(ECHO);
+        hidden = tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet) == 0;
+    }
+#endif
+    std::string line;
+    int c;
+    while ((c = std::fgetc(stdin)) != EOF && c != '\n') line += char(c);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (hidden) {
+#ifdef _WIN32
+        SetConsoleMode(in, mode);
+#else
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &mode);
+#endif
+        std::printf("\n");
+    }
+    return line;
+}
+
+int accountCommand(const Command &c) {
+    const auto dir = accountsDir();
+    const std::string user = currentUser(dir);
+    std::string error;
+    auto fail = [&] {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    };
+    switch (c.kind) {
+    case Command::Register: {
+        const std::string password = readPassword("New password: ");
+        if (readPassword("The same again: ") != password) {
+            error = "The passwords don't match.";
+            return fail();
+        }
+        if (!registerAccount(dir, c.value, password, error) || !loginAccount(dir, c.value, password, error)) return fail();
+        std::printf("Account made. You are logged in as %s.\n", accountId(dir, c.value).c_str());
+        return 0;
+    }
+    case Command::Login:
+        if (!loginAccount(dir, c.value, readPassword("Password: "), error)) return fail();
+        std::printf("Logged in as %s.\n", accountId(dir, c.value).c_str());
+        return 0;
+    case Command::Logout:
+        logoutAccount(dir);
+        std::printf(user.empty() ? "Nobody was logged in.\n" : "Logged out.\n");
+        return 0;
+    case Command::WhoAmI:
+        std::printf("%s\n", user.empty() ? "Not logged in." : accountId(dir, user).c_str());
+        return user.empty() ? 1 : 0;
+    case Command::Activate: {
+        std::string tool;
+        if (!activateKey(c.value, tool, error)) return fail();
+        std::printf("%s is unlocked for %s. Install it with: catberry install %s\n", tool.c_str(), user.c_str(), tool.c_str());
+        return 0;
+    }
+    default: {
+        std::string key;
+        if (!createKey(c.tool, c.value, key, error)) return fail();
+        std::printf("%s\n", key.c_str());
+        return 0;
+    }
+    }
+}
+
+// What works without a key: putting things back, versions, help, accounts.
+bool freeWithoutKey(const std::string &tool, int argc, char **argv) {
+    const std::string word = argc > 0 ? argv[0] : "";
+    for (const char *w : {"-v", "-V", "--version", "version", "-h", "--help", "help"})
+        if (word == w) return true;
+    if (tool == "chablis")
+        for (const char *w : {"undo", "restore-assets", "register", "login", "logout", "whoami"})
+            if (word == w) return true;
+    return false;
+}
+
 int dispatch(const Tool &tool, int argc, char **argv) {
+    std::string why;
+    if (!freeWithoutKey(tool.name, argc, argv) && !mayUse(tool.name, why)) {
+        std::fprintf(stderr, "%s\n", why.c_str());
+        return 1;
+    }
     std::string path = findTool(tool.program);
     if (path.empty()) {
         std::fprintf(stderr,
@@ -218,6 +322,13 @@ int main(int argc, char **argv) {
 #endif
                              ".\n");
         return 1;
+    case Command::Register:
+    case Command::Login:
+    case Command::Logout:
+    case Command::WhoAmI:
+    case Command::Key:
+    case Command::Activate:
+        return accountCommand(command);
     case Command::Install:
         return installTool(command.tool, command.version, command.reinstall);
     case Command::Uninstall:

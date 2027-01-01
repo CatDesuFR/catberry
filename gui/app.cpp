@@ -6,6 +6,9 @@
 #include "logic.h"
 #include "runner.h"
 
+#include "../src/accounts.h"
+#include "../src/keys.h"
+
 #include <imgui_internal.h>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -23,6 +26,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -159,6 +163,26 @@ std::string g_message;       // a line under the header after a command
 float g_scale = 1.f;
 bool g_minimized = false;
 ImFont *g_font = nullptr;
+
+// The account. Read again after each change here and each command.
+std::string g_user, g_id;
+bool g_guest = false;                   // "Continue without an account"
+std::map<std::string, bool> g_mayUse;   // the tools that need a key
+bool g_registering = false;
+char g_nameField[40] = "", g_passField[128] = "", g_againField[128] = "", g_keyField[160] = "", g_folderField[1024] = "";
+std::string g_loginError, g_keyMessage;
+bool g_keyOk = false;
+std::future<std::string> g_login;       // the error, or "" when it worked
+
+void loadAccount() {
+    g_user = currentUser(accountsDir());
+    g_id = g_user.empty() ? "" : accountId(accountsDir(), g_user);
+    g_mayUse.clear();
+    for (const auto &t : kToolInfo) {
+        std::string why;
+        if (needsKey(t.name)) g_mayUse[t.name] = mayUse(t.name, why);
+    }
+}
 
 // Background work: one thread, a queue of jobs.
 std::mutex g_jobsMutex;
@@ -496,6 +520,127 @@ void drawDashboard() {
     endCard();
 }
 
+// An account on this PC: log in, or make one. Fills the whole window.
+void drawLogin() {
+    using namespace std::chrono_literals;
+    if (g_login.valid() && g_login.wait_for(0s) == std::future_status::ready) {
+        g_loginError = g_login.get();
+        if (g_loginError.empty()) {
+            std::fill(std::begin(g_passField), std::end(g_passField), '\0');
+            std::fill(std::begin(g_againField), std::end(g_againField), '\0');
+            loadAccount();
+            return;
+        }
+    }
+    const bool busy = g_login.valid();
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float width = std::min(S(420), avail.x);
+    ImGui::SetCursorPos({ImGui::GetCursorPosX() + (avail.x - width) * 0.5f, std::max(S(20), avail.y * 0.14f)});
+    ImGui::BeginChild("login", {width, 0}, ImGuiChildFlags_AutoResizeY);
+    ImGui::PushStyleColor(ImGuiCol_Text, kBerry);
+    heading("Catberry", 38);
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
+    if (beginCard("loginCard")) {
+        heading(g_registering ? "Create an account" : "Log in", 24);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(kMuted, "%s", g_registering ? "The account is kept on this PC only. There is no way to reset a forgotten password."
+                                                      : "Your Chablis account works here too.");
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        bool enter = false;
+        ImGui::BeginDisabled(busy);
+        auto field = [&](const char *label, const char *id, char *buffer, size_t size, bool hidden) {
+            ImGui::TextUnformatted(label);
+            ImGui::SetNextItemWidth(-1);
+            enter |= ImGui::InputText(id, buffer, size, ImGuiInputTextFlags_EnterReturnsTrue | (hidden ? ImGuiInputTextFlags_Password : 0));
+        };
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(1);
+        field("Username", "##name", g_nameField, sizeof g_nameField, false);
+        field("Password", "##pass", g_passField, sizeof g_passField, true);
+        if (g_registering) field("Password Again", "##again", g_againField, sizeof g_againField, true);
+        ImGui::EndDisabled();
+        if (!g_loginError.empty()) {
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextColored(ImVec4{1.f, 0.45f, 0.45f, 1.f}, "%s", g_loginError.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::Spacing();
+        const bool filled = g_nameField[0] && g_passField[0];
+        if ((accentButton(busy ? "One moment..." : g_registering ? "Create account" : "Log in", filled && !busy) || (enter && filled)) && !busy) {
+            g_loginError.clear();
+            if (g_registering && std::string(g_passField) != g_againField) g_loginError = "The passwords don't match.";
+            else
+                g_login = std::async(std::launch::async, [name = std::string(g_nameField), pass = std::string(g_passField), make = g_registering] {
+                    std::string error;
+                    if (make && !registerAccount(accountsDir(), name, pass, error)) return error;
+                    if (!loginAccount(accountsDir(), name, pass, error)) return error;
+                    return std::string();
+                });
+        }
+        ImGui::SameLine();
+        if (plainButton(g_registering ? "I have an account" : "Create an account", !busy)) {
+            g_registering = !g_registering;
+            g_loginError.clear();
+        }
+    }
+    endCard();
+    ImGui::Spacing();
+    if (SmallButtonT("Continue without an account")) g_guest = true;
+    ImGui::TextColored(kMuted, "%s", "Chablis and Olive need an account and a key.");
+    ImGui::EndChild();
+}
+
+// On the card of a tool that needs a key and has none.
+void drawLocked(const char *tool) {
+    if (g_user.empty()) {
+        ImGui::TextColored(kWarn, "%s", "Needs an account and a key.");
+        if (accentButton("Log in")) g_guest = false;
+        return;
+    }
+    ImGui::PushTextWrapPos(0.f);
+    ImGui::TextColored(kWarn, "%s", "Needs a key. Send CatDesu your account to get one:");
+    ImGui::PopTextWrapPos();
+    ImGui::TextUnformatted(g_id.c_str());
+    ImGui::SameLine();
+    if (SmallButtonT("Copy")) ImGui::SetClipboardText(g_id.c_str());
+    ImGui::SetNextItemWidth(-S(120));
+    bool enter = ImGui::InputTextWithHint("##key", "Paste the key", g_keyField, sizeof g_keyField, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (accentButton("Activate", g_keyField[0] != 0) || (enter && g_keyField[0])) {
+        std::string opened;
+        g_keyOk = activateKey(g_keyField, opened, g_keyMessage);
+        if (g_keyOk) {
+            g_keyMessage = opened + " is unlocked.";
+            g_keyField[0] = 0;
+            loadAccount();
+        }
+    }
+    if (!g_keyMessage.empty()) {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(g_keyOk ? kLeaf : ImVec4{1.f, 0.45f, 0.45f, 1.f}, "%s", g_keyMessage.c_str());
+        ImGui::PopTextWrapPos();
+    }
+    (void)tool;
+}
+
+// The loading bar of the running command, if it has one.
+void drawProgress() {
+    if (!g_run.running()) return;
+    const Progress p = latestProgress(g_run.output());
+    if (!p.any) return;
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, kBerry);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.16f, 0.14f, 0.24f, 1.f});
+    ImGui::TextUnformatted(titled(p.what).c_str());
+    if (p.percent >= 0) {
+        ImGui::SameLine();
+        ImGui::TextColored(kMuted, "%d%%", p.percent);
+    }
+    // Not known how far: a bar that moves.
+    ImGui::ProgressBar(p.percent >= 0 ? float(p.percent) / 100.f : -1.f * float(ImGui::GetTime()), {-1, S(10)}, "");
+    ImGui::PopStyleColor(2);
+}
+
 void drawTools() {
     std::vector<GuiRelease> releases;
     std::map<std::string, std::string> installed;
@@ -533,7 +678,11 @@ void drawTools() {
                 ImGui::TextColored(kMuted, "%s", titled(t.what).c_str());
                 ImGui::PopTextWrapPos();
                 ImGui::Spacing();
-                if (!have) {
+                const bool locked = g_mayUse.count(t.name) && !g_mayUse[t.name];
+                if (locked) {
+                    drawLocked(t.name);
+                    if (have && plainButton("Remove", !busy)) runCatberry({"uninstall", t.name});
+                } else if (!have) {
                     if (accentButton("Install", !busy)) runCatberry({"install", t.name});
                 } else {
                     bool first = true;
@@ -557,6 +706,13 @@ void drawTools() {
                     if (plainButton("Remove", !busy)) runCatberry({"uninstall", t.name});
                     next("Readme");
                     if (SmallButtonT("Readme")) openUrl(std::string(kRepo) + "/tree/" + (std::string(t.name) == "roofce" ? "roof-carton-engine" : t.name) + "#readme");
+                    if (std::string(t.name) == "olive") {
+                        ImGui::SetNextItemWidth(-1);
+                        ImGui::InputTextWithHint("##folder", "Your Larp folder, for example /home/you/Larp", g_folderField, sizeof g_folderField);
+                        if (plainButton("Use this folder", !busy && g_folderField[0])) runCatberry({"olive", "use", g_folderField});
+                        flow("Build Olive into it");
+                        if (plainButton("Build Olive into it", !busy && g_folderField[0])) runCatberry({"olive", "build", g_folderField});
+                    }
                 }
             }
             endCard();
@@ -737,7 +893,7 @@ void drawCreators() {
 }
 
 void drawLog() {
-    std::string out = g_run.output();
+    std::string out = withoutProgress(g_run.output());
     bool running = g_run.running();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.05f, 0.04f, 0.08f, 1.f});
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(10));
@@ -756,6 +912,7 @@ void drawLog() {
     }
     ImGui::SameLine();
     if (SmallButtonT("Copy")) ImGui::SetClipboardText(out.c_str());
+    drawProgress();
     ImGui::Separator();
     ImGui::BeginChild("lines", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::TextUnformatted(out.c_str());
@@ -871,6 +1028,8 @@ void appInit(float scale) {
         if (std::string(tab) == "tools") g_tab = Tab::Tools;
         if (std::string(tab) == "creators") g_tab = Tab::Creators;
     }
+    loadAccount();
+    if (std::getenv("CATBERRY_GUI_GUEST")) g_guest = true;  // past the login screen (for checking the look)
     g_worker = std::thread(workerLoop);
     refresh(false);
 }
@@ -888,7 +1047,7 @@ void appShutdown() {
     g_data.images.clear();
 }
 
-bool appBusy() { return g_run.running() || g_jobsActive > 0; }
+bool appBusy() { return g_login.valid() || g_run.running() || g_jobsActive > 0; }
 
 void appSetMinimized(bool minimized) { g_minimized = minimized; }
 
@@ -913,7 +1072,10 @@ void appFrame() {
     // After a command: what's installed may have changed.
     static bool wasRunning = false;
     bool running = g_run.running();
-    if (wasRunning && !running) post([] { loadInstalled(); });
+    if (wasRunning && !running) {
+        post([] { loadInstalled(); });
+        loadAccount();
+    }
     wasRunning = running;
 
     const ImGuiViewport *vp = ImGui::GetMainViewport();
@@ -922,6 +1084,11 @@ void appFrame() {
     ImGui::Begin("catberry", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
+    if (g_user.empty() && !g_guest) {
+        drawLogin();
+        ImGui::End();
+        return;
+    }
     if (g_tab == Tab::Creators) drawCreatorsBackdrop();
 
     // Left: the tabs.
@@ -934,6 +1101,20 @@ void appFrame() {
     navButton("  Dashboard", Tab::Dashboard);
     navButton("  Tools", Tab::Tools);
     navButton("  Creators", Tab::Creators);
+    ImGui::SetCursorPosY(ImGui::GetWindowHeight() - S(130));
+    if (g_user.empty()) {
+        if (SmallButtonT("Log in")) g_guest = false;
+    } else {
+        ImGui::TextColored(kMuted, "%s", "Logged In As");
+        ImGui::TextUnformatted(g_user.c_str());
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", g_id.c_str());
+        if (SmallButtonT("Log out")) {
+            logoutAccount(accountsDir());
+            g_guest = false;
+            g_keyMessage.clear();
+            loadAccount();
+        }
+    }
     ImGui::SetCursorPosY(ImGui::GetWindowHeight() - S(40));
     if (!g_showLog && !g_running.empty()) {
         if (SmallButtonT("Show log")) g_showLog = true;
