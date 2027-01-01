@@ -1716,6 +1716,7 @@ void pageLocalTextures() {
                                     {pos.x + std::min(size.x, (x + 1) * tile), pos.y + std::min(size.y, (y + 1) * tile)},
                                     (x + y) % 2 ? IM_COL32(210, 210, 210, 255) : IM_COL32(239, 239, 239, 255));
         ImGui::Image(g_softTexturePreview ? g_softerTexture : g_localTexture, size);
+        ImGui::TextDisabled("%g \u00d7 %g px", g_localTextureSize.x, g_localTextureSize.y);
         ImGui::BeginDisabled(busy(g_pickJob));
         if (ImGui::Button("Copy original image path")) {
             ImGui::SetClipboardText(g_selectedTexture.c_str());
@@ -1756,6 +1757,7 @@ void pageTextures() {
         if (src) coloured(g_theme.good, "Using " + fs::path(*src).filename().string());
         else muted(t.about);
         ImGui::PopFont();
+        if (src) if (ImTextureID thumb = picture(fs::path(*src), 48, 48)) ImGui::Image(thumb, {px(40), px(40)});
         ImGui::EndGroup();
         rightSide(src ? px(180) : px(96));
         if (ImGui::Button(src ? "Change..." : "Replace...", {px(96), 0})) pickAsset(t.apkPath);
@@ -1785,6 +1787,7 @@ void pageTextures() {
         ImGui::PushFont(nullptr, g_theme.fontSize - 2);
         coloured(g_theme.good, "Using " + fs::path(r.source).filename().string());
         ImGui::PopFont();
+        if (ImTextureID thumb = picture(fs::path(r.source), 48, 48)) ImGui::Image(thumb, {px(40), px(40)});
         ImGui::EndGroup();
         rightSide(px(76));
         if (ImGui::Button("Reset", {px(76), 0})) {
