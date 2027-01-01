@@ -116,6 +116,10 @@ void testGui() {
     auto chablis = toolActions("chablis", false, "");
     CHECK(chablis.size() == 1 && chablis[0].detached && hasAction(chablis, "Open", {"chablis", "run"}));
     CHECK(toolActions("chablis", true, "").empty());
+    CHECK(toolOnPlatform("olive", false) && !toolOnPlatform("olive", true));
+    auto olive = toolActions("olive", false, "");
+    CHECK(olive.size() == 1 && olive[0].detached && hasAction(olive, "Open", {"olive", "run"}));
+    CHECK(toolActions("olive", true, "").empty());
 
     auto cbmm = toolActions("cbmm", false, "");
     CHECK(hasAction(cbmm, "Load", {"cbmm", "load"}));

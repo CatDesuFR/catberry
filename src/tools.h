@@ -12,7 +12,7 @@ struct Tool {
     const char *program; // catberry-ac, ..., catberry
     const char *branch;
 };
-extern const Tool kTools[9]; // the launcher last
+extern const Tool kTools[10]; // the launcher last
 
 const Tool *toolByName(const std::string &name);
 // Path of the installed program: next to this launcher first, then on

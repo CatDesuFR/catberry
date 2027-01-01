@@ -37,8 +37,8 @@ void usage(FILE *out) {
                  "  catberry -gui                   open the catberry window: install, update and open the tools\n"
                  "\n"
                  "  catberry install TOOL [VERSION] install a tool, or another version of it (default: latest)\n"
-                 "                                  TOOL is ac, mtools, roofce, cbmm, vskm, scan, spotifyao, chablis or\n"
-                 "                                  catberry; add --reinstall\n"
+                 "                                  TOOL is ac, mtools, roofce, cbmm, vskm, scan, spotifyao, chablis,\n"
+                 "                                  olive or catberry; add --reinstall\n"
                  "                                  to install the same version again\n"
                  "  catberry uninstall TOOL         remove a tool, then choose whether to keep its settings\n"
                  "  catberry update [TOOL]          update everything installed, or one tool, to the newest version\n"
@@ -73,6 +73,9 @@ void usage(FILE *out) {
                  "  catberry chablis run            open Chablis (Linux, uses Sober for Roblox)\n"
                  "  catberry chablis launch         start Roblox with your Chablis settings\n"
                  "  catberry chablis -v             print the Chablis version\n"
+                 "  catberry olive run              open Olive, the launcher for LarpCity (Linux)\n"
+                 "  catberry olive use FOLDER       say where the Larp folder with Olive is\n"
+                 "  catberry olive -v               print the Olive version\n"
                  "\n"
                  "Releases: %s/releases\n",
                  kVersion, kRepo);
@@ -162,7 +165,7 @@ int printVersions() {
 #ifndef _WIN32
         if (std::string(tool.name) == "scan") continue; // Windows only
 #else
-        if (std::string(tool.name) == "chablis") continue; // Linux only
+        if (std::string(tool.name) == "chablis" || std::string(tool.name) == "olive") continue; // Linux only
 #endif
         std::string path = findTool(tool.program);
         std::string version = path.empty() ? "" : toolVersion(path);
@@ -194,6 +197,10 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     if (command.tool == "chablis" && command.kind == Command::RunTool) {
         std::fprintf(stderr, "Chablis is currently available on Linux.\n");
+        return 1;
+    }
+    if (command.tool == "olive" && command.kind == Command::RunTool) {
+        std::fprintf(stderr, "Olive is Linux-only.\n");
         return 1;
     }
 #endif

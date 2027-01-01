@@ -358,6 +358,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
     if (name == "vskm") std::printf("List the plugins with: catberry vskm -list\n");
     if (name == "spotifyao") return setUpSpotifyao();
     if (name == "chablis") std::printf("Open Chablis with: catberry chablis run\n");
+    if (name == "olive") std::printf("Open Olive with: catberry olive run\n");
     return 0;
 }
 
@@ -433,11 +434,11 @@ bool running(const char *program) {
 }
 
 // Stops the tool if it is running (errors ignored).
-// Chablis can be removed while open without interrupting an active session.
+// Chablis and Olive can be removed while open without interrupting an active session.
 void stopTool(const Tool &tool) {
     std::string name = tool.name;
     // The launcher is this very process, uninstalling.
-    if (name == "catberry" || name == "chablis" || !running(tool.program)) return;
+    if (name == "catberry" || name == "chablis" || name == "olive" || !running(tool.program)) return;
     std::string path = findTool(tool.program);
     if (name == "roofce" && !path.empty()) runProgram({path, "stop"});
     if (name == "mtools" && !path.empty()) runProgram({path, "-configunload"});
@@ -532,6 +533,7 @@ int uninstallTool(const std::string &name) {
         else
             std::printf("%s is not installed.\n", tool->name);
         if (name == "chablis" && found) std::printf("Your Chablis settings and Sober backups were kept.\n");
+        if (name == "olive" && found) std::printf("Your Larp folder, mods and saves were kept.\n");
         if (offerPersonalFiles(personalFiles(name))) std::printf("Your settings and files were kept.\n");
         return code;
     }
@@ -584,6 +586,7 @@ bool linuxOnly(const std::string &name) {
     if (name == "roofce") std::fprintf(stderr, "roofce is Linux-only (Wayland).\n");
     else if (name == "vskm") std::fprintf(stderr, "vskm is Linux-only (Vesktop on Linux).\n");
     else if (name == "chablis") std::fprintf(stderr, "Chablis is currently available on Linux.\n");
+    else if (name == "olive") std::fprintf(stderr, "Olive is Linux-only.\n");
     else return false;
     return true;
 }
@@ -864,7 +867,7 @@ bool askYesDefault(const std::string &question) {
 int updateTools(const std::string &only) {
     std::vector<const Tool *> tools;
 #ifdef _WIN32
-    if (only == "chablis") {
+    if (only == "chablis" || only == "olive") {
         linuxOnly(only);
         return 1;
     }
@@ -875,7 +878,8 @@ int updateTools(const std::string &only) {
         // kTools ends with the launcher: it updates last, being the program doing it.
         for (const Tool &t : kTools) {
 #ifdef _WIN32
-            if (std::string(t.name) == "roofce" || std::string(t.name) == "vskm" || std::string(t.name) == "chablis")
+            if (std::string(t.name) == "roofce" || std::string(t.name) == "vskm" || std::string(t.name) == "chablis" ||
+                std::string(t.name) == "olive")
                 continue; // Linux-only
 #else
             if (std::string(t.name) == "scan") continue; // Windows only

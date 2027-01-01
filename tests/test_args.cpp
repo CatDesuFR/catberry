@@ -63,6 +63,12 @@ void testArgs() {
     CHECK(c.kind == Command::ListVersions && c.tool == "chablis");
     c = parse({"chablis", "run"});
     CHECK(c.kind == Command::RunTool && c.tool == "chablis" && c.toolArgStart == 2);
+    c = parse({"olive", "run"});
+    CHECK(c.kind == Command::RunTool && c.tool == "olive" && c.toolArgStart == 2);
+    c = parse({"olive", "use", "/games/Larp"});
+    CHECK(c.kind == Command::RunTool && c.tool == "olive" && c.toolArgStart == 2);
+    c = parse({"olive", "uninstall"});
+    CHECK(c.kind == Command::Uninstall && c.tool == "olive");
     c = parse({"roofce", "gui"});
     CHECK(c.kind == Command::RunTool && c.tool == "roofce" && c.toolArgStart == 2);
     c = parse({"roofce"});
