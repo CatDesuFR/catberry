@@ -94,6 +94,29 @@ void testBuildSlots() {
         CHECK(oldRead.config.fps == Settings{}.fps && oldRead.name == "Old");
     }
 
+    // Renaming a save changes only the name; look, sound and config are preserved.
+    {
+        TempDir tmp;
+        const Paths p = findPaths(fs::path(tmp.path()));
+        BuildSlot b;
+        b.name = "Before";
+        b.sound = "local:x.wav";
+        b.config.fps = 90;
+        std::string id;
+        CHECK(saveBuild(p, id, b, "builtin:poly-haven-clouds", error));
+        BuildSlot pre;
+        CHECK(readBuild(p, id, pre, error));
+        const std::string look0 = pre.look.summary();
+        CHECK(renameBuild(p, id, "After", error));
+        BuildSlot r;
+        CHECK(readBuild(p, id, r, error));
+        CHECK(r.name == "After" && r.sound == "local:x.wav" && r.config.fps == 90);
+        CHECK(r.look.summary() == look0);                  // payload untouched
+        CHECK(!renameBuild(p, id, "", error));             // empty name rejected
+        CHECK(!renameBuild(p, id, std::string(81, 'x'), error)); // over 80 bytes rejected
+        CHECK(!renameBuild(p, "deadbeef0000", "X", error) && error.empty()); // missing id
+    }
+
     // Hard cap of 100; delete frees a slot.
     {
         TempDir tmp;

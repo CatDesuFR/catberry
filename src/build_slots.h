@@ -40,3 +40,8 @@ bool saveBuild(const Paths &paths, std::string &id, const BuildSlot &build,
 
 // Deletes one build by id.
 bool deleteBuild(const Paths &paths, const std::string &id, std::string &error);
+
+// Renames a build in place, rewriting only the header. The encoded look payload,
+// sound and config are preserved byte-for-byte. A missing build fails with an
+// empty error; an invalid name fails with a message.
+bool renameBuild(const Paths &paths, const std::string &id, const std::string &name, std::string &error);

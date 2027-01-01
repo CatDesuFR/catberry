@@ -192,3 +192,35 @@ bool deleteBuild(const Paths &paths, const std::string &id, std::string &error) 
     error = ec ? "Couldn't delete the build." : "";
     return false;
 }
+
+bool renameBuild(const Paths &paths, const std::string &id, const std::string &name, std::string &error) {
+    error.clear();
+    const auto file = buildPath(paths, id);
+    if (file.empty()) {
+        error = "That build id isn't valid.";
+        return false;
+    }
+    std::error_code ec;
+    if (fs::symlink_status(file, ec).type() == fs::file_type::not_found) return false;  // missing: empty error
+    std::string bytes;
+    error = "Couldn't read the saved build.";
+    if (!readFile(file, bytes, (96u << 20) + kHeaderLimit) || bytes.compare(0, kMagic.size(), kMagic) != 0) return false;
+    const auto end = bytes.find('\n', kMagic.size());
+    BuildSlot meta;
+    if (end == std::string::npos || end >= kHeaderLimit ||
+        !parseHeader(bytes.substr(kMagic.size(), end - kMagic.size()), meta)) return false;
+    meta.name = name;
+    if (!validBuild(meta)) {
+        error = "Enter a build name with 1 to 80 bytes of text.";
+        return false;
+    }
+    OverlayLock lock(paths, error);
+    if (!lock) return false;
+    nlohmann::json fields = {{"name", meta.name}, {"sound", meta.sound}, {"place", meta.placeId},
+                             {"game", meta.game}, {"config", settingsToJson(meta.config)}};
+    std::string rewritten = std::string(kMagic) +
+        fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n" + bytes.substr(end + 1);
+    if (writeFile(file, rewritten)) { error.clear(); return true; }
+    error = "Couldn't save the build.";
+    return false;
+}

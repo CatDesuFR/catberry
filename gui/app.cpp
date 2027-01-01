@@ -37,7 +37,7 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-enum Page { Launcher, Games, Mods, Engine, Global, Sounds, Textures, Appearance, Share, About,
+enum Page { Launcher, Saves, Games, Mods, Engine, Global, Sounds, Textures, Appearance, Share, About,
 #ifdef CHABLIS_PRIVATE
             Private
 #endif
@@ -47,13 +47,14 @@ constexpr int kPageCount = Private + 1;
 #else
 constexpr int kPageCount = About + 1;
 #endif
-const char *kPages[kPageCount] = {"Launcher", "Games", "Mods", "Engine", "Global", "Sounds", "Textures", "Appearance", "Share", "About"
+const char *kPages[kPageCount] = {"Launcher", "Saves", "Games", "Mods", "Engine", "Global", "Sounds", "Textures", "Appearance", "Share", "About"
 #ifdef CHABLIS_PRIVATE
                                   , "Private"
 #endif
 };
 const char *kPageAbout[kPageCount] = {
-    "Choose a saved build, review launch changes, or restore Sober.",
+    "Review launch changes or restore Sober.",
+    "Save the current setup, pick one, and launch it.",
     "Look up Roblox games and users by id, vote, and see friends in game.",
     "Change the default sky and browse community packs.",
     "Tune Roblox graphics with presets and custom FastFlags.",
@@ -118,6 +119,7 @@ struct SlotDone {
     bool ok = false;
     bool saved = false;
     bool applied = false;
+    bool useConfig = false;
     std::shared_ptr<BuildSlot> build;
     std::string sky, message = kOops;
 };
@@ -138,6 +140,9 @@ char g_buildGame[65] = {};
 std::string g_buildSound, g_buildPlace;
 std::shared_ptr<BuildSlot> g_launchBuild;
 std::string g_launchBuildId;      // id behind g_launchBuild, for Load for editing
+char g_saveSearch[64] = {};
+char g_renameBuf[81] = {};
+std::string g_renameId;           // the save being renamed in the popup
 bool g_presetApplying = false;
 std::future<SoundDone> g_soundJob;
 std::future<int> g_fleasionJob;
@@ -701,10 +706,11 @@ void showSoundAndPlace(const std::string &sound, const std::string &place) {
 
 void refreshBuilds() { g_builds = listBuilds(g_paths); }
 
-void openBuildForReview(const std::string &id) {
-    g_slotJob = job([id] {
+void openBuildForReview(const std::string &id, bool useConfig = false) {
+    g_slotJob = job([id, useConfig] {
         SlotDone result;
         result.id = id;
+        result.useConfig = useConfig;
         result.build = std::make_shared<BuildSlot>();
         result.ok = readBuild(g_paths, id, *result.build, result.message);
         if (!result.ok && result.message.empty()) result.message = "That build is no longer there.";
@@ -718,6 +724,7 @@ void saveSelectedBuild() {
     build.sound = g_buildSound;
     build.placeId = g_buildPlace;
     build.game = g_buildGame;
+    build.config = g_edit;
     g_slotJob = job([build = std::move(build), id = g_buildId, sky = g_edit.sky]() mutable {
         SlotDone result;
         result.saved = true;
@@ -736,106 +743,90 @@ void readTextures() {
     g_replRead = true;
 }
 
-void pageBuilds() {
-    beginCard("my-build");
-    ImGui::TextUnformatted("Builds");
-    muted("Save up to 100 builds on this device. Each keeps a sky, the supported UI textures and a sound reference, classified by the game it's for. Skies work for every build.");
-    ImGui::BeginDisabled(changingAssets());
+void pageSaves() {
+    beginCard("saves");
+    ImGui::TextUnformatted("Saves");
+    muted("A save captures your current graphics, sky, overlay textures and sound. Pick one to make it active, then launch. Saves are shared across accounts.");
 
+    ImGui::BeginDisabled(changingAssets());
+    ImGui::SetNextItemWidth(px(260));
+    ImGui::InputTextWithHint("##save-name", "Name this save", g_buildName, sizeof g_buildName);
+    ImGui::SameLine();
+    const bool full = (int)g_builds.size() >= kMaxBuilds;
+    ImGui::BeginDisabled(full || g_buildName[0] == 0);
+    if (ImGui::Button("Save current config")) {
+        g_buildId.clear();            // a save is always a new entry
+        g_buildGame[0] = 0;
+        g_buildPlace.clear();
+        saveSelectedBuild();          // captures g_edit + the current look + g_buildSound
+        g_buildName[0] = 0;
+    }
+    ImGui::EndDisabled();
+    if (full) coloured(g_theme.warning, "You can keep at most 100 saves — delete one first.");
+
+    ImGui::Separator();
     if (g_builds.empty())
-        muted("No saved builds yet. Choose a sky in Mods, set up overlay textures in Textures, or add a sound in Sounds. Then save your first build here.");
+        muted("No saves yet. Set up a sky in Mods, overlay textures in Textures, and a sound in Sounds, then save your current setup above.");
     else {
-        ImGui::Text("Saved builds (%zu / %d)", g_builds.size(), kMaxBuilds);
-        std::string toOpen, toDelete;
-        ImGui::BeginChild("builds-list", ImVec2(0, px(170)), true);
+        if (g_builds.size() > 6) {
+            ImGui::SetNextItemWidth(px(240));
+            ImGui::InputTextWithHint("##save-search", "Search saves", g_saveSearch, sizeof g_saveSearch);
+        }
+        auto low = [](std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return s; };
+        const std::string want = low(g_saveSearch);
+        std::string toUse, toDelete, toRename;
+        ImGui::BeginChild("saves-list", ImVec2(0, px(220)), true);
         for (const auto &meta : g_builds) {
+            if (!want.empty() && low(meta.name).find(want) == std::string::npos) continue;
             ImGui::PushID(meta.id.c_str());
             ImGui::TextUnformatted(meta.name.c_str());
-            if (!meta.game.empty()) { ImGui::SameLine(); ImGui::TextDisabled("[%s]", meta.game.c_str()); }
-            if (meta.id == g_buildId) { ImGui::SameLine(); ImGui::TextDisabled("(editing)"); }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Open")) toOpen = meta.id;
+            ImGui::TextDisabled("(%d FPS \u00b7 %s)", meta.config.fps, skyTitle(meta.config.sky).c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Use")) toUse = meta.id;
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Rename")) { toRename = meta.id; std::snprintf(g_renameBuf, sizeof g_renameBuf, "%s", meta.name.c_str()); }
             ImGui::SameLine();
             if (ImGui::SmallButton("Delete")) toDelete = meta.id;
             ImGui::PopID();
         }
         ImGui::EndChild();
-        if (!toOpen.empty()) openBuildForReview(toOpen);
+        if (!toUse.empty()) openBuildForReview(toUse, true);   // load config into active, then Review launch
+        if (!toRename.empty()) { g_renameId = toRename; ImGui::OpenPopup("Rename save"); }
         if (!toDelete.empty()) {
             std::string err;
             if (deleteBuild(g_paths, toDelete, err)) {
-                if (g_buildId == toDelete) { g_buildId.clear(); g_buildName[0] = 0; g_buildGame[0] = 0; }
+                if (g_buildId == toDelete) { g_buildId.clear(); g_buildName[0] = 0; }
                 refreshBuilds();
-            } else toast(err.empty() ? "Couldn't delete that build." : err, true);
+            } else toast(err.empty() ? "Couldn't delete that save." : err, true);
         }
     }
-    ImGui::Separator();
-
-    ImGui::TextUnformatted(g_buildId.empty() ? "New build" : "Editing a saved build");
-    ImGui::InputText("Build name", g_buildName, sizeof g_buildName);
-    ImGui::InputText("Game (optional)", g_buildGame, sizeof g_buildGame);
-    std::vector<std::string> games;
-    for (const auto &m : g_builds) if (!m.game.empty()) games.push_back(m.game);
-    for (const auto &t : replaceableAssets()) if (!t.game.empty()) games.push_back(t.game);
-    std::sort(games.begin(), games.end());
-    games.erase(std::unique(games.begin(), games.end()), games.end());
-    if (!games.empty() && ImGui::BeginCombo("Pick a game", "Choose")) {
-        for (const auto &g : games)
-            if (ImGui::Selectable(g.c_str(), g == g_buildGame))
-                std::snprintf(g_buildGame, sizeof g_buildGame, "%s", g.c_str());
-        ImGui::EndCombo();
-    }
-
-    const bool full = g_buildId.empty() && (int)g_builds.size() >= kMaxBuilds;
-    ImGui::BeginDisabled(full);
-    if (ImGui::Button(g_buildId.empty() ? "Save as new build" : "Save changes")) {
-        if (g_buildId.empty()) saveSelectedBuild();
-        else ImGui::OpenPopup("Replace saved build");
-    }
-    ImGui::EndDisabled();
-    if (full) { ImGui::SameLine(); coloured(g_theme.warning, "100-build limit reached — delete one first."); }
-    if (ImGui::BeginPopupModal("Replace saved build", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextWrapped("Replace the saved build with the current setup?");
-        if (ImGui::Button("Replace")) { saveSelectedBuild(); ImGui::CloseCurrentPopup(); }
+    if (ImGui::BeginPopupModal("Rename save", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::InputText("New name", g_renameBuf, sizeof g_renameBuf);
+        if (ImGui::Button("Rename")) {
+            std::string err;
+            if (renameBuild(g_paths, g_renameId, g_renameBuf, err)) { refreshBuilds(); ImGui::CloseCurrentPopup(); }
+            else toast(err.empty() ? "Couldn't rename that save." : err, true);
+        }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    if (!g_buildId.empty()) {
-        ImGui::SameLine();
-        if (ImGui::Button("Start a new build")) { g_buildId.clear(); g_buildName[0] = 0; g_buildGame[0] = 0; }
-    }
-
     ImGui::EndDisabled();
+
     ImGui::Separator();
     ImGui::TextUnformatted("Current setup");
     ImGui::TextWrapped("Sky: %s", skyTitle(g_edit.sky).c_str());
     readTextures();
     if (!g_replError.empty()) coloured(g_theme.warning, g_replError);
-    for (const auto &target : assetsForGame(g_buildGame))
+    for (const auto &target : replaceableAssets())
         if (std::any_of(g_repl.begin(), g_repl.end(), [&](const auto &r) { return target.apkPath == r.apkPath; }))
             ImGui::BulletText("%s", target.title.c_str());
+    ImGui::Text("%d FPS \u00b7 %zu FastFlags \u00b7 Theme %s", g_edit.fps, g_edit.flags.size(), g_themeName.c_str());
     showSoundAndPlace(g_buildSound, g_buildPlace);
-    const std::string placeLabel = g_buildPlace.empty() ? "None" : g_buildPlace;
-    if (ImGui::BeginCombo("Studio place", placeLabel.c_str())) {
-        PlaceSounds places;
-        std::string placeError;
-        if (ImGui::Selectable("None", g_buildPlace.empty())) g_buildPlace.clear();
-        if (loadPlaceSounds(g_paths, places, placeError)) {
-            for (const auto &place : places) {
-                ImGui::PushID(place.placeId.c_str());
-                const auto label = place.name + " (" + place.placeId + ")";
-                if (ImGui::Selectable(label.c_str(), g_buildPlace == place.placeId)) g_buildPlace = place.placeId;
-                ImGui::PopID();
-            }
-            if (places.empty()) muted("Add a place you can edit on the Sounds page.");
-        } else {
-            coloured(g_theme.warning, placeError);
-        }
-        ImGui::EndCombo();
-    }
-    if (!g_buildSound.empty() || !g_buildPlace.empty()) {
-        if (ImGui::SmallButton("Clear sound and place")) { g_buildSound.clear(); g_buildPlace.clear(); }
+    if (!g_buildSound.empty()) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear sound")) g_buildSound.clear();
     }
     if (ImGui::Button("Sky and texture library")) g_page = Mods;
     ImGui::SameLine();
@@ -853,7 +844,6 @@ void pageLauncher() {
     } else if (!g_status.runningKnown) coloured(g_theme.warning, "Installed. Chablis couldn't check whether Roblox is open.");
     else coloured(g_theme.good, g_status.running ? "Installed. Roblox is open." : "Installed and ready.");
     endCard();
-    pageBuilds();
     beginCard("launch-settings");
     ImGui::TextUnformatted("Launch settings");
     std::string sky = skyTitle(g_edit.sky);
@@ -2372,7 +2362,7 @@ void pagePrivate() {
 #endif
 
 // ---- settings workspace ----
-constexpr Icon kPageIcons[kPageCount] = {IPlay, IGlobe, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IDrop, ILink, IInfo
+constexpr Icon kPageIcons[kPageCount] = {IPlay, IPlay, IGlobe, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IDrop, ILink, IInfo
 #ifdef CHABLIS_PRIVATE
                                          , IDrop
 #endif
@@ -2427,7 +2417,7 @@ void sidebar(float width, float height) {
     ImGui::Separator();
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(8), px(3)});
-    sidebarGroup("Roblox", {Launcher, Games, Global, Engine});
+    sidebarGroup("Roblox", {Launcher, Saves, Games, Global, Engine});
     sidebarGroup("Customization", {Mods, Sounds, Textures, Appearance});
     sidebarGroup("Manage", {Share, About});
 #ifdef CHABLIS_PRIVATE
@@ -2466,6 +2456,7 @@ void settingsPage(float width, float height) {
         ImGui::BeginDisabled(g_presetApplying);
         switch (g_page) {
         case Launcher: pageLauncher(); break;
+        case Saves: pageSaves(); break;
         case Games: pageGames(); break;
         case Mods: pageMods(); break;
         case Engine: pageEngine(); break;
@@ -2702,6 +2693,12 @@ void collect() {
                 std::snprintf(g_buildGame, sizeof g_buildGame, "%s", slot.build->game.c_str());
             }
         } else if (slot.ok && !slot.saved) {
+            if (slot.useConfig && slot.build) {
+                autosave();                              // keep the outgoing config first
+                g_saved = g_edit = slot.build->config;   // make the save's settings active
+                save();
+                g_buildSound = slot.build->sound;
+            }
             g_launchBuild = std::move(slot.build);
             g_launchBuildId = slot.id;
         }
