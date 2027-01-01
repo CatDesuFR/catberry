@@ -16,9 +16,19 @@ The game is not included, and neither are LarpCity's files. You need your own co
 ## Install
 1. `catberry login NAME` (new here? `catberry register NAME`), then `catberry activate KEY` with the key you were given.
 2. `catberry install olive`, or press Install in the Catberry window.
-3. Unpack LarpCity 1.4.3 (the FULL zip for your system) from its releases page.
-4. `catberry olive setup /path/to/Larp` puts Olive into it. Nothing has to be compiled.
-5. `catberry olive run`
+3. Download LarpCity 1.4.3 from its [releases page](https://git.larpcity.xyz/larpcity/larp/releases): the FULL zip for your system. You do not have to unpack it.
+4. `catberry olive run`, or Open in the Catberry window. Olive asks for LarpCity: choose the zip, choose its folder if it is unpacked already, or press **Find it for me**. It unpacks the zip to `Games/Larp` in your home folder, or where you say, and puts itself in.
+5. On Linux the next step, **Necessities**, shows what LarpCity needs and installs what is missing.
+
+Without a window: `catberry olive setup` finds LarpCity, `catberry olive setup ZIP` or `FOLDER` takes the one you name, and `catberry olive needs install` installs the necessities.
+
+### What Necessities installs (Linux)
+- umu-launcher 1.4.4 to `~/.local/bin`, when you have none
+- GE-Proton11-20 (about 600 MB) to `~/.local/share/Steam/compatibilitytools.d`, when you have no Proton
+- winetricks, cabextract and Python, through your package manager, which asks for your password (Debian has no winetricks unless `contrib` is on; the game can start without it)
+- Proton's own folder for the game, with LarpCity's `linux/setup.sh`
+
+The first two come from their projects' GitHub releases and are checked against fixed SHA-256 sums. On Windows nothing more is needed: the FULL zip has it all.
 
 There are packages for Arch, Fedora, Debian 13, Ubuntu 26.04 and Windows 10/11. **The Windows version has been started under Wine only, not yet on a real Windows PC.**
 

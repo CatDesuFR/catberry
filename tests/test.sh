@@ -10,7 +10,7 @@ bad() { echo "FAILED: $1" >&2; exit 1; }
 refused() { if ./catberry-olive "$@" > "$work/out" 2>&1; then bad "$* was accepted"; fi; ok; }
 
 [[ $(./catberry-olive -v) == "catberry-olive "* ]] || bad version; ok
-refused run
+refused folder
 grep -q 'catberry olive setup' "$work/out" || bad "says what to do"; ok
 refused use "$work/none"
 mkdir -p "$work/My Games/Larp/bin" "$work/My Games/Larp/sdk"
@@ -30,9 +30,19 @@ mkdir -p "$larp/bin" "$larp/linux" "$files/bin" "$files/sdk" "$files/linux"
 echo old > "$larp/bin/larp.exe"; echo old > "$larp/larpcity-launcher"; echo mine > "$larp/options.ini"
 echo new > "$files/bin/larp.exe"; touch "$files/sdk/larp_mod.h" "$files/linux/run.sh"
 printf '#!/bin/sh\necho opened\n' > "$files/larpcity-launcher"; chmod +x "$files/larpcity-launcher"
+OLIVE_SHARE=$work/nothing refused run
 OLIVE_SHARE=$work/nothing refused setup "$larp"
 grep -q 'install it again' "$work/out" || bad "says the files are missing"; ok
 export OLIVE_SHARE=$work/share
+# Without a folder, and for a zip, the launcher of the package does the work.
+printf '#!/bin/sh\necho "$OLIVE_ASK_LARP|${OLIVE_COMMAND##*/}|$*"\n' > "$files/larpcity-launcher"
+touch "$work/a b.zip"
+XDG_CONFIG_HOME=$work/new bash -c '[[ $(./catberry-olive run --x) == "1|catberry-olive|--x" ]]' || bad "run asks for LarpCity"; ok
+[[ $(./catberry-olive setup) == "|catberry-olive|--add-larp" ]] || bad "setup looks for LarpCity"; ok
+[[ $(./catberry-olive setup "$work/a b.zip" /to) == "|catberry-olive|--add-larp $work/a b.zip /to" ]] || bad "setup with a zip"; ok
+[[ $(./catberry-olive needs install) == "|catberry-olive|--needs install" ]] || bad needs; ok
+refused setup "$work/none.zip"
+printf '#!/bin/sh\necho opened\n' > "$files/larpcity-launcher"
 refused setup "$larp"
 grep -q '1.4.3' "$work/out" && [[ $(cat "$larp/bin/larp.exe") == old ]] || bad "another LarpCity was changed"; ok
 echo 'LarpCity v1.4.3' > "$larp/BUILD.txt"

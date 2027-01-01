@@ -9,7 +9,8 @@ Requires:       bash catberry
 # What the programs for your LarpCity folder need is not needed by this package.
 %global __requires_exclude_from ^/usr/share/catberry-olive/.*$
 %global __provides_exclude_from ^/usr/share/catberry-olive/.*$
-Suggests:       git rustup clang lld python3
+Recommends:     python3 cabextract winetricks
+Suggests:       git rustup clang lld
 
 %description
 The catberry olive command, and the programs it puts into your own LarpCity

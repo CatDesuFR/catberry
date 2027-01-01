@@ -3,7 +3,8 @@ Version: @VERSION@
 Architecture: amd64
 Maintainer: Catberry maintainers
 Depends: @SHLIBS@, bash, catberry
-Suggests: git, rustup, clang, lld, python3
+Recommends: python3, cabextract, pkexec
+Suggests: winetricks, git, rustup, clang, lld
 Homepage: https://github.com/CatDesuFR/catberry/tree/olive
 Description: Olive, a launcher for LarpCity
  The catberry olive command, and the programs it puts into your own LarpCity

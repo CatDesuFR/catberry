@@ -1,4 +1,5 @@
-// catberry olive: puts Olive into your LarpCity folder, and opens it.
+// catberry olive: puts Olive into your LarpCity folder, and opens it. Olive's launcher in
+// the package unpacks the LarpCity zip and looks for what is missing (--add-larp, --needs).
 // The game and LarpCity's own files are not included.
 #include <cstdio>
 #include <cstdlib>
@@ -101,9 +102,9 @@ std::string readAll(const fs::path &file) {
 fs::path savedFolder() {
     std::string line = readAll(configFile());
     line = line.substr(0, line.find('\n'));
-    if (line.empty()) throw Fail("no Larp folder yet. Put Olive into yours with: catberry olive setup FOLDER");
+    if (line.empty()) throw Fail("no Larp folder yet. Add yours with: catberry olive setup");
     const fs::path dir = fs::u8path(line);
-    if (!isOlive(dir)) throw Fail("Olive is not in " + line + " any more. Run: catberry olive setup FOLDER");
+    if (!isOlive(dir)) throw Fail("Olive is not in " + line + " any more. Run: catberry olive setup");
     return dir;
 }
 
@@ -132,6 +133,75 @@ void put(const fs::path &from, const fs::path &to) {
         fs::remove(fresh, ignored);
         throw Fail("could not replace " + text(to) + ": " + ec.message() + ". Close the game and its launcher first.");
     }
+}
+
+void setEnv(const char *name, const fs::path &value) {
+#ifdef _WIN32
+    SetEnvironmentVariableW(std::wstring(name, name + std::char_traits<char>::length(name)).c_str(), value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
+#ifdef _WIN32
+// One argument as CommandLineToArgvW reads it back: a quote or the closing one may follow backslashes.
+std::wstring quoted(const std::wstring &arg) {
+    std::wstring out = L"\"";
+    size_t slashes = 0;
+    for (wchar_t c : arg) {
+        if (c == L'"') out.append(slashes + 1, L'\\');
+        slashes = c == L'\\' ? slashes + 1 : 0;
+        out += c;
+    }
+    return out.append(slashes, L'\\') + L"\"";
+}
+
+HANDLE start(const fs::path &program, const std::vector<fs::path> &args, const fs::path &in, HANDLE output) {
+    std::wstring line = quoted(program.wstring());
+    for (const fs::path &a : args) line += L" " + quoted(a.wstring());
+    STARTUPINFOW info{};
+    info.cb = sizeof info;
+    if (output) {
+        info.dwFlags = STARTF_USESTDHANDLES;
+        info.hStdOutput = info.hStdError = output;
+    }
+    PROCESS_INFORMATION made{};
+    if (!CreateProcessW(program.c_str(), &line[0], nullptr, nullptr, output != nullptr, 0, nullptr, in.c_str(), &info, &made))
+        throw Fail("could not open " + text(program) + " (error " + std::to_string(GetLastError()) + ")");
+    CloseHandle(made.hThread);
+    return made.hProcess;
+}
+#endif
+
+// Olive's launcher in the package, for what it does without a window. It is no console
+// program on Windows, so what it writes comes through a pipe.
+int packaged(const std::vector<fs::path> &args) {
+    const fs::path program = share() / "files" / kLauncher;
+    if (!fs::exists(program)) throw Fail("Olive's files are missing; install it again: catberry install olive --reinstall");
+    setEnv("OLIVE_COMMAND", self());
+    std::cout << std::flush;
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
+    HANDLE in = nullptr, out = nullptr;
+    if (!CreatePipe(&in, &out, &inherit, 0)) throw Fail("could not start " + text(program));
+    SetHandleInformation(in, HANDLE_FLAG_INHERIT, 0);
+    const HANDLE child = start(program, args, fs::current_path(), out);
+    CloseHandle(out);
+    char part[4096];
+    for (DWORD n = 0; ReadFile(in, part, sizeof part, &n, nullptr) && n > 0;) std::cout.write(part, n).flush();
+    CloseHandle(in);
+    WaitForSingleObject(child, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(child, &code);
+    CloseHandle(child);
+    return int(code);
+#else
+    std::vector<char *> list{const_cast<char *>(program.c_str())};
+    for (const fs::path &a : args) list.push_back(const_cast<char *>(a.c_str()));
+    list.push_back(nullptr);
+    execv(program.c_str(), list.data());
+    throw Fail("could not open " + text(program));
+#endif
 }
 
 void setup(const fs::path &given) {
@@ -197,17 +267,19 @@ void build(const fs::path &given) {
 #endif
 
 void run(const std::vector<fs::path> &more) {
-    const fs::path dir = savedFolder(), program = dir / kLauncher;
+    fs::path dir;
+    try {
+        dir = savedFolder();
+    } catch (const Fail &) {
+        // Nothing to open yet: the launcher of the package asks for LarpCity first.
+        dir = share() / "files";
+        if (!fs::exists(dir / kLauncher)) throw;
+        setEnv("OLIVE_ASK_LARP", "1");
+    }
+    const fs::path program = dir / kLauncher;
+    setEnv("OLIVE_COMMAND", self());
 #ifdef _WIN32
-    std::wstring line = L"\"" + program.wstring() + L"\"";
-    for (const fs::path &a : more) line += L" \"" + a.wstring() + L"\"";
-    STARTUPINFOW start{};
-    start.cb = sizeof start;
-    PROCESS_INFORMATION info{};
-    if (!CreateProcessW(program.c_str(), &line[0], nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &start, &info))
-        throw Fail("could not open " + text(program) + " (error " + std::to_string(GetLastError()) + ")");
-    CloseHandle(info.hThread);
-    CloseHandle(info.hProcess);
+    CloseHandle(start(program, more, dir, nullptr));
 #else
     fs::current_path(dir);
     std::vector<char *> args{const_cast<char *>(program.c_str())};
@@ -219,8 +291,11 @@ void run(const std::vector<fs::path> &more) {
 }
 
 const char *const kUsage = "Usage:\n"
-                           "  catberry olive setup FOLDER put Olive into your LarpCity 1.4.3 folder\n"
-                           "  catberry olive run          open Olive\n"
+                           "  catberry olive run          open Olive; the first time it asks for LarpCity\n"
+                           "  catberry olive setup        find your LarpCity 1.4.3 and put Olive into it\n"
+                           "  catberry olive setup FOLDER the same for this folder\n"
+                           "  catberry olive setup ZIP [TO] unpack the LarpCity zip first (to Games/Larp)\n"
+                           "  catberry olive needs [install] show, or install, what LarpCity needs\n"
                            "  catberry olive use FOLDER   choose another folder that has Olive\n"
                            "  catberry olive folder       print the folder in use\n"
 #ifndef _WIN32
@@ -237,6 +312,17 @@ int command(const std::vector<fs::path> &args) {
     if (what == "folder") return std::cout << text(savedFolder()) << "\n", 0;
     if (what == "-v" || what == "--version" || what == "version") return std::cout << "catberry-olive " OLIVE_VERSION "\n", 0;
     if (what == "-h" || what == "--help" || what == "help") return std::cout << kUsage, 0;
+    if (what == "setup" && (more.empty() || !fs::is_directory(more[0]))) {
+        if (!more.empty() && !fs::exists(more[0])) throw Fail("there is no " + text(more[0]));
+        std::vector<fs::path> ask{"--add-larp"};
+        ask.insert(ask.end(), more.begin(), more.end());
+        return packaged(ask);
+    }
+    if (what == "needs") {
+        std::vector<fs::path> ask{"--needs"};
+        ask.insert(ask.end(), more.begin(), more.end());
+        return packaged(ask);
+    }
     void (*act)(const fs::path &) = what == "setup" ? setup : what == "use" ? use : nullptr;
 #ifndef _WIN32
     if (what == "build") act = build;
