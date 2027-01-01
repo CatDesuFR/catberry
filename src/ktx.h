@@ -8,6 +8,7 @@
 struct Image {
     int w = 0, h = 0;
     std::vector<uint8_t> rgb;  // w * h * 3
+    std::vector<uint8_t> alpha = {};  // empty for an opaque image
 };
 
 struct SkyFormat {
@@ -26,5 +27,5 @@ std::string encodeKtx(const Image &image, const SkyFormat &format);
 bool decodeKtx(const std::string &ktx, Image &out);
 
 // False if it isn't a picture, or has a side longer than `most`.
-bool loadImage(const std::string &bytes, Image &out, int most = 8192);
+bool loadImage(const std::string &bytes, Image &out, int most = 8192, bool keepAlpha = false);
 Image resize(const Image &in, int w, int h);

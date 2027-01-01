@@ -135,16 +135,32 @@ bool blockedWhileRunning(std::string &message) {
 }
 
 namespace {
+constexpr const char *kSkyRestoreFailed = "Couldn't restore the sky. Try the restore again.";
+
 bool restoreOverlay(const Paths &paths, std::string &message) {
     bool skyOk = removeSky(paths);
     bool texturesOk = removeAllAssets(paths, message);
     if (!skyOk) {
         if (!message.empty()) message += "\n";
-        message += "Couldn't restore the sky. Try the restore again.";
+        message += kSkyRestoreFailed;
     }
     return skyOk && texturesOk;
 }
 } // namespace
+
+bool restoreSky(const Paths &paths, std::string &message, bool *skyCleared) {
+    message.clear();
+    if (skyCleared) *skyCleared = false;
+    OverlayLock lock(paths, message);
+    if (!lock || blockedWhileRunning(message) || !clearSavedSky(paths, message)) return false;
+    if (skyCleared) *skyCleared = true;
+    if (!removeSky(paths)) {
+        message = kSkyRestoreFailed;
+        return false;
+    }
+    message = "Restored the original sky.";
+    return true;
+}
 
 bool restoreAllAssets(const Paths &paths, std::string &message, bool *skyCleared) {
     message.clear();

@@ -20,6 +20,9 @@ LaunchResult launch(const Paths &paths, const Settings &settings, std::string &m
                     const UniversalPreset *build = nullptr, const std::string &joinUri = {});
 // Puts Sober's flags, frame rate cap, sky and textures back as they were before Chablis.
 bool undoAll(const Paths &paths, std::string &message);
+// Clears the saved sky and restores the sky overlay. skyCleared reports whether
+// the choice was cleared even if the overlay still needs recovery.
+bool restoreSky(const Paths &paths, std::string &message, bool *skyCleared = nullptr);
 // Clears the saved sky and restores the overlay assets Chablis tracks.
 // skyCleared reports whether the sky choice was cleared even if recovery was partial.
 bool restoreAllAssets(const Paths &paths, std::string &message, bool *skyCleared = nullptr);

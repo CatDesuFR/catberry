@@ -9,6 +9,7 @@ int main() {
     testSky();
     testSkinPreview();
     testSkinLibrary();
+    testTextureLibrary();
     testPacks();
     testLaunch();
     testTheme();

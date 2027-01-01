@@ -2,9 +2,9 @@
 
 #include "json.hpp"
 #include "launch.h"
+#include "texture_library.h"
 
 #include <algorithm>
-#include <cmath>
 #include <set>
 
 namespace skin {
@@ -51,17 +51,9 @@ bool bundleFile(const fs::path &file) {
 } // namespace
 
 bool readTexture(const fs::path &file, Image &image, std::string &error) {
-    std::string bytes;
-    if (!readFile(file, bytes, 60u << 20) ||
-        (bytes.compare(0, 8, "\x89PNG\r\n\x1a\n") != 0 && bytes.compare(0, 3, "\xff\xd8\xff") != 0) ||
-        !loadImage(bytes, image, 4096)) {
-        error = "Choose a readable PNG or JPEG up to 60 MiB and 4096 pixels per side.";
-        return false;
-    }
-    const double scale = double(maxTextureSide) / std::max(image.w, image.h);
-    if (scale < 1)
-        image = resize(image, std::max(1, int(std::round(image.w * scale))),
-                      std::max(1, int(std::round(image.h * scale))));
+    if (!textures::readPicture(file, image, error)) return false;
+    if (std::max(image.w, image.h) > maxTextureSide)
+        image = textures::downsample(image, maxTextureSide);
     return true;
 }
 

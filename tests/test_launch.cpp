@@ -179,5 +179,53 @@ void testLaunch() {
     std::vector<std::string> notes;
     CHECK(applySettings(p, loadSettings(p), notes, msg) && slurp(face) == "prior sky" && !fs::exists(skyState));
 
+    // A sky-only restore handles its own record and backups alongside an
+    // independent texture replacement, even when sky recovery needs a retry.
+    const std::string textureRecord = R"({"content/x.png":{"source":"/src.png","backedUp":true}})";
+    const auto textureBackup = p.backups() / "assetoverlay/content/x.png";
+    const auto skyBackup = p.backups() / "sky/sky512_ft.tex";
+    const auto blockedFace = face.parent_path() / "sky512_up.tex";
+    const auto audio = p.overlay / "content/sounds/keep.ogg";
+    const std::string soberBefore = slurp(p.soberConfig), basicBefore = slurp(p.basicSettings);
+    CHECK(writeFile(settings, saved) && writeFile(skyState, "{}") &&
+          writeFile(face, "changed sky") && writeFile(skyBackup, "prior sky"));
+    CHECK(writeFile(tile, "changed texture") && writeFile(textureBackup, "prior texture") &&
+          writeFile(p.data / "asset-overlay.json", textureRecord) && writeFile(audio, "existing audio"));
+    auto texturesIntact = [&] {
+        return slurp(tile) == "changed texture" && slurp(textureBackup) == "prior texture" &&
+               slurp(p.data / "asset-overlay.json") == textureRecord;
+    };
+    bool skyCleared = true;
+    auto skyUnchanged = [&] {
+        return !skyCleared && slurp(face) == "changed sky" && slurp(skyState) == "{}" &&
+               slurp(skyBackup) == "prior sky" && texturesIntact();
+    };
+    {
+        OverlayLock lock(p, msg);
+        CHECK(lock && !restoreSky(p, msg, &skyCleared) && msg.find("lock") != std::string::npos &&
+              slurp(settings) == saved && skyUnchanged());
+    }
+    flatpak(true, true);
+    CHECK(!restoreSky(p, msg, &skyCleared) && msg.find("Roblox is open") != std::string::npos &&
+          slurp(settings) == saved && skyUnchanged());
+    CHECK(writeFile(bin / "flatpak", "#!/bin/sh\nexit 1\n"));
+    CHECK(!restoreSky(p, msg, &skyCleared) && msg.find("Couldn't check") != std::string::npos &&
+          slurp(settings) == saved && skyUnchanged());
+    flatpak(true, false);
+    CHECK(writeFile(settings, "[malformed"));
+    CHECK(!restoreSky(p, msg, &skyCleared) && slurp(settings) == "[malformed" && skyUnchanged());
+    CHECK(writeFile(settings, saved));
+
+    CHECK(fs::create_directory(blockedFace));
+    CHECK(!restoreSky(p, msg, &skyCleared) && skyCleared && msg.find("Try the restore again") != std::string::npos);
+    CHECK(slurp(face) == "prior sky" && slurp(skyBackup) == "prior sky" && fs::exists(skyState) && texturesIntact());
+    CHECK(loadSettings(p).sky.empty() && loadSettings(p).fps == 137 && slurp(settings).find("futureSetting") != std::string::npos);
+
+    CHECK(fs::remove(blockedFace) && writeFile(blockedFace, "new sky face"));
+    CHECK(restoreSky(p, msg, &skyCleared) && skyCleared && msg == "Restored the original sky.");
+    CHECK(!fs::exists(skyState) && !fs::exists(blockedFace) && !fs::exists(skyBackup) && slurp(face) == "prior sky");
+    CHECK(restoreSky(p, msg) && slurp(face) == "prior sky" && texturesIntact());
+    CHECK(slurp(p.soberConfig) == soberBefore && slurp(p.basicSettings) == basicBefore && slurp(audio) == "existing audio");
+
     setenv("PATH", old.c_str(), 1);
 }

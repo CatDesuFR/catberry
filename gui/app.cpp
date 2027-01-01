@@ -14,6 +14,7 @@
 #include "../src/place_sounds.h"
 #include "../src/sky.h"
 #include "../src/sky_library.h"
+#include "../src/texture_library.h"
 #include "../src/theme.h"
 #include "../src/assets.h"
 #include "../src/flagsets.h"
@@ -107,6 +108,8 @@ struct Picked {
     std::vector<LocalSky> localSkies;
     std::string localSky, localSkyMessage;
     Image weaponPreview;
+    Image texturePreview, softerTexture;
+    bool chosenTexture = false;
     skin::Mesh weaponMesh;
 };
 struct PresetDone {
@@ -184,6 +187,12 @@ std::vector<LocalSky> g_localSkies;
 std::string g_localSkyError;
 ImTextureID g_previewTexture = 0;
 skin::Panel g_skins;
+fs::path g_textureFolder, g_selectedTexture;
+std::vector<fs::path> g_bundledTextures, g_chosenTextures;
+std::string g_textureFolderNote;
+bool g_textureFolderRead = false, g_softTexturePreview = false;
+ImTextureID g_localTexture = 0, g_softerTexture = 0;
+ImVec2 g_localTextureSize{};
 float g_skyYaw = 0, g_skyPitch = 0;
 
 template <class T> bool busy(const std::future<T> &f) { return f.valid(); }
@@ -413,8 +422,10 @@ void section(const char *title) {
 ImTextureID uploadPicture(const Image &image) {
     std::vector<unsigned char> rgba;
     rgba.reserve(size_t(image.w) * image.h * 4);
-    for (size_t i = 0; i < image.rgb.size(); i += 3)
-        rgba.insert(rgba.end(), {image.rgb[i], image.rgb[i + 1], image.rgb[i + 2], 255});
+    for (size_t i = 0; i < image.rgb.size(); i += 3) {
+        const auto alpha = image.alpha.empty() ? uint8_t(255) : image.alpha[i / 3];
+        rgba.insert(rgba.end(), {image.rgb[i], image.rgb[i + 1], image.rgb[i + 2], alpha});
+    }
     return platformTexture(rgba.data(), image.w, image.h);
 }
 
@@ -468,13 +479,17 @@ std::string chooseFile(const std::string &command) {
     return path;
 }
 
+constexpr char kPicturePicker[] =
+    "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)'; "
+    "else zenity --file-selection --title='Choose a PNG or JPEG' --file-filter='Images | *.png *.jpg *.jpeg *.PNG *.JPG *.JPEG'; fi";
+
 void pickFile(bool sky) {
     if (busy(g_pickJob)) return;
     g_pickJob = job([sky] {
         Picked p;
         p.sky = sky;
         const char *cmd = sky
-            ? "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Pictures (*.png *.jpg *.jpeg)'; else zenity --file-selection; fi"
+            ? kPicturePicker
             : "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Themes (*.css)'; else zenity --file-selection; fi";
         p.path = chooseFile(cmd);
         return p;
@@ -522,8 +537,7 @@ void pickSkinFile(bool mesh) {
             const auto path = chooseFile(mesh ?
                 "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Wavefront OBJ (*.obj *.OBJ)'; "
                 "else zenity --file-selection --title='Choose a UV-mapped OBJ' --file-filter='OBJ | *.obj *.OBJ'; fi" :
-                "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)'; "
-                "else zenity --file-selection --title='Choose a weapon texture' --file-filter='Images | *.png *.jpg *.jpeg *.PNG *.JPG *.JPEG'; fi");
+                kPicturePicker);
             picked.error.clear();
             if (path.empty()) return picked;
             std::error_code ec;
@@ -534,6 +548,39 @@ void pickSkinFile(bool mesh) {
                 picked.path = file.string();
         } catch (const std::exception &) {
             picked.error = "Couldn't load the selected skin or mesh.";
+        }
+        return picked;
+    });
+}
+
+// An empty path opens the dialog. Listed files use the same decoder.
+void pickLocalTexture(fs::path file = {}, bool bundled = false) {
+    if (busy(g_pickJob)) return;
+    g_pickJob = job([file, bundled] {
+        Picked picked;
+        picked.chosenTexture = file.empty();
+        auto source = file;
+        if (picked.chosenTexture) {
+            if (!captureOutputQuiet({"sh", "-c", "command -v kdialog || command -v zenity"})) {
+                picked.error = "KDialog or Zenity is required to choose a local image.";
+                return picked;
+            }
+            const auto path = chooseFile(kPicturePicker);
+            if (path.empty()) return picked;
+            std::error_code ec;
+            source = fs::absolute(path, ec);
+            if (ec) {
+                picked.error = "Couldn't resolve the selected image path.";
+                return picked;
+            }
+        }
+        try {
+            if (textures::readPicture(source, picked.texturePreview, picked.error, true, bundled)) {
+                picked.softerTexture = textures::downsample(picked.texturePreview, 64);
+                picked.path = source.string();
+            }
+        } catch (const std::exception &) {
+            picked.error = "Couldn't prepare a preview of the selected image.";
         }
         return picked;
     });
@@ -1012,7 +1059,21 @@ void pageMods() {
     beginCard("sky");
     ImGui::TextUnformatted("Sky");
     muted("Shows in games that use Roblox's default sky. Games with their own sky, like RIVALS, keep it.");
-#ifndef CHABLIS_PRIVATE
+#ifdef CHABLIS_PRIVATE
+    ImGui::BeginDisabled(changingAssets());
+    if (ImGui::Button("Restore Sky")) {
+        std::string message;
+        bool skyCleared = false;
+        const bool ok = restoreSky(g_paths, message, &skyCleared);
+        if (skyCleared) {
+            g_saved.sky.clear();
+            g_edit.sky.clear();
+            g_librarySky.clear();
+        }
+        toast(message, !ok);
+    }
+    ImGui::EndDisabled();
+#else
     ImGui::TextWrapped("For sky removal, contact myanmardinveceu on Discord.");
 #endif
     std::vector<std::pair<std::string, std::string>> tiles = {{"", "Roblox's own"}};
@@ -1571,7 +1632,107 @@ void pageSounds() {
     endCard();
 }
 
+void clearLocalTexture() {
+    if (g_localTexture) platformFreeTexture(g_localTexture);
+    if (g_softerTexture) platformFreeTexture(g_softerTexture);
+    g_localTexture = g_softerTexture = 0;
+    g_selectedTexture.clear();
+}
+
+void refreshLocalTextures() {
+    g_textureFolderRead = true;
+    g_bundledTextures = textures::bundledFiles(g_textureFolder, g_textureFolderNote);
+    const auto containsSelected = [](const auto &files) {
+        return std::find(files.begin(), files.end(), g_selectedTexture) != files.end();
+    };
+    if (containsSelected(g_bundledTextures)) {
+        const auto file = g_selectedTexture;
+        clearLocalTexture();
+        pickLocalTexture(file, true);
+    } else if (!containsSelected(g_chosenTextures)) {
+        clearLocalTexture();
+        if (!g_bundledTextures.empty()) pickLocalTexture(g_bundledTextures.front(), true);
+    }
+}
+
+void pageLocalTextures() {
+    if (!g_textureFolderRead && !busy(g_pickJob)) refreshLocalTextures();
+    beginCard("local-textures");
+    ImGui::TextUnformatted("Local texture library");
+    muted("Preview a PNG or JPEG and copy its original path to import into Roblox Studio. Softer preview affects only this view.");
+    ImGui::BeginDisabled(busy(g_pickJob) || g_chosenTextures.size() >= textures::maxEntries);
+    if (ImGui::Button("Choose PNG or JPEG...")) pickLocalTexture();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(busy(g_pickJob));
+    if (ImGui::Button("Refresh folder")) refreshLocalTextures();
+    ImGui::EndDisabled();
+    if (g_chosenTextures.size() >= textures::maxEntries)
+        muted("Remove a chosen image to make room for another.");
+    if (!g_textureFolderNote.empty()) coloured(g_theme.warning, g_textureFolderNote);
+
+    if (g_bundledTextures.empty() && g_chosenTextures.empty()) {
+        muted("Choose an image or place PNG and JPEG files directly in local-textures beside Chablis.");
+    } else {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const auto label = g_selectedTexture.empty() ? "Select an image" : g_selectedTexture.filename().string();
+        ImGui::BeginDisabled(busy(g_pickJob));
+        if (ImGui::BeginCombo("##local-texture", label.c_str(), ImGuiComboFlags_HeightLarge)) {
+            const auto entries = [](const auto &files, bool bundled) {
+                for (const auto &file : files) {
+                    ImGui::PushID(file.c_str());
+                    const bool selected = file == g_selectedTexture;
+                    const std::string label = file.filename().string() + "###local-image";
+                    if (ImGui::Selectable(label.c_str(), selected)) pickLocalTexture(file, bundled);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", file.c_str());
+                    if (selected) ImGui::SetItemDefaultFocus();
+                    ImGui::PopID();
+                }
+            };
+            entries(g_bundledTextures, true);
+            entries(g_chosenTextures, false);
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+    }
+
+    if (!g_localTexture) {
+        if (busy(g_pickJob)) muted("Waiting for the file chooser or image preview.");
+    } else {
+        ImGui::Checkbox("Softer preview", &g_softTexturePreview);
+        const float width = std::min(ImGui::GetContentRegionAvail().x, px(420));
+        const float scale = std::min(width / g_localTextureSize.x, px(236) / g_localTextureSize.y);
+        const ImVec2 size{std::max(1.f, std::round(g_localTextureSize.x * scale)),
+                          std::max(1.f, std::round(g_localTextureSize.y * scale))};
+        const auto pos = ImGui::GetCursorScreenPos();
+        auto *draw = ImGui::GetWindowDrawList();
+        const float tile = px(16);
+        for (int y = 0; y * tile < size.y; ++y)
+            for (int x = 0; x * tile < size.x; ++x)
+                draw->AddRectFilled({pos.x + x * tile, pos.y + y * tile},
+                                    {pos.x + std::min(size.x, (x + 1) * tile), pos.y + std::min(size.y, (y + 1) * tile)},
+                                    (x + y) % 2 ? IM_COL32(210, 210, 210, 255) : IM_COL32(239, 239, 239, 255));
+        ImGui::Image(g_softTexturePreview ? g_softerTexture : g_localTexture, size);
+        ImGui::BeginDisabled(busy(g_pickJob));
+        if (ImGui::Button("Copy original image path")) {
+            ImGui::SetClipboardText(g_selectedTexture.c_str());
+            toast("Copied the original image path.");
+        }
+        const auto chosen = std::find(g_chosenTextures.begin(), g_chosenTextures.end(), g_selectedTexture);
+        if (chosen != g_chosenTextures.end()) {
+            ImGui::SameLine();
+            if (ImGui::Button("Remove from list")) {
+                g_chosenTextures.erase(chosen);
+                clearLocalTexture();
+            }
+        }
+        ImGui::EndDisabled();
+    }
+    endCard();
+}
+
 void pageTextures() {
+    pageLocalTextures();
     beginCard("textures");
     ImGui::TextUnformatted("Sober overlay: Custom textures");
     muted("Replace Roblox’s mouse cursors, gamepad pointer or loading spinner with a PNG. The overlay applies the next time Roblox starts.");
@@ -2636,7 +2797,17 @@ void collect() {
     }
     if (!p.path.empty()) {
         std::string error;
-        if (!p.weaponPreview.rgb.empty()) {
+        if (!p.texturePreview.rgb.empty()) {
+            clearLocalTexture();
+            g_selectedTexture = p.path;
+            if (p.chosenTexture &&
+                std::find(g_bundledTextures.begin(), g_bundledTextures.end(), g_selectedTexture) == g_bundledTextures.end() &&
+                std::find(g_chosenTextures.begin(), g_chosenTextures.end(), g_selectedTexture) == g_chosenTextures.end())
+                g_chosenTextures.push_back(g_selectedTexture);
+            g_localTexture = uploadPicture(p.texturePreview);
+            g_softerTexture = uploadPicture(p.softerTexture);
+            g_localTextureSize = {float(p.texturePreview.w), float(p.texturePreview.h)};
+        } else if (!p.weaponPreview.rgb.empty()) {
             g_skins.add(p.path, std::move(p.weaponPreview));
         } else if (!p.weaponMesh.empty()) {
             g_skins.setMesh(p.path, std::move(p.weaponMesh));
@@ -2695,6 +2866,7 @@ void appInit(float scale) {
     readLocalSkies(g_paths, g_localSkies, g_localSkyError);
     const char *skinBundle = std::getenv("CHABLIS_SKIN_BUNDLE");
     const auto exeDir = platformExeDir();
+    if (!exeDir.empty()) g_textureFolder = fs::path(exeDir) / "local-textures";
     const fs::path bundle = skinBundle && *skinBundle ? fs::path(skinBundle) :
         exeDir.empty() ? fs::path{} : fs::path(exeDir) / "local-skins";
     g_skins.loadLibrary(g_paths, bundle, skinBundle && *skinBundle);
@@ -2765,6 +2937,7 @@ void appShutdown() {
     if (busy(g_presetJob)) g_presetJob.wait();
     songShutdown();
     g_skins.releaseTextures();
+    clearLocalTexture();
     if (g_previewTexture) platformFreeTexture(g_previewTexture);
     for (auto &[file, tex] : g_pictures) if (tex) platformFreeTexture(tex);
     g_pictures.clear();

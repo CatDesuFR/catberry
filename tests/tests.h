@@ -10,6 +10,7 @@ void testSettings();
 void testSky();
 void testSkinPreview();
 void testSkinLibrary();
+void testTextureLibrary();
 void testPacks();
 void testLaunch();
 void testTheme();

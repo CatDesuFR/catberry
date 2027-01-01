@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
+#include <memory>
 
 namespace {
 // PNG inflate can grow its buffer independently of the declared dimensions.
@@ -177,7 +178,7 @@ bool decodeKtx(const std::string &k, Image &out) {
     return true;
 }
 
-bool loadImage(const std::string &bytes, Image &out, int most) {
+bool loadImage(const std::string &bytes, Image &out, int most, bool keepAlpha) {
     if (bytes.size() > size_t(std::numeric_limits<int>::max())) return false;
     int w, h, n;
     // Look at the size before unpacking: a small file can hold a huge picture.
@@ -187,10 +188,21 @@ bool loadImage(const std::string &bytes, Image &out, int most) {
     size_t rawBudget = size_t(w) * h * 12 + (1u << 20);
     size_t inputBudget = std::min(bytes.size(), size_t(64u << 20)) * 2;
     ImageAllocationLimit limit(std::max(rawBudget, inputBudget));
-    unsigned char *px = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()), int(bytes.size()), &w, &h, &n, 3);
+    const int channels = keepAlpha && (n == 2 || n == 4) ? 4 : 3;
+    const auto px = std::unique_ptr<unsigned char, decltype(&stbi_image_free)>(
+        stbi_load_from_memory(reinterpret_cast<const unsigned char *>(bytes.data()), int(bytes.size()), &w, &h, &n, channels),
+        stbi_image_free);
     if (!px) return false;
-    out = {w, h, std::vector<uint8_t>(px, px + size_t(w) * size_t(h) * 3)};
-    stbi_image_free(px);
+    const size_t count = size_t(w) * h;
+    if (channels == 3) {
+        out = {w, h, std::vector<uint8_t>(px.get(), px.get() + count * 3)};
+    } else {
+        out = {w, h, std::vector<uint8_t>(count * 3), std::vector<uint8_t>(count)};
+        for (size_t i = 0; i < count; ++i) {
+            std::memcpy(&out.rgb[i * 3], px.get() + i * 4, 3);
+            out.alpha[i] = px.get()[i * 4 + 3];
+        }
+    }
     return true;
 }
 
@@ -198,11 +210,12 @@ Image resize(const Image &in, int w, int h) {
     if (in.w == w && in.h == h) return in;
     Image out{w, h, std::vector<uint8_t>(size_t(w) * size_t(h) * 3)};
     if (in.w < 1 || in.h < 1) return out;
+    if (!in.alpha.empty()) out.alpha.resize(size_t(w) * h);
     double sx = double(in.w) / w, sy = double(in.h) / h;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
             // Shrinking: the average of the covered pixels. Growing: blend the four around.
-            double sum[3] = {}, total = 0;
+            double sum[3] = {}, total = 0, visible = 0;
             double x0 = x * sx, x1 = x0 + sx, y0 = y * sy, y1 = y0 + sy;
             if (sx < 1) { x0 = (x + .5) * sx - .5; x1 = x0 + 1; }
             if (sy < 1) { y0 = (y + .5) * sy - .5; y1 = y0 + 1; }
@@ -210,11 +223,17 @@ Image resize(const Image &in, int w, int h) {
                 for (int i = int(std::floor(x0)); i < x1; i++) {
                     double a = (std::min(x1, i + 1.) - std::max(x0, double(i))) * (std::min(y1, j + 1.) - std::max(y0, double(j)));
                     if (a <= 0) continue;
-                    const uint8_t *p = &in.rgb[size_t(std::clamp(j, 0, in.h - 1) * in.w + std::clamp(i, 0, in.w - 1)) * 3];
-                    for (int c = 0; c < 3; c++) sum[c] += a * p[c];
+                    const size_t source = size_t(std::clamp(j, 0, in.h - 1)) * in.w + std::clamp(i, 0, in.w - 1);
                     total += a;
+                    // Transparent pixels contribute less colour when filtering.
+                    if (!in.alpha.empty()) a *= in.alpha[source] / 255.;
+                    visible += a;
+                    for (int c = 0; c < 3; c++) sum[c] += a * in.rgb[source * 3 + c];
                 }
-            for (int c = 0; c < 3; c++) out.rgb[size_t(y * w + x) * 3 + size_t(c)] = uint8_t(sum[c] / total + .5);
+            const size_t target = size_t(y) * w + x;
+            if (visible > 0)
+                for (int c = 0; c < 3; c++) out.rgb[target * 3 + c] = uint8_t(sum[c] / visible + .5);
+            if (!out.alpha.empty()) out.alpha[target] = uint8_t(visible * 255 / total + .5);
         }
     return out;
 }
