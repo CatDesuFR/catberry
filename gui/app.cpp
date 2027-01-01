@@ -634,6 +634,12 @@ bool save() {
     g_saved = g_edit;
     return true;
 }
+// Quietly persist unsaved edits to the current profile. Used before switching
+// accounts and on exit so changes aren't lost without an explicit Save.
+void autosave() {
+    if (sameSettings(g_edit, g_saved)) return;
+    if (saveSettings(g_paths, g_edit)) g_saved = g_edit;
+}
 void startLaunch(std::shared_ptr<BuildSlot> build = {}, std::string joinUri = {}) {
     if (busy(g_launchJob)) return;
     g_launchJob = job([s = g_saved, build = std::move(build), joinUri = std::move(joinUri)] {
@@ -1972,6 +1978,7 @@ void applyProfile(const std::string &user) {
 // Point Chablis at this account's folder (or the shared one for guest/signed-out)
 // and reload the settings that live there.
 void switchProfile(const std::string &user) {
+    autosave();  // keep the outgoing profile's unsaved edits before moving
     applyProfile(user);
     std::string heads;
     g_saved = g_edit = loadSettings(g_paths, &heads);
@@ -2929,6 +2936,7 @@ bool appBusy() {
 }
 void appSetMinimized(bool minimized) { g_minimized = minimized; }
 void appShutdown() {
+    autosave();  // persist unsaved settings to the current profile on exit
     // Never stop halfway through changing files; anything else can be left.
     if (busy(g_slotJob)) g_slotJob.wait();
     if (busy(g_launchJob)) g_launchJob.wait();
