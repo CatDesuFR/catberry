@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # catberry olive: opens Olive, the launcher for LarpCity, from your Larp folder.
 set -euo pipefail
-version=0.1.0
+version=0.2.0
+share=${OLIVE_SHARE:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../share/catberry-olive}
 config=${XDG_CONFIG_HOME:-$HOME/.config}/catberry/olive.conf
 
 usage() {
@@ -9,6 +10,7 @@ usage() {
 Usage:
   catberry olive run          open Olive
   catberry olive use FOLDER   say where the Larp folder with Olive is
+  catberry olive build FOLDER build Olive into your LarpCity 1.4.3 folder, then use it
   catberry olive folder       print that folder
   catberry olive -v           print the version
 
@@ -37,6 +39,25 @@ case ${1:-help} in
     mkdir -p "$(dirname "$config")"
     printf '%s\n' "$dir" > "$config"
     echo "Olive is in $dir. Open it with: catberry olive run"
+    ;;
+  build)
+    [[ $# -eq 2 && -d $2 ]] || fail "give your Larp folder: catberry olive build FOLDER"
+    [[ -f $share/build.sh ]] || fail "the build files are missing; install olive again"
+    dir=$(cd "$2" && pwd)
+    missing=()
+    for need in git cargo cargo-xwin clang lld python3 dxc; do command -v "$need" > /dev/null || missing+=("$need"); done
+    [[ ${#missing[@]} -eq 0 ]] || fail "building needs these programs first: ${missing[*]}"
+    if [[ ${XWIN_ACCEPT_LICENSE:-0} != 1 ]]; then
+      echo "Building downloads Microsoft's headers and libraries. Their licence: https://go.microsoft.com/fwlink/?LinkId=2086102"
+      printf 'Do you accept it? [y/N] '
+      IFS= read -r answer || answer=""
+      echo
+      [[ $answer == [yY] || $answer == [yY]es ]] || fail "nothing was built"
+      export XWIN_ACCEPT_LICENSE=1
+    fi
+    [[ ${CATBERRY_GUI:-} != 1 ]] || echo "@catberry-progress -1 Building Olive (this takes a while)"
+    bash "$share/build.sh" "$dir"
+    exec "$0" use "$dir"
     ;;
   -v | --version | version) echo "catberry-olive $version" ;;
   -h | --help | help) usage ;;

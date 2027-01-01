@@ -24,4 +24,13 @@ chmod +x "$work/My Games/Larp/larpcity-launcher"
 rm "$work/My Games/Larp/bin/larp.exe"
 refused run
 refused nonsense
+refused build "$work/none"
+OLIVE_SHARE=$work/nothing refused build "$work"
+grep -q 'install olive again' "$work/out" || bad "says the build files are missing"; ok
+mkdir -p "$work/share" "$work/tools" && printf 'touch "$1/built"; touch "$1/bin/larp.exe"\n' > "$work/share/build.sh"
+for t in git cargo cargo-xwin clang lld python3 dxc; do printf '#!/bin/sh\n' > "$work/tools/$t"; chmod +x "$work/tools/$t"; done
+export OLIVE_SHARE=$work/share PATH=$work/tools:$PATH
+if ./catberry-olive build "$work/My Games/Larp" <<< n > "$work/out" 2>&1; then bad "built without the licence"; fi
+[[ ! -e "$work/My Games/Larp/built" ]] || bad "built after No"; ok
+./catberry-olive build "$work/My Games/Larp" <<< y > /dev/null; [[ -e "$work/My Games/Larp/built" ]] || bad build; ok
 echo "$n checks passed"

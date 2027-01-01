@@ -1,0 +1,18 @@
+# cd packaging/arch && makepkg -si
+pkgname=catberry-olive
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Olive: a launcher for LarpCity with skies, sounds, mods, saves and themes'
+arch=('x86_64')
+url='https://github.com/CatDesuFR/catberry/tree/olive'
+license=('GPL-3.0-or-later')
+depends=('bash' 'coreutils' 'catberry')
+optdepends=('git: build Olive' 'rustup: build Olive' 'clang: build Olive' 'lld: build Olive'
+            'python: build Olive' 'directx-shader-compiler: build Olive')
+options=('!debug')
+source=()
+
+package() {
+    cd "$startdir/../.."
+    packaging/stage.sh "$pkgdir"
+}
