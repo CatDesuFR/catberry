@@ -12,7 +12,11 @@
 
 namespace {
 constexpr std::string_view kMagic = "CHABLIS-BUILD-1\n";
-constexpr size_t kHeaderLimit = 4096;
+// Generous bound on the JSON header line, which now carries the whole config
+// (FastFlags included). Large enough that realistic flag sets read back fine;
+// saveBuild/renameBuild refuse to write a header past it rather than silently
+// produce a file that can't be listed or read.
+constexpr size_t kHeaderLimit = 1u << 20;
 
 fs::path buildsDir(const Paths &p) { return p.data / "builds"; }
 
@@ -68,9 +72,9 @@ bool readMeta(const fs::path &file, BuildSlot &meta) {
     std::error_code ec;
     if (!fs::is_regular_file(fs::symlink_status(file, ec))) return false;
     std::ifstream input(file, std::ios::binary);
-    char header[kHeaderLimit] = {};
-    return input.getline(header, sizeof header) && std::string(header) + "\n" == kMagic &&
-           input.getline(header, sizeof header) && parseHeader(header, meta);
+    std::string magicLine, header;  // read dynamically: the header line can be large
+    return std::getline(input, magicLine) && magicLine + "\n" == kMagic &&
+           std::getline(input, header) && header.size() <= kHeaderLimit && parseHeader(header, meta);
 }
 
 // Rename any readable legacy slot-*.build to a fresh id file. Corrupt legacy
@@ -173,9 +177,12 @@ bool saveBuild(const Paths &paths, std::string &id, const BuildSlot &build,
     nlohmann::json fields = {{"name", build.name}, {"sound", build.sound},
                              {"place", build.placeId}, {"game", build.game},
                              {"config", settingsToJson(build.config)}};
-    std::string bytes = std::string(kMagic) +
-        fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n" + look;
-    if (writeFile(file, bytes)) return true;
+    const std::string header = fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    if (header.size() > kHeaderLimit) {
+        error = "This setup has too many FastFlags to save. Remove some and try again.";
+        return false;
+    }
+    if (writeFile(file, std::string(kMagic) + header + "\n" + look)) return true;
     error = "Couldn't save the build.";
     return false;
 }
@@ -218,9 +225,12 @@ bool renameBuild(const Paths &paths, const std::string &id, const std::string &n
     if (!lock) return false;
     nlohmann::json fields = {{"name", meta.name}, {"sound", meta.sound}, {"place", meta.placeId},
                              {"game", meta.game}, {"config", settingsToJson(meta.config)}};
-    std::string rewritten = std::string(kMagic) +
-        fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n" + bytes.substr(end + 1);
-    if (writeFile(file, rewritten)) { error.clear(); return true; }
+    const std::string header = fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    if (header.size() > kHeaderLimit) {
+        error = "This setup has too many FastFlags to save. Remove some and try again.";
+        return false;
+    }
+    if (writeFile(file, std::string(kMagic) + header + "\n" + bytes.substr(end + 1))) { error.clear(); return true; }
     error = "Couldn't save the build.";
     return false;
 }

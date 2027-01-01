@@ -94,6 +94,31 @@ void testBuildSlots() {
         CHECK(oldRead.config.fps == Settings{}.fps && oldRead.name == "Old");
     }
 
+    // A config with a large FastFlag set round-trips: the save is listed (readMeta),
+    // reads back whole (readBuild) and renames — not silently dropped when the header
+    // grows past the old fixed cap.
+    {
+        TempDir tmp;
+        const Paths p = findPaths(fs::path(tmp.path()));
+        Settings big;
+        for (int i = 0; i < 300; ++i)                      // ~10 KB of header JSON, well over 4096
+            big.flags["FFlagChablisHeaderPad" + std::to_string(i)] = "true";
+        CHECK(big.flags.size() == 300);
+        BuildSlot b;
+        b.name = "Many flags";
+        b.config = big;
+        std::string id;
+        CHECK(saveBuild(p, id, b, "", error));
+        auto metas = listBuilds(p);
+        CHECK(metas.size() == 1 && metas.front().name == "Many flags");
+        CHECK(metas.front().config.flags.size() == 300);   // meta carries the config for the list row
+        BuildSlot r;
+        CHECK(readBuild(p, id, r, error) && r.config.flags.size() == 300);
+        CHECK(renameBuild(p, id, "Renamed", error));
+        auto after = listBuilds(p);
+        CHECK(after.size() == 1 && after.front().name == "Renamed");
+    }
+
     // Renaming a save changes only the name; look, sound and config are preserved.
     {
         TempDir tmp;
