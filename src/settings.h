@@ -2,6 +2,7 @@
 #pragma once
 
 #include "flags.h"
+#include "json.hpp"
 
 inline constexpr int kFpsPresets[] = {30, 60, 75, 90, 120, 144, 165, 180, 200, kMaxFps};
 
@@ -14,6 +15,11 @@ struct Settings {
     bool closeOnLeave = true;
     bool unlicensed = false;          // show packs with no stated licence
 };
+
+// Serialize/deserialize just the settings fields (no file I/O). settingsFromJson
+// applies the same validation as loadSettings; a non-object yields the defaults.
+nlohmann::json settingsToJson(const Settings &s);
+Settings settingsFromJson(const nlohmann::json &j);
 
 // Missing or damaged files give the defaults; bad values are dropped.
 // `note`, if given, says what the user should know (a damaged file, flags left out).

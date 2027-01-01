@@ -2,6 +2,7 @@
 #include "../src/assets.h"
 #include "../src/build_slots.h"
 #include "../src/launch.h"
+#include "../src/settings.h"
 #include "../src/sky.h"
 #include "../gui/audio.h"
 
@@ -41,6 +42,56 @@ void testBuildSlots() {
         std::string ia, ib;
         CHECK(saveBuild(p, ia, dup, "", error) && saveBuild(p, ib, dup, "", error) && ia != ib);
         CHECK(listBuilds(p).size() == 5);                       // Morning, id2, id4, ia, ib
+    }
+
+    // The active config round-trips through the JSON helpers and through a save.
+    {
+        Settings s;
+        s.fps = 120;
+        s.sky = "builtin:poly-haven-sunrise";
+        s.theme = "dark-roast";
+        s.packs = {"p1", "p2"};
+        s.closeOnLeave = false;
+        s.unlicensed = true;
+        Settings back = settingsFromJson(settingsToJson(s));
+        CHECK(back.fps == 120 && back.sky == "builtin:poly-haven-sunrise" && back.theme == "dark-roast");
+        CHECK(back.packs.size() == 2 && back.closeOnLeave == false && back.unlicensed == true);
+
+        // Missing keys -> defaults; out-of-range fps -> default; a non-object -> defaults.
+        Settings d = settingsFromJson(nlohmann::json::object());
+        CHECK(d.fps == Settings{}.fps && d.sky.empty() && d.theme == Settings{}.theme);
+        CHECK(settingsFromJson(nlohmann::json{{"fps", 999999}}).fps == Settings{}.fps);
+        CHECK(settingsFromJson(nlohmann::json("not an object")).fps == Settings{}.fps);
+
+        // BuildSlot.config survives save -> read, alongside look and sound.
+        TempDir tmp;
+        const Paths p = findPaths(fs::path(tmp.path()));
+        BuildSlot b, r;
+        b.name = "Config save";
+        b.sound = "local:hit.wav";
+        b.config = s;
+        std::string id;
+        CHECK(saveBuild(p, id, b, s.sky, error));
+        CHECK(readBuild(p, id, r, error));
+        CHECK(r.config.fps == 120 && r.config.sky == "builtin:poly-haven-sunrise" && r.config.theme == "dark-roast");
+        CHECK(r.config.closeOnLeave == false && r.config.packs.size() == 2 && r.sound == "local:hit.wav");
+
+        // An old save with no "config" key loads as default Settings, name intact.
+        BuildSlot old;
+        old.name = "Old";
+        old.config.fps = 77;                               // non-default, to prove it is NOT read back
+        std::string oldId;
+        CHECK(saveBuild(p, oldId, old, "", error));
+        const auto ofile = p.data / "builds" / (oldId + ".build");
+        std::string bytes = slurp(ofile);
+        const auto nl1 = bytes.find('\n');                 // end of the magic line
+        const auto nl2 = bytes.find('\n', nl1 + 1);        // end of the header line
+        nlohmann::json hdr = nlohmann::json::parse(bytes.substr(nl1 + 1, nl2 - nl1 - 1));
+        hdr.erase("config");
+        CHECK(writeFile(ofile, bytes.substr(0, nl1 + 1) + hdr.dump() + bytes.substr(nl2)));
+        BuildSlot oldRead;
+        CHECK(readBuild(p, oldId, oldRead, error));
+        CHECK(oldRead.config.fps == Settings{}.fps && oldRead.name == "Old");
     }
 
     // Hard cap of 100; delete frees a slot.

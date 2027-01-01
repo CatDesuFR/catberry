@@ -1,6 +1,7 @@
 #pragma once
 
 #include "preset.h"
+#include "settings.h"
 
 #include <string>
 #include <vector>
@@ -14,6 +15,7 @@ struct BuildSlot {
     std::string placeId; // Optional Studio profile, for reference only.
     std::string game;    // Free-form classification label; may be empty.
     UniversalPreset look;
+    Settings config;     // The full active settings captured with this save.
 };
 
 // Lightweight entry for the builds list (header only, no preset payload).
@@ -21,6 +23,7 @@ struct BuildMeta {
     std::string id;
     std::string name;
     std::string game;
+    Settings config;     // For a list-row summary (fps, sky); from the header only.
 };
 
 // Lists saved builds in a stable order (by id), migrating any legacy slot files once.

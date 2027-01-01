@@ -59,6 +59,7 @@ bool parseHeader(const std::string &line, BuildSlot &build) {
     build.sound = fields["sound"].get<std::string>();
     build.placeId = fields["place"].get<std::string>();
     build.game = (fields.contains("game") && fields["game"].is_string()) ? fields["game"].get<std::string>() : "";
+    build.config = settingsFromJson(fields.contains("config") ? fields["config"] : nlohmann::json::object());
     return validBuild(build);
 }
 
@@ -118,7 +119,7 @@ std::vector<BuildMeta> listBuilds(const Paths &paths) {
     std::vector<BuildMeta> out;
     for (const auto &file : files) {
         BuildSlot meta;
-        if (readMeta(file, meta)) out.push_back({file.stem().string(), meta.name, meta.game});
+        if (readMeta(file, meta)) out.push_back({file.stem().string(), meta.name, meta.game, meta.config});
     }
     return out;
 }
@@ -170,7 +171,8 @@ bool saveBuild(const Paths &paths, std::string &id, const BuildSlot &build,
     std::string look;
     if (!UniversalPreset::capture(paths, sky, look, error, true)) return false;
     nlohmann::json fields = {{"name", build.name}, {"sound", build.sound},
-                             {"place", build.placeId}, {"game", build.game}};
+                             {"place", build.placeId}, {"game", build.game},
+                             {"config", settingsToJson(build.config)}};
     std::string bytes = std::string(kMagic) +
         fields.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n" + look;
     if (writeFile(file, bytes)) return true;
