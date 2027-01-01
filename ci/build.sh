@@ -22,6 +22,16 @@ apt_install() {
     return 1
 }
 
+# pacman with retries: a mirror sometimes stalls in the middle of a download.
+pacman_try() {
+    for try in 1 2 3; do
+        pacman "$@" && return 0
+        echo "pacman failed (try $try), retrying" >&2
+        sleep 5
+    done
+    return 1
+}
+
 case "$target" in
 arch)
     case "$TOOL" in
@@ -30,7 +40,7 @@ arch)
     catberry) extra="pkgconf glfw libglvnd libxrandr wayland" ;;
     *) extra="" ;;
     esac
-    pacman -Syu --noconfirm --needed base-devel $extra
+    pacman_try -Syu --noconfirm --needed base-devel $extra
     # makepkg refuses to run as root. Dependencies are installed above, so
     # --nodeps (ac and mtools depend on the catberry package, not in Arch's repos).
     id builder >/dev/null 2>&1 || useradd -m builder

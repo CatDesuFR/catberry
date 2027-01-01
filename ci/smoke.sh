@@ -28,6 +28,16 @@ apt_install() {
     return 1
 }
 
+# pacman with retries: a mirror sometimes stalls in the middle of a download.
+pacman_try() {
+    for try in 1 2 3; do
+        pacman "$@" && return 0
+        echo "pacman failed (try $try), retrying" >&2
+        sleep 5
+    done
+    return 1
+}
+
 shopt -s nullglob
 files=("$pkgdir"/$pattern)
 [ -n "$launcherdir" ] && files+=("$launcherdir"/$pattern)
@@ -36,7 +46,7 @@ files=("$pkgdir"/$pattern)
 # Only hard dependencies (no recommended/weak packages), so a missing
 # Depends shows up here instead of on someone's desktop.
 case "$target" in
-arch) pacman -Syu --noconfirm && pacman -U --noconfirm "${files[@]}" ;;
+arch) pacman_try -Syu --noconfirm && pacman_try -U --noconfirm "${files[@]}" ;;
 fedora) dnf install -y --setopt=install_weak_deps=False "${files[@]}" ;;
 *) apt_install --no-install-recommends "${files[@]}" ;;
 esac
