@@ -104,6 +104,31 @@ bool removeSound(const Paths &paths, const fs::path &name) {
     return !file.empty() && removeRegularFile(file);
 }
 
+bool renameSound(const Paths &paths, const fs::path &from, const fs::path &to, std::string &error) {
+    if (!validName(from) || !validName(to)) {
+        error = "Use a WAV, MP3 or FLAC filename without folders.";
+        return false;
+    }
+    const auto src = librarySoundPath(paths, from);
+    if (src.empty()) {
+        error = "That sound is no longer in your library.";
+        return false;
+    }
+    std::error_code ec;
+    const auto dst = folder(paths) / to;
+    if (fs::exists(fs::symlink_status(dst, ec))) {
+        error = "A sound with that filename is already in your library.";
+        return false;
+    }
+    fs::rename(src, dst, ec);
+    if (ec) {
+        error = "Couldn't rename that sound.";
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
 const std::vector<BundledSound> &bundledSoundCatalog() {
     static const auto catalog = [] {
         std::vector<BundledSound> entries;

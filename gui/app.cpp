@@ -164,6 +164,9 @@ bool g_replRead = false;
 std::vector<fs::path> g_soundNames;
 std::string g_soundListError;
 bool g_soundsRead = false;
+char g_soundSearch[64] = {};
+char g_soundRenameBuf[128] = {};
+std::string g_soundRenameFrom;
 PlaceSounds g_placeSounds;
 int g_placeChoice = -1;
 char g_placeName[256] = "", g_placeId[128] = "", g_hitAssetId[128] = "";
@@ -1537,20 +1540,41 @@ void pageSounds() {
     }
     if (!g_soundListError.empty()) coloured(g_theme.warning, g_soundListError);
     else if (g_soundNames.empty()) muted("Your library is empty.");
-    if (!g_soundNames.empty()) muted("Remove copy deletes only the Chablis library copy.");
+    if (!g_soundNames.empty()) {
+        muted("Remove copy deletes only the Chablis library copy.");
+        if (g_soundNames.size() > 6) {
+            ImGui::SetNextItemWidth(px(240));
+            ImGui::InputTextWithHint("##sound-search", "Search sounds", g_soundSearch, sizeof g_soundSearch);
+        }
+    }
+    auto lowSound = [](std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return s; };
+    const std::string wantSound = lowSound(g_soundSearch);
+    std::string toRenameSound;
     for (const auto &name : g_soundNames) {
+        if (!wantSound.empty() && lowSound(name.string()).find(wantSound) == std::string::npos) continue;
         ImGui::PushID(name.string().c_str());
         ImGui::Separator();
         ImGui::TextWrapped("%s", name.string().c_str());
+        std::error_code ec;
+        const auto bytes = fs::file_size(librarySoundPath(g_paths, name), ec);
+        if (!ec) {
+            char sz[32];
+            if (bytes >= (1u << 20)) std::snprintf(sz, sizeof sz, "%.1f MiB", bytes / 1048576.0);
+            else std::snprintf(sz, sizeof sz, "%.0f KiB", bytes / 1024.0);
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", sz);
+        }
         if (ImGui::Button("Preview")) {
             const auto file = librarySoundPath(g_paths, name);
             if (file.empty() || !songPlay(file.string())) toast("Couldn't preview that sound. Check that the library copy and an audio device are available.", true);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Add to My Build")) {
+        if (ImGui::Button("Use for save")) {
             g_buildSound = "local:" + name.string();
-            toast("Added the sound reference to My Build.");
+            toast("This sound will be included when you save your current config.");
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Rename")) toRenameSound = name.string();
         ImGui::SameLine();
         if (ImGui::Button("Remove copy")) {
             songStop(librarySoundPath(g_paths, name).string());
@@ -1559,6 +1583,23 @@ void pageSounds() {
             g_soundsRead = false;
         }
         ImGui::PopID();
+    }
+    if (!toRenameSound.empty()) {
+        g_soundRenameFrom = toRenameSound;
+        std::snprintf(g_soundRenameBuf, sizeof g_soundRenameBuf, "%s", toRenameSound.c_str());
+        ImGui::OpenPopup("Rename sound");
+    }
+    if (ImGui::BeginPopupModal("Rename sound", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        muted("Keep the .wav, .mp3 or .flac extension.");
+        ImGui::InputText("New filename", g_soundRenameBuf, sizeof g_soundRenameBuf);
+        if (ImGui::Button("Rename")) {
+            std::string err;
+            if (renameSound(g_paths, g_soundRenameFrom, g_soundRenameBuf, err)) { g_soundsRead = false; ImGui::CloseCurrentPopup(); }
+            else toast(err.empty() ? "Couldn't rename that sound." : err, true);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
     endCard();
 

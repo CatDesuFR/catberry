@@ -99,4 +99,16 @@ void testSoundLibrary() {
     CHECK(!fs::exists(copy) && slurp(source) == bytes);
     CHECK(listSounds(reopened, error).empty() && error.empty());
     CHECK(!fs::exists(paths.overlay));
+
+    // Renaming a library sound moves the copy to the new filename.
+    CHECK(importSound(reopened, source, error));
+    CHECK(renameSound(reopened, source.filename(), "Renamed.wav", error) && error.empty());
+    CHECK(librarySoundPath(reopened, source.filename()).empty());
+    CHECK(slurp(librarySoundPath(reopened, "Renamed.wav")) == bytes);
+    const auto second = home / "originals" / "Second.wav";
+    CHECK(writeFile(second, wave(400)) && importSound(reopened, second, error));
+    CHECK(!renameSound(reopened, "Second.wav", "Renamed.wav", error) && error.find("already") != std::string::npos);
+    CHECK(!renameSound(reopened, "Renamed.wav", "bad.txt", error));        // bad extension
+    CHECK(!renameSound(reopened, "Renamed.wav", "../escape.wav", error));  // folder in name
+    CHECK(!renameSound(reopened, "missing.wav", "x.wav", error));          // source missing
 }
