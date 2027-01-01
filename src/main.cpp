@@ -76,9 +76,9 @@ void usage(FILE *out) {
                  "  catberry chablis run            open Chablis (Linux, uses Sober for Roblox)\n"
                  "  catberry chablis launch         start Roblox with your Chablis settings\n"
                  "  catberry chablis -v             print the Chablis version\n"
-                 "  catberry olive run              open Olive, the launcher for LarpCity (Linux)\n"
-                 "  catberry olive build FOLDER     build Olive into your LarpCity folder\n"
-                 "  catberry olive use FOLDER       say where the Larp folder with Olive is\n"
+                 "  catberry olive run              open Olive, the launcher for LarpCity\n"
+                 "  catberry olive setup FOLDER     put Olive into your LarpCity 1.4.3 folder\n"
+                 "  catberry olive use FOLDER       choose another folder that has Olive\n"
                  "  catberry olive -v               print the Olive version\n"
                  "\n"
                  "  catberry register NAME          make a Catberry account on this PC (Chablis uses it too)\n"
@@ -269,7 +269,7 @@ int printVersions() {
 #ifndef _WIN32
         if (std::string(tool.name) == "scan") continue; // Windows only
 #else
-        if (std::string(tool.name) == "chablis" || std::string(tool.name) == "olive") continue; // Linux only
+        if (std::string(tool.name) == "chablis") continue; // Linux only
 #endif
         std::string path = findTool(tool.program);
         std::string version = path.empty() ? "" : toolVersion(path);
@@ -301,10 +301,6 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     if (command.tool == "chablis" && command.kind == Command::RunTool) {
         std::fprintf(stderr, "Chablis is currently available on Linux.\n");
-        return 1;
-    }
-    if (command.tool == "olive" && command.kind == Command::RunTool) {
-        std::fprintf(stderr, "Olive is Linux-only.\n");
         return 1;
     }
 #endif

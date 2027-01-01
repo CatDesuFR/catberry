@@ -13,7 +13,7 @@ on:
         description: Which tool to release
         required: true
         type: choice
-        options: [catberry, ac, mtools, roofce, chablis, olive]
+        options: [catberry, ac, mtools, roofce, chablis]
 
 permissions:
   contents: write
@@ -40,7 +40,6 @@ jobs:
             ac) echo "branch=ac" >> "$GITHUB_OUTPUT"; echo "program=catberry-ac" >> "$GITHUB_OUTPUT" ;;
             mtools) echo "branch=mtools" >> "$GITHUB_OUTPUT"; echo "program=catberry-mtools" >> "$GITHUB_OUTPUT" ;;
             chablis) echo "branch=chablis" >> "$GITHUB_OUTPUT"; echo "program=catberry-chablis" >> "$GITHUB_OUTPUT" ;;
-            olive) echo "branch=olive" >> "$GITHUB_OUTPUT"; echo "program=catberry-olive" >> "$GITHUB_OUTPUT" ;;
             roofce) echo "branch=roof-carton-engine" >> "$GITHUB_OUTPUT"; echo "program=catberry-roofce" >> "$GITHUB_OUTPUT" ;;
           esac
       - uses: actions/checkout@v4
@@ -82,7 +81,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # The tools are tested with the launcher installed: its newest release.
       - name: Fetch the launcher for the smoke tests
-        if: inputs.tool == 'ac' || inputs.tool == 'mtools' || inputs.tool == 'olive'
+        if: inputs.tool == 'ac' || inputs.tool == 'mtools'
         run: |
           launcher=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName -q '.[].tagName' |
                      grep '^catberry-v' | sort -V | tail -1)
@@ -92,7 +91,7 @@ jobs:
           mkdir launcher
           gh release download "$launcher" -R "$GITHUB_REPOSITORY" -D launcher \
             -p '*.pkg.tar.zst' -p '*.rpm' -p '*.deb'
-      - if: inputs.tool == 'ac' || inputs.tool == 'mtools' || inputs.tool == 'olive'
+      - if: inputs.tool == 'ac' || inputs.tool == 'mtools'
         uses: actions/upload-artifact@v4
         with:
           name: launcher
@@ -121,22 +120,22 @@ jobs:
       REL: ${{ needs.meta.outputs.rel }}
     steps:
       - uses: actions/checkout@v4
-        if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis' && inputs.tool != 'olive')
+        if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis')
         with:
           ref: ${{ needs.meta.outputs.sha }}
           path: src
       - uses: actions/checkout@v4
-        if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis' && inputs.tool != 'olive')
+        if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis')
         with:
           path: release-ci
           sparse-checkout: ci
-      - if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis' && inputs.tool != 'olive')
+      - if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis')
         working-directory: src
         run: |
           build=build.sh
           if [ "$TOOL" = chablis ]; then build=build-chablis.sh; fi
           bash "../release-ci/ci/$build" "${{ matrix.target }}" ../out
-      - if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis' && inputs.tool != 'olive')
+      - if: matrix.target != 'windows' || (inputs.tool != 'roofce' && inputs.tool != 'chablis')
         uses: actions/upload-artifact@v4
         with:
           name: pkg-${{ matrix.target }}
@@ -169,12 +168,12 @@ jobs:
         with:
           name: pkg-${{ matrix.target }}
           path: pkg
-      - if: inputs.tool == 'ac' || inputs.tool == 'mtools' || inputs.tool == 'olive'
+      - if: inputs.tool == 'ac' || inputs.tool == 'mtools'
         uses: actions/download-artifact@v4
         with:
           name: launcher
           path: launcher
-      - run: bash ci/smoke.sh "${{ matrix.target }}" pkg ${{ (inputs.tool == 'ac' || inputs.tool == 'mtools' || inputs.tool == 'olive') && 'launcher' || '' }}
+      - run: bash ci/smoke.sh "${{ matrix.target }}" pkg ${{ (inputs.tool == 'ac' || inputs.tool == 'mtools') && 'launcher' || '' }}
 
   publish:
     needs: [meta, smoke]

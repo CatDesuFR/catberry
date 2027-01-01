@@ -118,7 +118,7 @@ image_of() {
 }
 
 targets=(arch fedora debian13 ubuntu26.04)
-[ "$tool" != roofce ] && [ "$tool" != vskm ] && [ "$tool" != chablis ] && [ "$tool" != olive ] && targets+=(windows)
+[ "$tool" != roofce ] && [ "$tool" != vskm ] && [ "$tool" != chablis ] && targets+=(windows)
 build=build.sh
 [ "$tool" = chablis ] && build=build-chablis.sh
 [ "$tool" = scan ] && targets=(windows) # Windows only
@@ -136,29 +136,68 @@ if [ "$tool" = scan ]; then
     keyenv=(-e SCAN_KEY)
 fi
 
-for target in "${targets[@]}"; do
-    echo "== build $target"
-    src="$work/src-$target"
+# Olive carries ready-made programs: packaging/files.sh of its branch makes them.
+olive_files=${OLIVE_FILES:-${XDG_CACHE_HOME:-$HOME/.cache}/catberry/olive/files}
+if [ "$tool" = olive ] && [ "$(cat "$olive_files/patch.sha256" 2>/dev/null)" != "$(git show "$sha:olive.patch" | sha256sum | cut -d' ' -f1)" ]; then
+    echo "$olive_files was not made from this olive.patch: run packaging/files.sh $olive_files on branch olive" >&2
+    exit 1
+fi
+
+# Arch: this PC's mirrors, the fastest first. One slow mirror can hold up a release for half an hour.
+mirrors=()
+mirrorlist=${ARCH_MIRRORLIST:-/etc/pacman.d/mirrorlist}
+if [ -r "$mirrorlist" ]; then
+    sed -n 's/^Server *= *//p' "$mirrorlist" | head -8 | xargs -P 8 -I{} sh -c '
+        url=$(printf %s "$1" | sed "s/\$repo/extra/; s/\$arch/x86_64/")
+        echo "$(curl -sf -m 6 -o /dev/null -w "%{speed_download}" "$url/extra.db" || echo 0) $1"' _ {} |
+        sort -rn | sed -n 's/^[1-9][0-9.]* /Server = /p' >"$work/mirrorlist"
+    [ -s "$work/mirrorlist" ] && mirrors=(-v "$work/mirrorlist:/etc/pacman.d/mirrorlist:ro,z")
+fi
+
+build_target() {
+    local target=$1 src="$work/src-$1" extra=()
+    [ "$target" = arch ] && extra=("${mirrors[@]}")
     # Files the Arch build's container user made belong to a sub-UID here.
     rm -rf "$src" 2>/dev/null || podman unshare rm -rf "$src"
     mkdir -p "$src" "$work/out-$target"
     git archive "$sha" | tar -x -C "$src"
-    podman run --rm -v "$src:/src:Z" -v "$ci:/ci:ro,Z" -v "$work/out-$target:/out:Z" -w /src \
+    if [ "$tool" = olive ]; then cp -r "$olive_files" "$src/files"; fi
+    podman run --rm "${extra[@]}" -v "$src:/src:Z" -v "$ci:/ci:ro,z" -v "$work/out-$target:/out:Z" -w /src \
         -e TOOL="$tool" -e PROGRAM="$program" -e VERSION="$version" -e REL="$rel" "${keyenv[@]}" \
-        "$(image_of "$target")" bash "/ci/$build" "$target" /out >"$work/logs/build-$target.log" 2>&1 ||
-        { echo "build $target failed; see $work/logs/build-$target.log" >&2; tail -20 "$work/logs/build-$target.log" >&2; exit 1; }
-done
+        "$(image_of "$target")" bash "/ci/$build" "$target" /out >"$work/logs/build-$target.log" 2>&1
+}
 
-for target in "${targets[@]}"; do
-    [ "$target" = windows ] && continue
-    echo "== smoke $target"
-    mounts=(-v "$work/out-$target:/pkg:ro,Z" -v "$ci:/ci:ro,Z")
-    [ -n "$launcher" ] && mounts+=(-v "$work/launcher:/launcher:ro,Z")
+smoke_target() {
+    local target=$1 mounts=(-v "$work/out-$1:/pkg:ro,z" -v "$ci:/ci:ro,z")
+    [ "$target" = arch ] && mounts+=("${mirrors[@]}")
+    [ -n "$launcher" ] && mounts+=(-v "$work/launcher:/launcher:ro,z")
     podman run --rm "${mounts[@]}" -e PROGRAM="$program" -e VERSION="$version" \
-        "$(image_of "$target")" bash /ci/smoke.sh "$target" /pkg $launcher >"$work/logs/smoke-$target.log" 2>&1 ||
-        { echo "smoke $target failed; see $work/logs/smoke-$target.log" >&2; tail -20 "$work/logs/smoke-$target.log" >&2; exit 1; }
-    tail -1 "$work/logs/smoke-$target.log"
-done
+        "$(image_of "$target")" bash /ci/smoke.sh "$target" /pkg $launcher >"$work/logs/smoke-$target.log" 2>&1
+}
+
+# Runs one step for the given targets at the same time; stops here if any fails.
+together() {
+    local step=$1 target failed=no
+    shift
+    local -A pids=()
+    for target in "$@"; do
+        echo "== $step $target"
+        "${step}_target" "$target" &
+        pids[$target]=$!
+    done
+    for target in "$@"; do
+        wait "${pids[$target]}" && { echo "$step $target: OK"; continue; }
+        echo "$step $target failed; see $work/logs/$step-$target.log" >&2
+        tail -20 "$work/logs/$step-$target.log" >&2
+        failed=yes
+    done
+    [ "$failed" = no ] || exit 1
+}
+
+together build "${targets[@]}"
+linux_targets=()
+for target in "${targets[@]}"; do [ "$target" = windows ] || linux_targets+=("$target"); done
+[ ${#linux_targets[@]} -eq 0 ] || together smoke "${linux_targets[@]}"
 
 for target in "${targets[@]}"; do cp "$work/out-$target"/* "$work/files/"; done
 # cbmm: the Android mod (GD 2.2074) as its own asset, for the Android app.

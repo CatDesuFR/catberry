@@ -708,10 +708,8 @@ void drawTools() {
                     if (SmallButtonT("Readme")) openUrl(std::string(kRepo) + "/tree/" + (std::string(t.name) == "roofce" ? "roof-carton-engine" : t.name) + "#readme");
                     if (std::string(t.name) == "olive") {
                         ImGui::SetNextItemWidth(-1);
-                        ImGui::InputTextWithHint("##folder", "Your Larp folder, for example /home/you/Larp", g_folderField, sizeof g_folderField);
-                        if (plainButton("Use this folder", !busy && g_folderField[0])) runCatberry({"olive", "use", g_folderField});
-                        flow("Build Olive into it");
-                        if (plainButton("Build Olive into it", !busy && g_folderField[0])) runCatberry({"olive", "build", g_folderField});
+                        ImGui::InputTextWithHint("##folder", kWindows ? "Your LarpCity 1.4.3 folder, like C:\\Games\\Larp" : "Your LarpCity 1.4.3 folder, like /home/you/Larp", g_folderField, sizeof g_folderField);
+                        if (plainButton("Set up in this folder", !busy && g_folderField[0])) runCatberry({"olive", "setup", g_folderField});
                     }
                 }
             }

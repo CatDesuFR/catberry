@@ -62,17 +62,16 @@ debian13 | ubuntu26.04)
     rm -rf root shlibs
     packaging/stage.sh "$PWD/root"
     # Library dependencies, in this distro's package names.
-    # (olive is a script: it has none.)
     mkdir -p shlibs/debian && echo "Source: $PROGRAM" >shlibs/debian/control
-    shlibs=""
-    [ "$TOOL" = olive ] || shlibs=$(cd shlibs && dpkg-shlibdeps -O ../root/usr/bin/* | sed 's/^shlibs:Depends=//')
+    shlibs=$(cd shlibs && dpkg-shlibdeps -O ../root/usr/bin/* | sed 's/^shlibs:Depends=//')
     mkdir -p root/DEBIAN
     sed -e "/^#/d" -e "s/@VERSION@/$debver/" -e "s/@SHLIBS@/$shlibs/" packaging/debian/control >root/DEBIAN/control
     if [ -f packaging/debian/postinst ]; then install -m755 packaging/debian/postinst root/DEBIAN/postinst; fi
     dpkg-deb --build --root-owner-group root "$out/${PROGRAM}_${debver}_amd64.deb"
     ;;
 windows)
-    apt_install --no-install-recommends g++-mingw-w64-x86-64 make zip
+    command -v x86_64-w64-mingw32-g++-posix >/dev/null && command -v zip >/dev/null && command -v make >/dev/null ||
+        apt_install --no-install-recommends g++-mingw-w64-x86-64 make zip
     make windows WINCXX=x86_64-w64-mingw32-g++-posix
     cp "dist/$PROGRAM-windows.zip" "$out/"
     ;;

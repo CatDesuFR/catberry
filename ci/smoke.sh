@@ -80,6 +80,18 @@ if [ "$PROGRAM" = catberry-chablis ]; then
     grep -q "vineyard-sunset" <<<"$sky_list"
 fi
 
+# olive: its launcher must find its libraries here, and setup must work.
+if [ "$PROGRAM" = catberry-olive ]; then
+    files=/usr/share/catberry-olive/files
+    if ldd "$files/larpcity-launcher" 2>&1 | grep -E 'not found'; then exit 1; fi
+    export HOME=$(mktemp -d)
+    mkdir -p "$HOME/Larp/bin" && echo old >"$HOME/Larp/bin/larp.exe" && echo "LarpCity v1.4.3" >"$HOME/Larp/BUILD.txt"
+    "$PROGRAM" setup "$HOME/Larp"
+    [ "$(sha256sum <"$files/bin/larp.exe")" = "$(sha256sum <"$HOME/Larp/bin/larp.exe")" ] ||
+        { echo "setup did not put larp.exe in place" >&2; exit 1; }
+    test -s "$HOME/Larp/bin/larp.exe.original"
+fi
+
 out=$(QT_QPA_PLATFORM=offscreen "$PROGRAM" -v 2>&1)
 echo "$out"
 grep -q "$VERSION" <<<"$out" || { echo "$PROGRAM -v does not print $VERSION" >&2; exit 1; }

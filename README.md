@@ -13,7 +13,7 @@
 | `catberry vskm` | [`vskm`](https://github.com/CatDesuFR/catberry/tree/vskm) | 1.0.3 | Vencord plugins for Vesktop: `catberry vskm load NAME` (Linux) |
 | — | [`spotifyao`](https://github.com/CatDesuFR/catberry/tree/spotifyao) | 1.1.2 | Spotify add-ons: import songs and SoundCloud links into playlists, local-only songs and edits, CSS themes; no commands, it starts with Spotify |
 | `catberry chablis` | [`chablis`](https://github.com/CatDesuFR/catberry/tree/chablis) | — | Roblox launcher and settings for Sober (Linux) |
-| `catberry olive` | [`olive`](https://github.com/CatDesuFR/catberry/tree/olive) | 0.2.0 | Launcher for LarpCity: skies, sounds, mods, save copies, themes (Linux) |
+| `catberry olive` | [`olive`](https://github.com/CatDesuFR/catberry/tree/olive) | 0.2.0 | Launcher for LarpCity: skies, sounds, mods, save copies, themes |
 | `catberry scan` | [`scan`](https://github.com/CatDesuFR/catberry/tree/scan) | 1.0.2 | PC check for cheats (Roblox, CS2, Easy Anti-Cheat games) with a signed report: `catberry scan roblox` (Windows) |
 
 Install this launcher once; it then installs, updates and removes the tools.
@@ -194,7 +194,8 @@ catberry vskm -v                print the plugins' version
 catberry chablis run            open Chablis (Linux)
 catberry chablis launch         start Roblox through Sober
 catberry chablis -v             show the Chablis version
-catberry olive run              open Olive (Linux)
+catberry olive run              open Olive
+catberry olive setup FOLDER     put Olive into your LarpCity 1.4.3 folder
 catberry olive use FOLDER       say where the Larp folder with Olive is
 catberry scan GAME              PC check for cheats (Windows): GAME is roblox, cs2 or ezac
 catberry scan verify FILE       check a results_scan_<id>.txt was not edited

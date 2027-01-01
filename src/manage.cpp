@@ -200,6 +200,8 @@ int compareText(const std::string &a, const std::string &b) {
     return compareVersions(va, vb);
 }
 
+static const char *const kOliveNext = "Put it into your LarpCity 1.4.3 folder: catberry olive setup FOLDER\nThen open it with: catberry olive run\n";
+
 #ifndef _WIN32
 
 SystemInfo thisSystem() {
@@ -367,7 +369,7 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
     if (name == "vskm") std::printf("List the plugins with: catberry vskm -list\n");
     if (name == "spotifyao") return setUpSpotifyao();
     if (name == "chablis") std::printf("Open Chablis with: catberry chablis run\n");
-    if (name == "olive") std::printf("Build it into your LarpCity folder: catberry olive build FOLDER\nThen open it with: catberry olive run\n");
+    if (name == "olive") std::printf("%s", kOliveNext);
     return 0;
 }
 
@@ -589,13 +591,15 @@ std::string installDir() { return envOr("LOCALAPPDATA", ".") + "\\Programs\\catb
 std::string configDir() { return envOr("APPDATA", ".") + "\\catberry"; }
 std::string exePath(const Tool &tool) { return installDir() + "\\" + tool.program + ".exe"; }
 
+// What Olive puts into a LarpCity folder, next to its exe.
+std::string oliveFiles() { return installDir() + "\\catberry-olive-files"; }
+
 std::string currentVersion(const Tool &tool) { return installedVersion(tool); }
 
 bool linuxOnly(const std::string &name) {
     if (name == "roofce") std::fprintf(stderr, "roofce is Linux-only (Wayland).\n");
     else if (name == "vskm") std::fprintf(stderr, "vskm is Linux-only (Vesktop on Linux).\n");
     else if (name == "chablis") std::fprintf(stderr, "Chablis is currently available on Linux.\n");
-    else if (name == "olive") std::fprintf(stderr, "Olive is Linux-only.\n");
     else return false;
     return true;
 }
@@ -696,6 +700,10 @@ bool removeExe(const Tool &tool, int &code) {
     if (std::string(tool.name) == "mtools") runProgram({exe, "-configunload"});
     captureOutput({"taskkill", "/im", std::string(tool.program) + ".exe", "/f"}, ignored);
     fs::remove(exe, ec);
+    if (std::string(tool.name) == "olive") {
+        std::error_code ignore;
+        fs::remove_all(oliveFiles(), ignore);
+    }
     if (ec) {
         std::fprintf(stderr, "catberry: could not delete %s: %s\n", exe.c_str(), ec.message().c_str());
         code = 1;
@@ -753,9 +761,18 @@ int installTool(const std::string &name, const std::string &wanted, bool reinsta
         return 1;
     }
     if (name == "catberry") installGui(tmp.path() + "\\catberry-windows");
+    if (name == "olive") {
+        fs::remove_all(oliveFiles(), ec);
+        if (!ec) fs::copy(tmp.path() + "\\catberry-olive-windows\\catberry-olive-files", oliveFiles(), fs::copy_options::recursive, ec);
+        if (ec) {
+            std::fprintf(stderr, "catberry: could not copy Olive's files: %s\n", ec.message().c_str());
+            return 1;
+        }
+    }
     addToPath();
     showProgress(100, std::string(tool->name) + " " + version + " is installed");
     std::printf("%s %s installed.\n", tool->name, version.c_str());
+    if (name == "olive") std::printf("%s", kOliveNext);
     if (name == "spotifyao") return setUpSpotifyao();
     return 0;
 }
@@ -792,7 +809,7 @@ int uninstallTool(const std::string &name) {
     }
 
     std::vector<std::string> needing;
-    for (const char *dep : {"ac", "mtools", "cbmm", "vskm", "scan", "spotifyao"})
+    for (const char *dep : {"ac", "mtools", "cbmm", "vskm", "scan", "spotifyao", "olive"})
         if (fs::exists(exePath(*toolByName(dep)), ec)) needing.push_back(dep);
     if (!needing.empty()) {
         std::string who = needing.size() == 1 ? needing[0] + " needs" : "the tools need";
@@ -878,7 +895,7 @@ bool askYesDefault(const std::string &question) {
 int updateTools(const std::string &only) {
     std::vector<const Tool *> tools;
 #ifdef _WIN32
-    if (only == "chablis" || only == "olive") {
+    if (only == "chablis") {
         linuxOnly(only);
         return 1;
     }
@@ -889,8 +906,7 @@ int updateTools(const std::string &only) {
         // kTools ends with the launcher: it updates last, being the program doing it.
         for (const Tool &t : kTools) {
 #ifdef _WIN32
-            if (std::string(t.name) == "roofce" || std::string(t.name) == "vskm" || std::string(t.name) == "chablis" ||
-                std::string(t.name) == "olive")
+            if (std::string(t.name) == "roofce" || std::string(t.name) == "vskm" || std::string(t.name) == "chablis")
                 continue; // Linux-only
 #else
             if (std::string(t.name) == "scan") continue; // Windows only
