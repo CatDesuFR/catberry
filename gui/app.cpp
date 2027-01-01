@@ -3,7 +3,6 @@
 #include "audio.h"
 #include "font.h"
 #include "sound_library.h"
-#include "skins_panel.h"
 #include "../src/fetch.h"
 #include "../src/launch.h"
 #include "../src/build_slots.h"
@@ -38,7 +37,7 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-enum Page { Launcher, Games, Mods, Engine, Global, Sounds, Textures, Skins, Appearance, Share, About,
+enum Page { Launcher, Games, Mods, Engine, Global, Sounds, Textures, Appearance, Share, About,
 #ifdef CHABLIS_PRIVATE
             Private
 #endif
@@ -48,7 +47,7 @@ constexpr int kPageCount = Private + 1;
 #else
 constexpr int kPageCount = About + 1;
 #endif
-const char *kPages[kPageCount] = {"Launcher", "Games", "Mods", "Engine", "Global", "Sounds", "Textures", "Skins", "Appearance", "Share", "About"
+const char *kPages[kPageCount] = {"Launcher", "Games", "Mods", "Engine", "Global", "Sounds", "Textures", "Appearance", "Share", "About"
 #ifdef CHABLIS_PRIVATE
                                   , "Private"
 #endif
@@ -61,7 +60,6 @@ const char *kPageAbout[kPageCount] = {
     "Set the frame rate cap Roblox uses across games.",
     "Preview audio and set up sounds for Roblox places you edit.",
     "Find Studio textures, Sober overlay controls, and the Roblox Avatar Editor.",
-    "Preview local weapon skins in 3D or inspect the flat image for Studio.",
     "Choose a built-in theme or load your own CSS.",
     "Export a settings string or review changes before importing one.",
     "Find version details, project links, and restore options.",
@@ -107,10 +105,8 @@ struct Picked {
     PresetPick preset = PresetPick::None;
     std::vector<LocalSky> localSkies;
     std::string localSky, localSkyMessage;
-    Image weaponPreview;
     Image texturePreview, softerTexture;
     bool chosenTexture = false;
-    skin::Mesh weaponMesh;
 };
 struct PresetDone {
     std::shared_ptr<UniversalPreset> preview;
@@ -186,7 +182,6 @@ std::string g_librarySky;
 std::vector<LocalSky> g_localSkies;
 std::string g_localSkyError;
 ImTextureID g_previewTexture = 0;
-skin::Panel g_skins;
 fs::path g_textureFolder, g_selectedTexture;
 std::vector<fs::path> g_bundledTextures, g_chosenTextures;
 std::string g_textureFolderNote;
@@ -521,35 +516,6 @@ void pickAsset(const std::string &apkPath) {
         std::string cmd = "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'PNG images (*.png)'; else zenity --file-selection; fi";
         p.path = chooseFile(cmd);
         return p;
-    });
-}
-
-void pickSkinFile(bool mesh) {
-    if (busy(g_pickJob)) return;
-    g_pickJob = job([mesh] {
-        Picked picked;
-        picked.error = "Couldn't load the selected skin or mesh.";
-        try {
-            if (!captureOutputQuiet({"sh", "-c", "command -v kdialog || command -v zenity"})) {
-                picked.error = "KDialog or Zenity is required to choose a local file.";
-                return picked;
-            }
-            const auto path = chooseFile(mesh ?
-                "if command -v kdialog >/dev/null; then kdialog --getopenfilename \"$HOME\" 'Wavefront OBJ (*.obj *.OBJ)'; "
-                "else zenity --file-selection --title='Choose a UV-mapped OBJ' --file-filter='OBJ | *.obj *.OBJ'; fi" :
-                kPicturePicker);
-            picked.error.clear();
-            if (path.empty()) return picked;
-            std::error_code ec;
-            const auto file = fs::absolute(path, ec);
-            if (ec) picked.error = "Couldn't resolve the selected file path.";
-            else if (mesh ? skin::readMesh(file, picked.weaponMesh, picked.error)
-                          : skin::readTexture(file, picked.weaponPreview, picked.error))
-                picked.path = file.string();
-        } catch (const std::exception &) {
-            picked.error = "Couldn't load the selected skin or mesh.";
-        }
-        return picked;
     });
 }
 
@@ -1836,14 +1802,6 @@ void pageTextures() {
     endCard();
 }
 
-void pageSkins() {
-    beginCard("weapon-texture");
-    muted("The Arc caster and sample skin are original, generic assets. For an accurate RIVALS preview, select a matching UV-mapped mesh and texture you own or are licensed to use. Chablis previews them locally.");
-    g_skins.draw(g_scale, busy(g_pickJob), pickSkinFile, [] { toast("Copied the weapon texture path."); });
-    muted("In Studio, import the image into an experience you can edit. Use it for the weapon MeshPart's TextureID or its SurfaceAppearance ColorMap. Manage equipped skins in RIVALS itself.");
-    endCard();
-}
-
 void pageAppearance() {
     beginCard("themes");
     ImGui::TextUnformatted("Theme");
@@ -2414,7 +2372,7 @@ void pagePrivate() {
 #endif
 
 // ---- settings workspace ----
-constexpr Icon kPageIcons[kPageCount] = {IPlay, IGlobe, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IPicture, IDrop, ILink, IInfo
+constexpr Icon kPageIcons[kPageCount] = {IPlay, IGlobe, IPicture, ISliders, IGlobe, ISpeaker, IPicture, IDrop, ILink, IInfo
 #ifdef CHABLIS_PRIVATE
                                          , IDrop
 #endif
@@ -2470,7 +2428,7 @@ void sidebar(float width, float height) {
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(8), px(3)});
     sidebarGroup("Roblox", {Launcher, Games, Global, Engine});
-    sidebarGroup("Customization", {Mods, Sounds, Textures, Skins, Appearance});
+    sidebarGroup("Customization", {Mods, Sounds, Textures, Appearance});
     sidebarGroup("Manage", {Share, About});
 #ifdef CHABLIS_PRIVATE
     if (privateVisible()) sidebarGroup("Private", {Private});
@@ -2514,7 +2472,6 @@ void settingsPage(float width, float height) {
         case Global: pageGlobal(); break;
         case Sounds: pageSounds(); break;
         case Textures: pageTextures(); break;
-        case Skins: pageSkins(); break;
         case Appearance: pageAppearance(); break;
         case Share: pageShare(); break;
         case About: pageAbout(); break;
@@ -2814,10 +2771,6 @@ void collect() {
             g_localTexture = uploadPicture(p.texturePreview);
             g_softerTexture = uploadPicture(p.softerTexture);
             g_localTextureSize = {float(p.texturePreview.w), float(p.texturePreview.h)};
-        } else if (!p.weaponPreview.rgb.empty()) {
-            g_skins.add(p.path, std::move(p.weaponPreview));
-        } else if (!p.weaponMesh.empty()) {
-            g_skins.setMesh(p.path, std::move(p.weaponMesh));
         } else if (p.preset == PresetPick::Import) {
             g_presetPreview.reset();
             g_presetJob = job([file = fs::path(p.path)] {
@@ -2871,12 +2824,8 @@ void appInit(float scale) {
     io.FontDefault = io.Fonts->AddFontFromMemoryCompressedTTF(roboto_compressed_data, roboto_compressed_size, 17.f, &cfg);
     g_paths = findPaths(std::getenv("HOME"));
     readLocalSkies(g_paths, g_localSkies, g_localSkyError);
-    const char *skinBundle = std::getenv("CHABLIS_SKIN_BUNDLE");
     const auto exeDir = platformExeDir();
     if (!exeDir.empty()) g_textureFolder = fs::path(exeDir) / "local-textures";
-    const fs::path bundle = skinBundle && *skinBundle ? fs::path(skinBundle) :
-        exeDir.empty() ? fs::path{} : fs::path(exeDir) / "local-skins";
-    g_skins.loadLibrary(g_paths, bundle, skinBundle && *skinBundle);
     g_user = currentUser(g_paths);
     applyProfile(g_user);  // per-account settings + private unlock when signed in
     g_builds = listBuilds(g_paths);
@@ -2944,7 +2893,6 @@ void appShutdown() {
     if (busy(g_soundJob)) g_soundJob.wait();
     if (busy(g_presetJob)) g_presetJob.wait();
     songShutdown();
-    g_skins.releaseTextures();
     clearLocalTexture();
     if (g_previewTexture) platformFreeTexture(g_previewTexture);
     for (auto &[file, tex] : g_pictures) if (tex) platformFreeTexture(tex);
