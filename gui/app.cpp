@@ -66,7 +66,7 @@ const ToolInfo kToolInfo[] = {
     {"scan", "scan", "PC check for cheats: Roblox, CS2 and Easy Anti-Cheat games."},
     {"spotifyao", "spotifyao", "Spotify add-ons: import songs, SoundCloud links, local edits, themes."},
     {"chablis", "Chablis", "Launch Roblox through Sober and customize its settings."},
-    {"olive", "Olive", "Launcher for LarpCity: skies, sounds, mods, save copies and themes."},
+    {"olive", "Olive", "Launcher for your own copy of the game: skies, sounds, mods, slots and looks."},
 };
 
 enum class Tab { Dashboard, Tools, Creators };
@@ -169,7 +169,7 @@ std::string g_user, g_id;
 bool g_guest = false;                   // "Continue without an account"
 std::map<std::string, bool> g_mayUse;   // the tools that need a key
 bool g_registering = false;
-char g_nameField[40] = "", g_passField[128] = "", g_againField[128] = "", g_keyField[160] = "", g_folderField[1024] = "";
+char g_nameField[40] = "", g_passField[128] = "", g_againField[128] = "", g_keyField[160] = "";
 std::string g_loginError, g_keyMessage;
 bool g_keyOk = false;
 std::future<std::string> g_login;       // the error, or "" when it worked
@@ -706,11 +706,6 @@ void drawTools() {
                     if (plainButton("Remove", !busy)) runCatberry({"uninstall", t.name});
                     next("Readme");
                     if (SmallButtonT("Readme")) openUrl(std::string(kRepo) + "/tree/" + (std::string(t.name) == "roofce" ? "roof-carton-engine" : t.name) + "#readme");
-                    if (std::string(t.name) == "olive") {
-                        ImGui::SetNextItemWidth(-1);
-                        ImGui::InputTextWithHint("##folder", kWindows ? "Your LarpCity 1.4.3 folder, like C:\\Games\\Larp" : "Your LarpCity 1.4.3 folder, like /home/you/Larp", g_folderField, sizeof g_folderField);
-                        if (plainButton("Set up in this folder", !busy && g_folderField[0])) runCatberry({"olive", "setup", g_folderField});
-                    }
                 }
             }
             endCard();

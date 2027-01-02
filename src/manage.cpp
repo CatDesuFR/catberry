@@ -200,7 +200,7 @@ int compareText(const std::string &a, const std::string &b) {
     return compareVersions(va, vb);
 }
 
-static const char *const kOliveNext = "Put it into your LarpCity 1.4.3 folder: catberry olive setup FOLDER\nThen open it with: catberry olive run\n";
+static const char *const kOliveNext = "Open it with: catberry olive run\nIt installs what the game needs, and then asks for the folder of your own copy of the game.\n";
 
 #ifndef _WIN32
 
@@ -544,7 +544,7 @@ int uninstallTool(const std::string &name) {
         else
             std::printf("%s is not installed.\n", tool->name);
         if (name == "chablis" && found) std::printf("Your Chablis settings and Sober backups were kept.\n");
-        if (name == "olive" && found) std::printf("Your Larp folder, mods and saves were kept.\n");
+        if (name == "olive" && found) std::printf("The engine, your mods and your saves were kept.\n");
         if (offerPersonalFiles(personalFiles(name))) std::printf("Your settings and files were kept.\n");
         return code;
     }
@@ -591,7 +591,7 @@ std::string installDir() { return envOr("LOCALAPPDATA", ".") + "\\Programs\\catb
 std::string configDir() { return envOr("APPDATA", ".") + "\\catberry"; }
 std::string exePath(const Tool &tool) { return installDir() + "\\" + tool.program + ".exe"; }
 
-// What Olive puts into a LarpCity folder, next to its exe.
+// Olive's window and its files, next to its exe.
 std::string oliveFiles() { return installDir() + "\\catberry-olive-files"; }
 
 std::string currentVersion(const Tool &tool) { return installedVersion(tool); }
