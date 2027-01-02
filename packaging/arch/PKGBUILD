@@ -1,24 +1,24 @@
 # cd packaging/arch && makepkg -si
 pkgname=catberry-olive
-pkgver=0.3.0
+pkgver=1.0.0
 pkgrel=1
-pkgdesc='Olive: a launcher for LarpCity with skies, sounds, mods, saves and themes'
+pkgdesc='Olive: installs an engine for your own copy of the game, and changes its skies, sounds, mods, controls and looks'
 arch=('x86_64')
 url='https://github.com/CatDesuFR/catberry/tree/olive'
 license=('GPL-3.0-or-later')
-depends=('gcc-libs' 'bash' 'catberry')
+depends=('gcc-libs' 'bash' 'curl' 'tar' 'glfw' 'libglvnd' 'catberry')
+makedepends=('pkgconf')
 optdepends=('umu-launcher: start the game (Olive can install it)' 'winetricks: the shader compiler (Olive can install it)'
-            'cabextract: the shader compiler (Olive can install it)' 'git: build Olive' 'rustup: build Olive' 'clang: build Olive' 'lld: build Olive'
-            'python: build Olive' 'directx-shader-compiler: build Olive')
-options=('!debug' '!strip')
+            'cabextract: the shader compiler (Olive can install it)' 'kdialog: choose files on KDE' 'zenity: choose files elsewhere')
+options=('!debug')
 source=()
 
 build() {
     cd "$startdir/../.."
-    make catberry-olive CXXFLAGS="$CXXFLAGS" LDFLAGS="$LDFLAGS"
+    make catberry-olive PREFIX=/usr CXXFLAGS="$CXXFLAGS" LDFLAGS="$LDFLAGS"
 }
 
 package() {
     cd "$startdir/../.."
-    packaging/stage.sh "$pkgdir"
+    make install PREFIX=/usr DESTDIR="$pkgdir" CXXFLAGS="$CXXFLAGS" LDFLAGS="$LDFLAGS"
 }

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Olive
+GenericName=Game Launcher
+Comment=Install, change and play your own copy of the game
+Exec=catberry olive run
+Icon=catberry-olive
+Terminal=false
+Categories=Game;
+Keywords=mods;skies;launcher;
+StartupWMClass=catberry-olive

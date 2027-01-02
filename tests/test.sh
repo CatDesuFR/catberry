@@ -1,63 +1,51 @@
 #!/usr/bin/env bash
-# Tests of the catberry-olive command, with a stand-in Larp folder.
+# Tests everything but the window: the parts, downloads from a server on this PC, and the
+# command with a stand-in engine. WINE=wine tests/test.sh windows tests the Windows build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
-export XDG_CONFIG_HOME=$work/config
+work=$(mktemp -d); server=
+trap '[[ -z $server ]] || kill "$server" 2>/dev/null; rm -rf -- "$work"' EXIT
+mkdir -p "$work/core/www"
+head -c 3000000 /dev/urandom > "$work/core/www/big.bin"
+python3 tests/server.py "$work/core/www" > "$work/port" & server=$!
+for _ in {1..50}; do [[ -s $work/port ]] && break; sleep 0.1; done
+export OLIVE_TEST_URL=http://127.0.0.1:$(cat "$work/port") OLIVE_ASSETS=$PWD/assets
+if [[ ${1:-} == windows ]]; then ${WINE:-wine} build/windows/core_test.exe "$work/core"; exit; fi
+./build/core_test "$work/core"
+unset OLIVE_TEST_URL
+
+export HOME=$work/home XDG_CONFIG_HOME=$work/config XDG_DATA_HOME=$work/data
+mkdir -p "$HOME"
 n=0
 ok() { n=$((n + 1)); }
-bad() { echo "FAILED: $1" >&2; exit 1; }
+bad() { echo "FAILED: $1" >&2; cat "$work/out" >&2 || true; exit 1; }
 refused() { if ./catberry-olive "$@" > "$work/out" 2>&1; then bad "$* was accepted"; fi; ok; }
-
-[[ $(./catberry-olive -v) == "catberry-olive "* ]] || bad version; ok
-refused folder
-grep -q 'catberry olive setup' "$work/out" || bad "says what to do"; ok
-refused use "$work/none"
-mkdir -p "$work/My Games/Larp/bin" "$work/My Games/Larp/sdk"
-refused use "$work/My Games"
-touch "$work/My Games/Larp/bin/larp.exe" "$work/My Games/Larp/sdk/larp_mod.h"
-printf '#!/bin/sh\necho "$PWD|$*"\n' > "$work/My Games/Larp/larpcity-launcher"
-chmod +x "$work/My Games/Larp/larpcity-launcher"
-./catberry-olive use "$work/My Games" > /dev/null; ok
-[[ $(./catberry-olive folder) == "$work/My Games/Larp" ]] || bad folder; ok
-[[ $(./catberry-olive run --x "a b") == "$work/My Games/Larp|--x a b" ]] || bad run; ok
-rm "$work/My Games/Larp/bin/larp.exe"
-refused run
+[[ $(./catberry-olive -v) == "catberry-olive $(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)" ]] || bad version; ok
+[[ $(./catberry-olive folder) == "$XDG_DATA_HOME/catberry/olive/engine" ]] || bad folder; ok
 refused nonsense
-# setup: the ready-made programs go into a LarpCity 1.4.3 folder
-larp="$work/Ünï Games/Larp"; files=$work/share/files
-mkdir -p "$larp/bin" "$larp/linux" "$files/bin" "$files/sdk" "$files/linux"
-echo old > "$larp/bin/larp.exe"; echo old > "$larp/larpcity-launcher"; echo mine > "$larp/options.ini"
-echo new > "$files/bin/larp.exe"; touch "$files/sdk/larp_mod.h" "$files/linux/run.sh"
-printf '#!/bin/sh\necho opened\n' > "$files/larpcity-launcher"; chmod +x "$files/larpcity-launcher"
-OLIVE_SHARE=$work/nothing refused run
-OLIVE_SHARE=$work/nothing refused setup "$larp"
-grep -q 'install it again' "$work/out" || bad "says the files are missing"; ok
-export OLIVE_SHARE=$work/share
-# Without a folder, and for a zip, the launcher of the package does the work.
-printf '#!/bin/sh\necho "$OLIVE_ASK_LARP|${OLIVE_COMMAND##*/}|$*"\n' > "$files/larpcity-launcher"
-touch "$work/a b.zip"
-XDG_CONFIG_HOME=$work/new bash -c '[[ $(./catberry-olive run --x) == "1|catberry-olive|--x" ]]' || bad "run asks for LarpCity"; ok
-[[ $(./catberry-olive setup) == "|catberry-olive|--add-larp" ]] || bad "setup looks for LarpCity"; ok
-[[ $(./catberry-olive setup "$work/a b.zip" /to) == "|catberry-olive|--add-larp $work/a b.zip /to" ]] || bad "setup with a zip"; ok
-[[ $(./catberry-olive needs install) == "|catberry-olive|--needs install" ]] || bad needs; ok
-refused setup "$work/none.zip"
-printf '#!/bin/sh\necho opened\n' > "$files/larpcity-launcher"
-refused setup "$larp"
-grep -q '1.4.3' "$work/out" && [[ $(cat "$larp/bin/larp.exe") == old ]] || bad "another LarpCity was changed"; ok
-echo 'LarpCity v1.4.3' > "$larp/BUILD.txt"
-for again in 1 2; do ./catberry-olive setup "$work/Ünï Games" > /dev/null || bad "setup $again"; done; ok
-[[ $(cat "$larp/bin/larp.exe") == new && $(cat "$larp/bin/larp.exe.original") == old && $(cat "$larp/larpcity-launcher.original") == old ]] || bad "programs and their originals"; ok
-[[ $(cat "$larp/options.ini") == mine && -f $larp/linux/run.sh && -z $(find "$larp" -name '*.new') ]] || bad "other files"; ok
-[[ $(./catberry-olive run) == opened && $(./catberry-olive folder) == "$larp" ]] || bad "opens after setup"; ok
-unset OLIVE_SHARE; touch "$work/My Games/Larp/bin/larp.exe"
-refused build "$work/none"
-OLIVE_SHARE=$work/nothing refused build "$work/My Games"
-grep -q 'install olive again' "$work/out" || bad "says the build files are missing"; ok
-mkdir -p "$work/share" "$work/tools" && printf 'touch "$1/built"; touch "$1/bin/larp.exe"\n' > "$work/share/build.sh"
-for t in git cargo cargo-xwin clang lld python3 dxc; do printf '#!/bin/sh\n' > "$work/tools/$t"; chmod +x "$work/tools/$t"; done
-export OLIVE_SHARE=$work/share PATH=$work/tools:$PATH
-if ./catberry-olive build "$work/My Games/Larp" <<< n > "$work/out" 2>&1; then bad "built without the licence"; fi
-[[ ! -e "$work/My Games/Larp/built" ]] || bad "built after No"; ok
-./catberry-olive build "$work/My Games/Larp" <<< y > /dev/null; [[ -e "$work/My Games/Larp/built" ]] || bad build; ok
-echo "$n checks passed"
+refused play; grep -q 'catberry olive install' "$work/out" || bad "says what to do"; ok
+refused use "$work/none"
+mkdir "$work/other" && touch "$work/other/x"
+refused use "$work/other"
+# A folder of Olive 0.3: it is found, and started only when it is up to date.
+larp="$work/Ünï Games/Larp"
+mkdir -p "$larp/bin" "$larp/linux" "$work/My Game"
+echo old > "$larp/bin/larp.exe"; touch "$work/My Game/game_scarlett_master.exe"
+./catberry-olive use "$work/Ünï Games" > "$work/out"; grep -q update "$work/out" || bad "asks for the update"; ok
+[[ $(./catberry-olive folder) == "$larp" ]] || bad "use"; ok
+refused game "$work/other"
+(cd "$work" && "$OLDPWD/catberry-olive" game "My Game" > "$work/out"); grep -qF "$work/My Game" "$work/out" || bad game; ok
+refused play
+printf '{"version":"%s","files":{}}' "$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)" > "$larp/engine.json"
+printf '#!/bin/sh\necho "$*" > "$HOME/started"\n' > "$larp/linux/run.sh"
+./catberry-olive play > "$work/out" || bad play; ok
+[[ $(cat "$HOME/started") == "--no-tail $work/My Game/game_scarlett_master.exe -- --console series-x" ]] || bad "the start line"; ok
+printf '#!/bin/sh\necho "Error: no card"; exit 4\n' > "$larp/linux/run.sh"
+refused play; grep -q 'no card' "$work/out" || bad "says why it ended"; ok
+printf '#!/bin/sh\necho "  umu-run: /usr/bin/umu-run"; echo "  proton: /p"; echo "  prefix init: yes"\n' > "$larp/linux/setup.sh"
+./catberry-olive needs > "$work/out" || bad needs; ok
+mkdir -p "$work/mod/files" && echo '{"format":1,"id":"a.b","name":"B","version":"1"}' > "$work/mod/mod.json" && touch "$work/mod/files/x"
+./catberry-olive pack "$work/mod" "$work/b.larpmod" > "$work/out" && [[ -s $work/b.larpmod ]] || bad pack; ok
+refused pack "$work/other" "$work/c.larpmod"
+[[ -z $(./catberry-olive slots) ]] || bad slots; ok
+echo "$n checks of the command passed"
