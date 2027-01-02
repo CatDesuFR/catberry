@@ -37,7 +37,7 @@ arch)
     case "$TOOL" in
     ac | mtools) extra="cmake qt6-base" ;;
     roofce) extra="cmake qt6-base qt6-multimedia layer-shell-qt wayland" ;;
-    catberry) extra="pkgconf glfw libglvnd libxrandr wayland" ;;
+    catberry | olive) extra="pkgconf glfw libglvnd libxrandr wayland" ;;
     *) extra="" ;;
     esac
     pacman_try -Syu --noconfirm --needed base-devel $extra
@@ -64,7 +64,7 @@ debian13 | ubuntu26.04)
     case "$TOOL" in
     ac | mtools) extra="cmake qt6-base-dev" ;;
     roofce) extra="cmake qt6-base-dev qt6-multimedia-dev liblayershellqtinterface-dev libwayland-dev libwayland-bin" ;;
-    catberry) extra="pkg-config libglfw3-dev libgl-dev libx11-dev libxrandr-dev libwayland-dev" ;;
+    catberry | olive) extra="pkg-config libglfw3-dev libgl-dev libx11-dev libxrandr-dev libwayland-dev" ;;
     *) extra="" ;;
     esac
     apt_install --no-install-recommends build-essential dpkg-dev $extra

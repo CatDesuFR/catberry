@@ -136,11 +136,17 @@ if [ "$tool" = scan ]; then
     keyenv=(-e SCAN_KEY)
 fi
 
-# Olive carries ready-made programs: packaging/files.sh of its branch makes them.
-olive_files=${OLIVE_FILES:-${XDG_CACHE_HOME:-$HOME/.cache}/catberry/olive/files}
-if [ "$tool" = olive ] && [ "$(cat "$olive_files/patch.sha256" 2>/dev/null)" != "$(git show "$sha:olive.patch" | sha256sum | cut -d' ' -f1)" ]; then
-    echo "$olive_files was not made from this olive.patch: run packaging/files.sh $olive_files on branch olive" >&2
-    exit 1
+# Olive's engine is an asset of its own: packaging/engine.sh of its branch makes it,
+# and the launcher installs only the one whose checksum is in src/engine_file.h.
+olive_engine=${OLIVE_ENGINE:-${XDG_CACHE_HOME:-$HOME/.cache}/catberry/olive/catberry-olive-engine.zip}
+if [ "$tool" = olive ]; then
+    sum=$(sha256sum "$olive_engine" 2>/dev/null | cut -d' ' -f1 || true)
+    header=$(git show "$sha:src/engine_file.h")
+    launcher_version=$(git show "$sha:src/version.h")
+    if [ -z "$sum" ] || ! grep -q "$sum" <<<"$header" || ! grep -qF "\"$version\"" <<<"$launcher_version"; then
+        echo "$olive_engine is not the engine in src/engine_file.h for olive $version: run packaging/engine.sh on branch olive" >&2
+        exit 1
+    fi
 fi
 
 # Arch: this PC's mirrors, the fastest first. One slow mirror can hold up a release for half an hour.
@@ -161,7 +167,6 @@ build_target() {
     rm -rf "$src" 2>/dev/null || podman unshare rm -rf "$src"
     mkdir -p "$src" "$work/out-$target"
     git archive "$sha" | tar -x -C "$src"
-    if [ "$tool" = olive ]; then cp -r "$olive_files" "$src/files"; fi
     podman run --rm "${extra[@]}" -v "$src:/src:Z" -v "$ci:/ci:ro,z" -v "$work/out-$target:/out:Z" -w /src \
         -e TOOL="$tool" -e PROGRAM="$program" -e VERSION="$version" -e REL="$rel" "${keyenv[@]}" \
         "$(image_of "$target")" bash "/ci/$build" "$target" /out >"$work/logs/build-$target.log" 2>&1
@@ -200,6 +205,7 @@ for target in "${targets[@]}"; do [ "$target" = windows ] || linux_targets+=("$t
 [ ${#linux_targets[@]} -eq 0 ] || together smoke "${linux_targets[@]}"
 
 for target in "${targets[@]}"; do cp "$work/out-$target"/* "$work/files/"; done
+if [ "$tool" = olive ]; then cp "$olive_engine" "$work/files/catberry-olive-engine.zip"; fi
 # cbmm: the Android mod (GD 2.2074) as its own asset, for the Android app.
 if [ "$tool" = cbmm ] && git cat-file -e "$sha:geode/android/catdesu.cats-mod-menu.geode" 2>/dev/null; then
     git show "$sha:geode/android/catdesu.cats-mod-menu.geode" >"$work/files/catdesu.cats-mod-menu-android.geode"
