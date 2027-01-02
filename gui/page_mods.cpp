@@ -64,14 +64,14 @@ static void settingsOf(const Mod &m) {
 }
 
 static void loadNow(const Mod &m) {
-    work("inject", [code = m.dir / path8(m.code), dir = g.paths.mods() / "inject", name = m.name](const Report &) -> Then {
+    work("inject", [code = m.dir / path8(m.code), dir = g.paths.mods() / "inject", name = m.name](const Report &r) -> Then {
         const std::string id = "olive-" + stamp();
         std::string data;
         if (!readFile(code, data)) throw Fail("The mod's library could not be read.");
         writeWhole(dir / (id + ".dll"), data);
         writeWhole(dir / (id + ".load"), "");
         std::string said;
-        for (int i = 0; i < 80 && said.empty(); i++) {
+        for (int i = 0; i < 80 && said.empty() && !r.stopped(); i++) {
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
             said = trim(readOrEmpty(dir / (id + ".done"), 1 << 16));
         }
@@ -143,7 +143,10 @@ void pageMods() {
         whole.insert(whole.end(), order.begin(), order.end());
         g.state->setOrder(whole);
     }
-    const auto both = conflicts(g.packs.mods, g.resolved.order);
+    // Walks through all files of the mods, so only when something is another.
+    static std::vector<std::pair<std::string, std::vector<std::string>>> both;
+    static std::pair<int, std::vector<std::string>> of{-1, {}};
+    if (const std::pair<int, std::vector<std::string>> now{g.packsRead, g.resolved.order}; now != of) both = conflicts(g.packs.mods, now.second), of = now;
     if (!both.empty()) {
         section("Changed by more than one", "The last one is used.");
         beginCard("conflicts");

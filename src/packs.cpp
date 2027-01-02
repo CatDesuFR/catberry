@@ -1,5 +1,6 @@
 #include "packs.h"
 
+#include "safejson.h"
 #include "zip.h"
 
 #include <algorithm>
@@ -77,7 +78,7 @@ bool ModSetting::accepts(const Json &v) const {
 }
 
 Mod readManifest(const std::string &given) {
-    const Json j = Json::parse(startsWith(given, "\xEF\xBB\xBF") ? given.substr(3) : given, nullptr, false);
+    const Json j = parseUntrusted(startsWith(given, "\xEF\xBB\xBF") ? given.substr(3) : given);
     if (!j.is_object()) throw Fail("its mod.json cannot be read");
     if (!j.contains("format") || !j["format"].is_number_integer() || j["format"] != 1) throw Fail("its mod.json has a format that Olive does not know");
     Mod m;
@@ -106,8 +107,11 @@ Mod readManifest(const std::string &given) {
         x.key = key, x.name = str(s, "name"), x.about = str(s, "about"), x.type = str(s, "type");
         if (x.name.empty()) x.name = key;
         x.usual = s.value("default", Json());
-        for (auto [name, to] : {std::pair<const char *, Json *>{"min", &x.min}, {"max", &x.max}}) if (s.contains(name) && s[name].is_number()) *to = s[name];
-        for (auto &c : s.value("choices", Json::array())) if (c.is_string()) x.choices.push_back(c);
+        for (auto [name, to] : {std::pair<const char *, Json *>{"min", &x.min}, {"max", &x.max}}) if (s.contains(name) && s[name].is_number()) {
+            if (std::fabs(s[name].get<double>()) > 1e9) throw Fail("its setting " + key + " has a limit that is too large");
+            *to = s[name];
+        }
+        for (auto &c : s.value("choices", Json::array())) if (c.is_string() && !c.get<std::string>().empty()) x.choices.push_back(c);
         if (!x.accepts(x.usual)) throw Fail("its setting " + key + " does not accept its own default");
         m.settings.push_back(x);
     }
@@ -225,7 +229,11 @@ Json State::value(const Mod &m, const ModSetting &s) const {
     return all.is_object() && all.contains(s.key) && s.accepts(all[s.key]) ? all[s.key] : s.usual;
 }
 void State::setValue(const Mod &m, const ModSetting &s, const Json &v) {
-    if (s.accepts(v) && v != value(m, s)) j_["values"][m.id][s.key] = v;
+    if (!s.accepts(v) || v == value(m, s)) return;
+    Json &all = j_["values"];
+    if (!all.is_object()) all = Json::object();
+    if (!all[m.id].is_object()) all[m.id] = Json::object();
+    all[m.id][s.key] = v;
 }
 void State::forget(const std::string &id) {
     turn(id, false);
@@ -240,11 +248,17 @@ Look State::look() const { return lookFrom(j_); }
 void State::setLook(const Look &l) {
     if (l == look()) return;
     const Json j = toJson(l);
-    for (auto &[part, values] : j.items()) for (auto &[k, v] : values.items()) j_[part][k] = v;
+    for (auto &[part, values] : j.items()) {
+        if (!j_[part].is_object()) j_[part] = Json::object();
+        for (auto &[k, v] : values.items()) j_[part][k] = v;
+    }
 }
 bool State::flag(const char *name, bool usual) const { return j_.contains(name) && j_[name].is_boolean() ? j_[name].get<bool>() : usual; }
 void State::setFlag(const char *name, bool on) { j_[name] = on; }
-bool State::autosave() const { return j_.value("autosave", Json::object()).value("on", false); }
+bool State::autosave() const {
+    const Json a = j_.value("autosave", Json::object());
+    return a.contains("on") && a["on"].is_boolean() && a["on"].get<bool>();
+}
 int State::autosaveMinutes() const {
     const Json a = j_.value("autosave", Json::object());
     return a.contains("minutes") && a["minutes"].is_number_integer() ? std::clamp(a["minutes"].get<int>(), 1, 240) : 10;
@@ -389,13 +403,13 @@ static void swapIn(const fs::path &staged, const fs::path &packs, const std::str
     const fs::path place = packs / path8(id), old = hiddenName(packs, "old");
     const bool had = fs::exists(place, ec);
     if (had) {
-        fs::rename(place, old, ec);
+        moved(place, old, ec);
         if (ec) throw Fail("the version before is in use: " + ec.message());
     }
-    fs::rename(staged, place, ec);
+    moved(staged, place, ec);
     if (ec) {
         std::error_code e;
-        if (had) fs::rename(old, place, e);
+        if (had) moved(old, place, e);
         throw Fail(ec.message());
     }
     fs::remove_all(old, ec);

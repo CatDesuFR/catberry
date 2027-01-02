@@ -67,6 +67,7 @@ static int play(const Paths &p, const Config &c) {
 }
 
 static void install(const Paths &p, Config &c, bool agreed) {
+    if (gameRunning()) throw Fail("Close the game first.");
     const Report r = toTerminal();
     const Card card = findCard();
     std::string licences;
@@ -152,18 +153,20 @@ static int act(const std::vector<fs::path> &given) {
         return n.ready() ? 0 : 1;
     }
     if (what == "check") {
-        const auto wrong = checkEngine(p, toTerminal());
+        const auto wrong = checkEngine(p, toTerminal()), makers = checkMakerFiles(p, toTerminal());
+        for (auto &f : makers) std::cout << "wrong: " << f << "\n";
         for (auto &f : wrong) std::cout << "wrong: " << f << "\n";
-        std::cout << (wrong.empty() ? "Every file is right.\n" : "Run catberry olive install to repair it.\n");
+        std::cout << (wrong.empty() && makers.empty() ? "Every file is right.\n" : "Run catberry olive install to repair it.\n");
         std::error_code ec;
         if (!wrong.empty() && p.installed()) fs::remove(p.engine / "engine.json", ec);  // so that install puts it right
-        return wrong.empty() ? 0 : 1;
+        return wrong.empty() && makers.empty() ? 0 : 1;
     }
     if (what == "slots") {
         for (auto &s : slots(p)) std::cout << s.setup.name << (s.id == c.slot ? "  (in use)" : "") << "\n";
         return 0;
     }
     if (what == "slot" && a.size() == 2) {
+        if (gameRunning()) throw Fail("Close the game before you change slots.");
         for (auto &s : slots(p)) {
             if (lower(s.setup.name) != lower(a[1]) && s.id != a[1]) continue;
             GameSettings settings(p, c.game.empty() ? "00000000" : readGame(path8(c.game)).id);

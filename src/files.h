@@ -28,6 +28,8 @@ std::string readOrEmpty(const fs::path &file, uint64_t limit = 256u << 20);
 void writeWhole(const fs::path &file, const std::string &data);
 // Moves over a file that is there; says so when it is in use.
 void replaceFile(const fs::path &from, const fs::path &to);
+// fs::rename, which a virus scanner may hold up for a moment on Windows.
+void moved(const fs::path &from, const fs::path &to, std::error_code &ec);
 std::string sha256File(const fs::path &file, const std::function<bool()> &stopped = {});
 uint64_t freeSpace(const fs::path &dir);
 
@@ -47,3 +49,4 @@ std::string timeText(const fs::path &file);
 std::string stamp();  // 20270102-140503, now, UTC
 // Valid UTF-8 or not; what comes from outside is checked before it is drawn or kept.
 bool isUtf8(const std::string &s);
+std::string cut(const std::string &s, size_t bytes);  // no letter in half

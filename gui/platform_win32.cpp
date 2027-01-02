@@ -174,8 +174,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     RegisterClassExW(&wc);
 
     float scale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY));
-    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Olive", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                              int(float(width) * scale), int(float(height) * scale), nullptr, nullptr, instance, nullptr);
+    // The size kept is that of the inside.
+    RECT frame{0, 0, LONG(float(width) * scale), LONG(float(height) * scale)};
+    AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0);
+    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Olive", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr, instance, nullptr);
     g_hwnd = hwnd;
     BOOL dark = TRUE;  // dark title bar (Windows 10 20H1+ / 11)
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);

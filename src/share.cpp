@@ -3,12 +3,14 @@
 #include "base64.h"
 #include "picture.h"
 #include "safejson.h"
+#include "sha256.h"
 #include "sound.h"
 #include "zip.h"
 
 #include <algorithm>
 
 static constexpr size_t kMostText = 200000;
+static constexpr uint64_t kMostSound = 400u << 20;  // of all sounds in a file together, unpacked
 static constexpr const char *kPrefix = "olive:";
 
 static bool isControl(const std::string &key) {
@@ -62,6 +64,7 @@ void shareFile(const fs::path &file, const Setup &s, const Theme &theme, const P
         j["sky"] = m->name;
     }
     if (parts.sounds) {
+        uint64_t soundBytes = 0;
         Json names = Json::array();
         const Json on = s.mods.value("on", Json::array());
         for (auto &mod : packs.mods) {
@@ -71,6 +74,7 @@ void shareFile(const fs::path &file, const Setup &s, const Theme &theme, const P
                 if (endsWith(f, ".wav") && readFile(mod.dir / path8(mod.sounds) / path8(f), data, 200u << 20)) {
                     const std::string id = f.substr(0, f.size() - 4);
                     if (std::find(names.begin(), names.end(), id) != names.end()) continue;
+                    if ((soundBytes += data.size()) > kMostSound) throw Fail("Your sounds are too large to share together. Leave them out.");
                     zip.add("sounds/" + f, data), names.push_back(id);
                 }
         }
@@ -114,7 +118,7 @@ Incoming readShared(const std::string &given, const fs::path &file, const Setup 
     if (j["olive"] != 1) throw Fail("That setup was made by a newer Olive.");
     if (!isUtf8(data)) throw Fail("That text is damaged or not complete.");
     in.data = {{"settings", Json::object()}};
-    if (j.contains("name") && j["name"].is_string()) in.name = j["name"].get<std::string>().substr(0, 80);
+    if (j.contains("name") && j["name"].is_string()) in.name = cut(j["name"].get<std::string>(), 80);
     if (!isUtf8(in.name)) in.name.clear();
     if (j.contains("settings") && j["settings"].is_object())
         for (auto &[k, v] : j["settings"].items()) {
@@ -158,7 +162,7 @@ Incoming readShared(const std::string &given, const fs::path &file, const Setup 
     if (!file.empty()) {
         const Zip zip(file);
         if (zip.find("sky/front.png")) {
-            std::string n = j.contains("sky") && j["sky"].is_string() ? j["sky"].get<std::string>().substr(0, 60) : "";
+            std::string n = j.contains("sky") && j["sky"].is_string() ? cut(j["sky"].get<std::string>(), 60) : "";
             if (n.empty() || !isUtf8(n)) n = "Shared sky";
             in.changes.push_back({"sky", "Sky", n, "yours", "theirs"}), in.data["sky"] = n;
         }
@@ -167,6 +171,12 @@ Incoming readShared(const std::string &given, const fs::path &file, const Setup 
         if (sounds) in.changes.push_back({"sounds", "Sounds", std::to_string(sounds) + (sounds == 1 ? " sound" : " sounds"), "-", "added"});
     }
     return in;
+}
+
+static std::string mark(const std::vector<std::pair<std::string, std::string>> &files) {
+    std::string all;
+    for (auto &[name, data] : files) all += name + sha256Hex(data);
+    return sha256Hex(all).substr(0, 8);
 }
 
 void takeShared(const Incoming &in, const Paths &p, Config &c, GameSettings &s, State &st) {
@@ -181,16 +191,18 @@ void takeShared(const Incoming &in, const Paths &p, Config &c, GameSettings &s, 
         if (take("theme")) {
             theme = readTheme(in.data["theme"], {});
             if (zip.read("background.png", data, 100u << 20)) {
-                const fs::path to = p.own / "look" / "shared-background.png";
-                writeWhole(to, png(smaller(decodePicture(data, "The background"), 3840)));
-                theme = readTheme(in.data["theme"], to.parent_path());
+                // Everything gets a name of its own: what an earlier preset brought may be in a slot.
+                const std::string made = png(smaller(decodePicture(data, "The background"), 3840));
+                const fs::path to = p.own / "look" / ("background-" + sha256Hex(made).substr(0, 12) + ".png");
+                writeWhole(to, made);
                 theme.picture = text(to);
             }
         }
         if (take("pointer")) {
             if (!zip.read("pointer.png", data, 8u << 20)) throw Fail("The pointer in it is damaged.");
-            writeWhole(p.mods() / "pointer-shared.png", png(smaller(decodePicture(data, "The pointer"), 256)));
-            look.pointer = "pointer-shared.png";
+            const std::string made = png(smaller(decodePicture(data, "The pointer"), 256));
+            look.pointer = "pointer-" + sha256Hex(made).substr(0, 12) + ".png";
+            writeWhole(p.mods() / path8(look.pointer), made);
             for (size_t i = 0; i < 2; i++) look.pointerAt[i] = in.data["pointer_at"][i];
         }
         if (take("sky")) {
@@ -202,22 +214,28 @@ void takeShared(const Incoming &in, const Paths &p, Config &c, GameSettings &s, 
                 cube.faces[size_t(f)] = resized(one, std::clamp(one.w, 64, 2048), std::clamp(one.w, 64, 2048));
             }
             const std::string name = in.data["sky"];
-            sky = "shared." + slug(name);
-            createPack(p.packs(), {{"format", 1}, {"id", sky}, {"name", name}, {"version", "1.0.0"}, {"author", "Shared"}, {"description", "From a shared preset"}, {"sky", "sky"}}, cube.files());
+            files = cube.files();
+            sky = "shared." + slug(name) + "-" + mark(files);
+            createPack(p.packs(), {{"format", 1}, {"id", sky}, {"name", name}, {"version", "1.0.0"}, {"author", "Shared"}, {"description", "From a shared preset"}, {"sky", "sky"}}, files);
+            files.clear();
         }
         if (take("sounds")) {
             uint64_t all = 0;
             for (auto &e : zip.entries()) {
                 int channels, rate;
                 if (!startsWith(e.name, "sounds/") || !endsWith(e.name, ".wav") || !soundId(e.name.substr(7, e.name.size() - 11), channels, rate)) continue;
-                if ((all += e.size) > (800u << 20) || !zip.read(e, data, 200u << 20)) throw Fail("The sounds in it are damaged or too large.");
+                if (e.size > kMostSound || !zip.read(e, data, 200u << 20)) throw Fail("The sounds in it are damaged or too large.");
                 const fs::path temp = p.own / "downloads" / "shared.wav";
                 writeWhole(temp, data);
-                files.push_back({e.name, wav(converted(readSound(temp), channels, rate))});
                 std::error_code ec;
+                try {
+                    files.push_back({e.name, wav(converted(readSound(temp), channels, rate))});
+                } catch (...) { fs::remove(temp, ec); throw; }
                 fs::remove(temp, ec);
+                // Counted as they are unpacked: a small file can hold a very long sound.
+                if ((all += files.back().second.size()) > kMostSound) throw Fail("The sounds in it are too large.");
             }
-            sounds = "shared.sounds";
+            sounds = "shared.sounds-" + mark(files);
             createPack(p.packs(), {{"format", 1}, {"id", sounds}, {"name", "Shared sounds"}, {"version", "1.0.0"}, {"author", "Shared"}, {"sounds", "sounds"}}, files);
         }
     } else if (take("theme")) theme = readTheme(in.data["theme"], {});

@@ -1,6 +1,7 @@
 #include "theme.h"
 
 #include "packs.h"
+#include "sha256.h"
 
 #include <algorithm>
 #include <cmath>
@@ -93,7 +94,7 @@ static bool fileName(std::string v, const fs::path &dir, std::string &out) {
     return true;
 }
 
-Theme readTheme(const std::string &given, const fs::path &dir) {
+Theme readTheme(const std::string &given, const fs::path &dir, std::string *skipped) {
     if (!isUtf8(given)) throw Fail("The theme is not UTF-8 text.");
     std::string css = given;
     for (size_t a; (a = css.find("/*")) != std::string::npos;) {
@@ -135,7 +136,8 @@ Theme readTheme(const std::string &given, const fs::path &dir) {
         else if (key == "--picture-strength") ok = number(v, "", 0, 1, t.pictureStrength);
         else if (key == "--picture-blur") ok = number(v, "px", 0, 40, t.pictureBlur);
         else if (key == "--font") ok = fileName(v, dir, t.font);
-        if (!ok) throw Fail("The theme has a value Olive cannot read: " + (key + ": " + raw).substr(0, 80));
+        if (!ok && skipped) *skipped += (skipped->empty() ? "" : ", ") + key;
+        else if (!ok) throw Fail("The theme has a value Olive cannot read: " + (key + ": " + raw).substr(0, 80));
     }
     return t;
 }
@@ -143,7 +145,7 @@ Theme readTheme(const std::string &given, const fs::path &dir) {
 std::string writeTheme(const Theme &t, const std::string &title) {
     std::string out = ":root {\n  --name: \"" + title + "\";\n";
     auto line = [&](const std::string &k, const std::string &v) { out += "  " + k + ": " + v + ";\n"; };
-    auto num = [](float v) { char b[32]; std::snprintf(b, sizeof b, "%d.%02d", int(v), int(std::lround((v - std::floor(v)) * 100)) % 100); return std::string(b); };
+    auto num = [](float v) { char b[32]; const long n = std::lround(v * 100); std::snprintf(b, sizeof b, "%ld.%02ld", n / 100, n % 100); return std::string(b); };
     for (auto &c : themeColours()) line(c.name, colourText(t.*c.value));
     line("--radius", num(t.radius) + "px");
     line("--font-size", num(t.fontSize) + "px");
@@ -152,6 +154,25 @@ std::string writeTheme(const Theme &t, const std::string &title) {
     if (!t.picture.empty()) line("--background-image", "url(\"" + text(path8(t.picture).filename()) + "\")"), line("--picture-strength", num(t.pictureStrength)), line("--picture-blur", num(t.pictureBlur) + "px");
     if (!t.font.empty()) line("--font", "url(\"" + text(path8(t.font).filename()) + "\")");
     return out + "}\n";
+}
+
+static std::string ending(const fs::path &file) {
+    std::string out = ".";
+    for (char c : lower(text(file.extension()))) if (isalnum((unsigned char)c) && (unsigned char)c < 128) out += c;
+    return out.size() > 1 && out.size() < 8 ? out : "";
+}
+Theme keepFiles(const Theme &given, const fs::path &dir) {
+    Theme t = given;
+    for (auto *file : {&t.picture, &t.font}) {
+        if (file->empty()) continue;
+        std::string data;
+        if (!readFile(path8(*file), data, 200u << 20)) { file->clear(); continue; }
+        const fs::path to = dir / path8((file == &t.font ? "font-" : "background-") + sha256Hex(data).substr(0, 12) + ending(path8(*file)));
+        std::error_code ec;
+        if (!fs::exists(to, ec)) writeWhole(to, data);
+        *file = text(to);
+    }
+    return t;
 }
 
 std::vector<OwnTheme> ownThemes(const fs::path &dir) {
@@ -175,7 +196,7 @@ std::vector<OwnTheme> ownThemes(const fs::path &dir) {
 fs::path saveTheme(const fs::path &dir, const Theme &given, const std::string &wanted) {
     std::string title;
     for (char c : trim(wanted)) if (c != '"' && c != '\\' && c != ';' && c != '{' && c != '}' && c != '*' && (unsigned char)c >= 32) title += c;
-    title = title.substr(0, 60);
+    title = cut(title, 60);
     if (title.empty() || !isUtf8(title)) throw Fail("Give the theme a name.");
     Theme t = given;
     std::error_code ec;
@@ -183,7 +204,7 @@ fs::path saveTheme(const fs::path &dir, const Theme &given, const std::string &w
     const std::string id = slug(title);
     for (auto *file : {&t.picture, &t.font}) {
         if (file->empty()) continue;
-        const fs::path from = path8(*file), to = dir / path8(id + (file == &t.font ? "-font" : "") + lower(text(from.extension())));
+        const fs::path from = path8(*file), to = dir / path8(id + (file == &t.font ? "-font" : "") + ending(from));
         if (!fs::equivalent(from, to, ec)) {
             std::string data;
             if (!readFile(from, data, 200u << 20)) throw Fail("Could not read " + *file + ".");

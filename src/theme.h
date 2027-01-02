@@ -22,7 +22,11 @@ struct BuiltinTheme { const char *id, *title, *css; };
 const std::vector<BuiltinTheme> &builtinThemes();
 
 // Files named in it are looked for in `dir`, and nowhere else. Throws Fail.
-Theme readTheme(const std::string &css, const fs::path &dir);
+// With `skipped`, a value that cannot be read is left out and named there instead.
+Theme readTheme(const std::string &css, const fs::path &dir, std::string *skipped = nullptr);
+// The same look with its picture and font copied into `dir`, under names that fit in a
+// theme. One that cannot be read any more is left out.
+Theme keepFiles(const Theme &t, const fs::path &dir);
 // Only the variables. `dir`: where its picture and font are to be found by name.
 std::string writeTheme(const Theme &t, const std::string &title);
 std::string colourText(uint32_t c);

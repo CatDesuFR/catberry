@@ -24,9 +24,11 @@ struct Config {
     bool licencesSeen = false;
     bool minimise = true;               // while the game runs
     int width = 1180, height = 760;
+    std::string note;                   // what could not be read; not kept
 };
 // The first time, what the launcher of Olive 0.3 remembered is taken over.
 Config loadConfig(const Paths &p);
-void saveConfig(const Paths &p, const Config &c);
+// As it was written: a picture or font from elsewhere is a copy of Olive's own then.
+Config saveConfig(const Paths &p, const Config &c);
 // "-a 'b c'" -> two words. Throws Fail for an open quote.
 std::vector<std::string> words(const std::string &line);

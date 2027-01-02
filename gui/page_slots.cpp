@@ -66,7 +66,7 @@ void pageSlots() {
         big(s.setup.name, 2);
         if (on) ImGui::SameLine(), coloured(g_theme.good, "used last");
         small(summary(s.setup) + " Kept on " + s.when + ".");
-        ImGui::BeginDisabled(g.running);
+        ImGui::BeginDisabled(g.running || s.damaged);
         if (primary("Use")) use(s);
         ImGui::EndDisabled();
         beside("Keep as it is now");

@@ -47,6 +47,7 @@ public:
     void set(const std::string &key, const std::string &value);
     void remove(const std::string &key);
     bool changed() const { return text() != before_; }
+    bool outside() const { return readOrEmpty(file_, 8u << 20) != before_; }  // the file is another one now
     void save();
     std::string text() const;
 
@@ -86,6 +87,7 @@ public:
     // own slot, where a value typed into the file by hand may stay.
     int put(const Values &values, bool resetRest, bool own = false);
     bool changed() const;
+    bool outside() const;  // something else wrote to the files since they were read
     void save();
 
 private:

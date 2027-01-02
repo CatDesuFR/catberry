@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstring>
 #include <thread>
+#include <cmath>
+#include "imgui_internal.h"
 
 App g;
 
@@ -46,7 +48,9 @@ static void collect() {
         if (g_jobs[i]->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { i++; continue; }
         const Then then = g_jobs[i]->result.get();
         g_jobs.erase(g_jobs.begin() + long(i));
-        if (then) then();
+        try {
+            if (then) then();
+        } catch (const std::exception &e) { toast(e.what(), true); }
     }
 }
 
@@ -85,7 +89,7 @@ static std::map<fs::path, fs::file_time_type> times() {
 }
 
 void rescan() {
-    g.packs = scanPacks(g.paths.packs());
+    g.packs = scanPacks(g.paths.packs()), g.packsRead++;
     if (g.state) g.resolved = resolve(g.packs.mods, *g.state);
 }
 void reload() {
@@ -119,22 +123,21 @@ bool save() {
     try {
         if (g.settings->changed()) {
             // The game's F10 may have written since: only what changed here goes over it.
-            const Values want = g.settings->all();
-            auto fresh = std::make_unique<GameSettings>(g.paths, titleId());
-            Values now = fresh->all();
-            if (now == g.before) fresh = std::move(g.settings);
-            else {
+            if (g.settings->outside()) {
+                const Values want = g.settings->all();
+                auto fresh = std::make_unique<GameSettings>(g.paths, titleId());
+                Values now = fresh->all();
                 for (auto &[k, v] : want) if (!g.before.count(k) || g.before[k] != v) now[k] = v;
                 for (auto &[k, v] : g.before) if (!want.count(k)) now.erase(k);
                 fresh->put(now, true, true);
+                g.settings = std::move(fresh);
             }
-            g.settings = std::move(fresh);
             g.settings->save();
             g.settings = std::make_unique<GameSettings>(g.paths, titleId());
             g.before = g.settings->all();
         }
         if (g.state->changed()) g.state->save();
-        if (!same(g.config, g.saved)) saveConfig(g.paths, g.config), g.saved = g.config;
+        if (!same(g.config, g.saved)) g.config = g.saved = saveConfig(g.paths, g.config);
         g_times = times();
         return true;
     } catch (const std::exception &e) {
@@ -251,7 +254,7 @@ void installAll() {
     };
     a.then = [](const std::string &) {
         g.config.licencesSeen = g.saved.licencesSeen = true;
-        try { saveConfig(g.paths, g.saved); } catch (const std::exception &e) { return toast(e.what(), true); }
+        try { g.saved = saveConfig(g.paths, g.saved); } catch (const std::exception &e) { return toast(e.what(), true); }
         startInstall();
     };
     ask(a);
@@ -402,7 +405,20 @@ static void page(ImVec2 size) {
         big(now->name, 10);
         muted(now->about);
         ImGui::Dummy({0, px(2)});
-        now->draw();
+        // What goes wrong in a page is said, and closes neither Olive nor what is not saved.
+        ImGuiErrorRecoveryState state;
+        ImGui::ErrorRecoveryStoreState(&state);
+        try {
+            now->draw();
+        } catch (const std::exception &e) {
+            auto &io = ImGui::GetIO();
+            bool *const say[] = {&io.ConfigErrorRecoveryEnableAssert, &io.ConfigErrorRecoveryEnableDebugLog, &io.ConfigErrorRecoveryEnableTooltip};
+            bool had[3];
+            for (int i = 0; i < 3; i++) had[i] = *say[i], *say[i] = false;
+            ImGui::ErrorRecoveryTryToRecoverState(&state);
+            for (int i = 0; i < 3; i++) *say[i] = had[i];
+            toast(e.what(), true);
+        }
     }
     ImGui::Dummy({0, px(10)});
     ImGui::EndChild();
@@ -545,6 +561,7 @@ void appInit(float scale) {
     reload();
     work("card", [](const Report &) -> Then { const Card c = findCard(); return [c] { g.card = c; }; });
     checkNeedsSoon();
+    if (!g.config.note.empty()) toast(g.config.note, true);
     if (const std::string p = envText("OLIVE_PAGE"); !p.empty()) g.page = p;
 }
 void appBeforeFrame() {
@@ -604,10 +621,11 @@ void appFrame() {
 }
 bool appBusy() { return !g_jobs.empty() || playing() || backdropBusy(); }
 void appSetMinimized(bool m) { g.minimized = m; }
-bool appMayClose() {
+static bool mayClose(bool stop) {
     if (g_close) return true;
-    if (installing()) {
-        ask({"An install is running", "Closing Olive stops it. What is downloaded is kept, and Install goes on from there.", "Stop and close", "Go on", [](const std::string &) { g_close = true; }, "", "", {}, false, {}, ""});
+    if (!g_asks.empty()) return false;
+    if (installing() && !stop) {
+        ask({"An install is running", "Closing Olive stops it. What is downloaded is kept, and Install goes on from there.", "Stop and close", "Go on", [](const std::string &) { if (mayClose(true)) g_close = true; }, "", "", {}, false, {}, ""});
         return false;
     }
     if (!dirty()) return true;
@@ -615,9 +633,10 @@ bool appMayClose() {
     a.title = "Save before closing?", a.text = "You changed something that is not saved yet.", a.yes = "Save and close", a.no = "Go back", a.other = "Close without saving";
     a.then = [](const std::string &) { g_close = save(); };
     a.otherwise = [] { g_close = true; };
-    if (g_asks.empty()) ask(a);
+    ask(a);
     return false;
 }
+bool appMayClose() { return mayClose(false); }
 bool appWantsClose() { return g_close; }
 void appShutdown() {
     for (auto &j : g_jobs) j->progress->stop = true;
@@ -631,7 +650,7 @@ void appShutdown() {
     const ImVec2 size = ImGui::GetMainViewport()->Size;
     if (!envText("OLIVE_SHOT").empty() || !envText("OLIVE_SCRIPT").empty()) { endSound(), freePictures(); return; }
     Config c = g.saved;
-    c.width = int(size.x), c.height = int(size.y);
+    c.width = int(std::lround(size.x / g_scale)), c.height = int(std::lround(size.y / g_scale));
     try { if (c.width >= 640 && c.height >= 420 && (c.width != g.saved.width || c.height != g.saved.height)) saveConfig(g.paths, c); } catch (const std::exception &) {}
     endSound();
     freePictures();

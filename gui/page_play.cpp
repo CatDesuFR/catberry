@@ -146,12 +146,13 @@ void pagePlay() {
         beside("Check every file");
         if (button("Check every file", engine && !installing() && !g.running))
             work("check", [p = g.paths](const Report &r) -> Then {
-                const auto wrong = checkEngine(p, r);
+                auto wrong = checkEngine(p, r);
                 if (!wrong.empty()) { std::error_code ec; fs::remove(p.engine / "engine.json", ec); }
+                for (auto &f : checkMakerFiles(p, r)) wrong.push_back(f);
                 return [wrong] {
                     reload();
                     if (wrong.empty()) toast("Every file is right.");
-                    else toast(std::to_string(wrong.size()) + " files are wrong, " + wrong[0] + " first. Press Update to put them right.", true);
+                    else toast(std::to_string(wrong.size()) + " files are wrong, " + wrong[0] + " first. Press the button below to put them right.", true);
                 };
             }, true);
         endCard();

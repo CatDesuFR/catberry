@@ -21,6 +21,8 @@ struct MakerFiles {
     std::vector<std::pair<Remote, std::string>> files;  // and where each goes in the engine
 };
 const std::vector<MakerFiles> &makerFiles();
+// Those that are damaged; they are taken away, so that Install gets them again.
+std::vector<std::string> checkMakerFiles(const Paths &p, const Report &report);
 bool has(const Paths &p, const MakerFiles &m);
 uint64_t size(const MakerFiles &m);
 // Which of them this PC wants.

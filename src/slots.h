@@ -14,7 +14,7 @@ struct Setup {
 };
 inline constexpr size_t kMostSlots = 100;
 
-struct Slot { std::string id; Setup setup; std::string when; };
+struct Slot { std::string id; Setup setup; std::string when;  bool damaged = false; };
 std::vector<Slot> slots(const Paths &p);
 Setup currentSetup(const Config &c, const GameSettings &s, const State &st);
 // Keeps it as `id`, or as a new one for "". The id.

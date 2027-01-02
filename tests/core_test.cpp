@@ -103,6 +103,22 @@ static void settings(const Paths &p) {
     CHECK(s.get(*l.find("film_grain")) == "off" && s.get(*l.find("motion_blur")) == "off");
     for (auto maker : {Maker::Nvidia, Maker::Amd, Maker::Intel, Maker::Unknown})
         for (auto &preset : presets()) CHECK(s.put(presetValues(preset.id, {maker, "", 6000}), false) == 0);
+    // names only the engine's files use, and keys Olive does not know
+    writeWhole(p.controls(), "input_jump = LMB\ninput_attack = Mouse1, LeftCtrl\ninput_duck = 0x92\n# mine\n");
+    {
+        GameSettings a(p, "00000000");
+        const Values before = a.all();
+        a.put(before, true, true);
+        CHECK(a.all() == before && before.size() >= 2);
+        a.save();
+        const std::string now = readOrEmpty(p.controls());
+        CHECK(now.find("LMB") != std::string::npos && now.find("LeftCtrl") != std::string::npos && now.find("0x92") != std::string::npos && now.find("# mine") != std::string::npos);
+        CHECK(!a.outside());
+        writeWhole(p.controls(), now + "# more\n");
+        CHECK(a.outside());
+    }
+    CHECK(checkKeys("lmb, Escape, PgUp") == "Mouse1, Esc, PageUp");
+    fs::remove(p.controls());
 }
 
 static std::string manifest(const std::string &id, const std::string &more = "") { return "{\"format\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1.2\"" + more + "}"; }
@@ -167,6 +183,14 @@ static void mods(const Paths &p) {
     removePack(p.packs(), "a.two"), removePack(p.packs(), "wrong-name");
     REFUSED(removePack(p.packs(), "../data"));
     CHECK(scanPacks(p.packs()).mods.size() == 1);
+    REFUSED(readManifest("{\"format\":1,\"settings\":" + std::string(400000, '[') + "}"));
+    REFUSED(readManifest(R"({"format":1,"id":"a.b","name":"B","version":"1.0.0","settings":{"x":{"type":"float","default":1,"min":-1e39,"max":1e39}}})"));
+    writeWhole(W / "odd.json", R"({"autosave":{"on":1},"values":{"a.b":3},"sky_look":4})");
+    State odd(W / "odd.json");
+    CHECK(!odd.autosave());
+    Look turned;
+    turned.turn = 5, odd.setLook(turned);
+    CHECK(odd.look().turn == 5);
 }
 
 static void skies(const Paths &p) {
@@ -205,6 +229,14 @@ static void skies(const Paths &p) {
     REFUSED(importSky({W / "wide.png", W / "odd.png"}));
     const Picture seen = sky.view(80, 50, 0, 0.1f, 1.4f, 1, {255, 255, 255});
     CHECK(seen.at(40, 20)[0] > seen.at(40, 20)[2]);  // the sun is in front
+    {   // six huge pictures in a small file
+        Picture big{9000, 9000, std::vector<unsigned char>(size_t(9000) * 9000 * 4)};
+        const std::string data = png(big);
+        ZipOut z(W / "huge.zip");
+        for (const char *n : {"front", "back", "left", "right", "up", "down"}) z.add(std::string(n) + ".png", data);
+        z.finish();
+        REFUSED(importSky({W / "huge.zip"}));
+    }
 }
 
 static void sounds() {
@@ -262,6 +294,28 @@ static void themes() {
     const Theme again = readTheme(readOrEmpty(file), W / "themes");
     CHECK(again.spacing == 1.25f && fs::exists(path8(again.picture)) && path8(again.picture).parent_path() == W / "themes");
     REFUSED(saveTheme(W / "themes", t, " \" "));
+    // any name of a picture, rounding, and an original that goes away
+    Paths p;
+    p.own = W / "own-look";
+    for (const char *name : {"Shot 12_30;x.png", "a(b)'c.png", "ü {x}.PNG", ".hidden.png"}) {
+        Config c;
+        c.theme.accent = 0x010203FF, c.theme.panels = 0.998f, c.theme.picture = text(W / path8(name));
+        writeWhole(path8(c.theme.picture), readOrEmpty(W / "bg.png"));
+        c = saveConfig(p, c);
+        fs::remove(W / path8(name));
+        c.width = 900, c = saveConfig(p, c);
+        const Config d = loadConfig(p);
+        CHECK(d.note.empty() && d.theme.accent == 0x010203FF && d.theme.panels == 1 && readOrEmpty(path8(d.theme.picture)) == readOrEmpty(W / "bg.png"));
+        Setup s;
+        s.name = "x", s.theme = writeTheme(c.theme, "Slot");
+        const std::string id = keepSlot(p, s, c.theme);
+        std::string skipped;
+        CHECK(!readTheme(slots(p)[0].setup.theme, p.own / "slots" / id, &skipped).picture.empty() && skipped.empty());
+        deleteSlot(p, id);
+    }
+    std::string skipped;
+    CHECK(readTheme(":root { --accent: #010203; --radius: many; }", {}, &skipped).accent == 0x010203FF && skipped == "--radius");
+    CHECK(cut("aü", 2) == "a" && cut("aü", 3) == "aü");
 }
 
 static void slotsAndShare(const Paths &p) {
@@ -322,10 +376,28 @@ static void slotsAndShare(const Paths &p) {
     CHECK(readOrEmpty(W / "x.olive-preset").find("secret") == std::string::npos);
     in = readShared("", W / "x.olive-preset", currentSetup(c2, s2, st2), c2);
     takeShared(in, q, c2, s2, st2);
-    CHECK(st2.sky() == "shared.sun" && st2.on("shared.sounds") && st2.look().pointerAt[1] == 2 && fs::exists(q.mods() / st2.look().pointer) && fs::exists(path8(c2.theme.picture)));
-    CHECK(loadSky(q.packs() / "shared.sun" / "sky").faces[0].px == loadSky(p.packs() / "my.sun" / "sky").faces[0].px);
+    CHECK(startsWith(st2.sky(), "shared.sun-") && st2.choices().dump().find("shared.sounds-") != std::string::npos && st2.look().pointerAt[1] == 2 && fs::exists(q.mods() / st2.look().pointer) && fs::exists(path8(c2.theme.picture)));
+    CHECK(loadSky(q.packs() / path8(st2.sky()) / "sky").faces[0].px == loadSky(p.packs() / "my.sun" / "sky").faces[0].px);
     CHECK(s2.get(*l.find("film_grain")) == "off");
     REFUSED(readShared("", W / "t.zip", now, c2));
+    {   // a second preset leaves what the first one brought
+        const std::string sky1 = st2.sky(), pointer1 = readOrEmpty(q.mods() / st2.look().pointer), face1 = readOrEmpty(q.packs() / path8(sky1) / "sky" / "front.png");
+        const fs::path pic1 = path8(c2.theme.picture), point1 = q.mods() / st2.look().pointer;
+        const std::string bg1 = readOrEmpty(pic1);
+        writeWhole(W / "bg3.png", png({2, 2, std::vector<unsigned char>(16, 99)}));
+        writeWhole(p.mods() / "p.png", png({8, 8, std::vector<unsigned char>(256, 11)}));
+        createPack(p.packs(), {{"format", 1}, {"id", "my.sun"}, {"name", scanPacks(p.packs()).find("my.sun")->name}, {"version", "1.0.0"}, {"sky", "sky"}}, drawSky("pink-dusk", 64).files());
+        Theme other = d.theme;
+        other.picture = text(W / "bg3.png");
+        shareFile(W / "y.olive-preset", now, other, p, scanPacks(p.packs()), all);
+        takeShared(readShared("", W / "y.olive-preset", currentSetup(c2, s2, st2), c2), q, c2, s2, st2);
+        CHECK(st2.sky() != sky1 && readOrEmpty(q.packs() / path8(sky1) / "sky" / "front.png") == face1 && readOrEmpty(pic1) == bg1 && readOrEmpty(point1) == pointer1 && path8(c2.theme.picture) != pic1);
+    }
+    {   // a slot that is damaged is listed and refused
+        writeWhole(q.own / "slots" / "bad" / "slot.json", "{");
+        CHECK(slots(q).size() == 1 && slots(q)[0].damaged);
+        REFUSED(useSlot(q, "bad", c2, s2, st2, scanPacks(q.packs())));
+    }
 
     // back to the slot
     s.set(*l.find("film_grain"), "on"), s.set(*l.find("vignette"), "off"), s.resetKeys(), st.setSky(""), st.setLook({});
@@ -425,7 +497,7 @@ static void downloads() {  // against the server that tests/test.sh starts
     fs::remove(to);
     // what an earlier try left is continued, a wrong part is thrown away
     fs::path part = to;
-    part += ".part";
+    part += "." + right.sha256.substr(0, 8) + ".part";
     writeWhole(part, data.substr(0, data.size() / 2));
     download(right, to, r);
     CHECK(readOrEmpty(to) == data);
@@ -439,7 +511,7 @@ static void downloads() {  // against the server that tests/test.sh starts
     // cut off in the middle, then continued
     const Remote cut{"https://x/cut.bin", right.sha256, right.size};
     REFUSED(download(cut, W / "cut.bin", r));
-    CHECK(fs::exists(W / "cut.bin.part") && !fs::exists(W / "cut.bin"));
+    CHECK(fs::exists(W / path8("cut.bin." + right.sha256.substr(0, 8) + ".part")) && !fs::exists(W / "cut.bin"));
     download(cut, W / "cut.bin", r);
     CHECK(readOrEmpty(W / "cut.bin") == data);
     r.stopped = [] { return true; };

@@ -70,7 +70,7 @@ static void importFiles(Pick what) {
             auto cube = std::make_shared<Cube>(importSky(files));
             auto little = std::make_shared<Cube>(cube->small(384));
             const std::string name = files.size() == 1 ? text(files[0].stem()) : text(files[0].parent_path().filename());
-            return [=] { g_new = cube, g_newSmall = little, g_newName = name.substr(0, 60), g_view.clear(); };
+            return [=] { g_new = cube, g_newSmall = little, g_newName = cut(name, 60), g_view.clear(); };
         });
     });
 }

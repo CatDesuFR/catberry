@@ -74,12 +74,12 @@ void restoreSaves(const Paths &p, const std::string &id, const fs::path &copy) {
     fs::create_directories(old, ec);
     for (auto part : kParts) fs::create_directories(staged / part, ec);
     for (int i = 0; i < 2; i++) {
-        if (fs::exists(home / kParts[i], ec)) fs::rename(home / kParts[i], old / kParts[i], ec);
-        if (!ec) fs::rename(staged / kParts[i], home / kParts[i], ec);
+        if (fs::exists(home / kParts[i], ec)) moved(home / kParts[i], old / kParts[i], ec);
+        if (!ec) moved(staged / kParts[i], home / kParts[i], ec);
         if (!ec) continue;
         const std::string why = ec.message();
         for (int k = i; k >= 0; k--)
-            if (fs::exists(old / kParts[k])) { std::error_code e; fs::remove_all(home / kParts[k], e); fs::rename(old / kParts[k], home / kParts[k], e); }
+            if (fs::exists(old / kParts[k])) { std::error_code e; fs::remove_all(home / kParts[k], e); moved(old / kParts[k], home / kParts[k], e); }
         throw Fail("The saves are in use: " + why + ". Close the game first.");
     }
 }

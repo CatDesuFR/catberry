@@ -179,9 +179,30 @@ void Lines::save() {
 
 // --- keys --------------------------------------------------------------------------------
 
+// The engine has more than one name for some keys; files written by hand use them all.
+static std::string usualName(const std::string &key) {
+    static const std::map<std::string, std::string> names = [] {
+        std::map<std::string, std::string> m;
+        for (auto &n : settingsList().keys) m[lower(n)] = n;
+        for (auto &[to, others] : std::initializer_list<std::pair<const char *, const char *>>{
+                 {"Mouse1", "lmb leftmouse"}, {"Mouse2", "rmb rightmouse"}, {"Mouse3", "mmb"}, {"Mouse4", "xbutton1"}, {"Mouse5", "xbutton2"}, {"Space", "spacebar"},
+                 {"LShift", "left_shift leftshift"}, {"RShift", "right_shift rightshift"}, {"Ctrl", "cntrl control"}, {"LCtrl", "lcontrol left_ctrl leftctrl"},
+                 {"RCtrl", "rcontrol right_ctrl rightctrl"}, {"Alt", "menu"}, {"LAlt", "lmenu left_alt leftalt"}, {"RAlt", "rmenu right_alt rightalt"}, {"Enter", "return"},
+                 {"Esc", "escape"}, {"Backspace", "back"}, {"Up", "arrow_up"}, {"Down", "arrow_down"}, {"Left", "arrow_left"}, {"Right", "arrow_right"}, {"CapsLock", "caps"},
+                 {"Insert", "ins"}, {"Delete", "del"}, {"PageUp", "pgup"}, {"PageDown", "pgdn"}, {"NumMultiply", "numpadmultiply num*"}, {"NumAdd", "numpadadd numplus num+"},
+                 {"NumSubtract", "numpadsubtract numminus num-"}, {"NumDecimal", "numpaddecimal num."}, {"NumDivide", "numpaddivide num/"}, {"Minus", "-"}, {"Equals", "plus ="},
+                 {"Period", "dot ."}, {"Slash", "/"}, {"LBracket", "["}, {"RBracket", "]"}, {"Backslash", "\\"}, {"Grave", "tilde `"}, {"Quote", "'"}})
+            for (auto &o : split(others, ' ')) m[o] = to;
+        for (char c = '0'; c <= '9'; c++) m[std::string("numpad") + c] = std::string("Num") + c;
+        return m;
+    }();
+    const bool half = key.size() > 1 && key[0] == '-';  // of an axis
+    const auto it = names.find(lower(half ? trim(key.substr(1)) : key));
+    return it == names.end() ? key : (half ? "-" : "") + it->second;
+}
 static std::vector<std::string> keyNames(const std::string &keys) {
     std::vector<std::string> out;
-    for (auto &k : split(keys, ',')) if (std::string t = trim(k); !t.empty() && lower(t) != "none" && lower(t) != "unbound") out.push_back(t);
+    for (auto &k : split(keys, ',')) if (std::string t = trim(k); !t.empty() && lower(t) != "none" && lower(t) != "unbound") out.push_back(usualName(t));
     return out;
 }
 static std::string joined(const std::vector<std::string> &keys) {
@@ -192,8 +213,8 @@ static std::string joined(const std::vector<std::string> &keys) {
 std::string checkKeys(const std::string &keys) {
     std::vector<std::string> out;
     for (auto &k : keyNames(keys)) {
-        std::string found;
-        for (auto &n : settingsList().keys) if (lower(n) == lower(k)) found = n;
+        const auto &all = settingsList().keys;
+        const std::string found = std::find(all.begin(), all.end(), k) == all.end() ? "" : k;
         if (found.empty()) throw Fail("\"" + k + "\" is not a key Olive knows.");
         if (std::find(out.begin(), out.end(), found) == out.end()) out.push_back(found);
     }
@@ -334,7 +355,8 @@ bool typedRate(const std::string &key, const std::string &value) {
 int GameSettings::put(const Values &values, bool resetRest, bool own) {
     // Checked first, so that a wrong one changes nothing by half.
     Values good;
-    auto keysOk = [](const std::string &v) {
+    auto keysOk = [own](const std::string &v) {
+        if (own) return !v.empty() && v.find_first_of("\r\n#") == std::string::npos;
         try {
             for (auto &k : keyNames(v)) checkKeys(k[0] == '-' ? k.substr(1) : k);
             return keyNames(v).size() <= 8 && v.find_first_of("\r\n;#=") == std::string::npos;
@@ -369,6 +391,7 @@ int GameSettings::put(const Values &values, bool resetRest, bool own) {
     return int(values.size() - good.size());
 }
 
+bool GameSettings::outside() const { return settings_.outside() || menu_.outside() || controls_.outside(); }
 bool GameSettings::changed() const { return settings_.changed() || menu_.changed() || controls_.changed(); }
 void GameSettings::save() {
     settings_.save();

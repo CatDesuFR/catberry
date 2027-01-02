@@ -13,9 +13,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <future>
 #include <map>
-#include <thread>
 
+// The six sides at the same time; what goes wrong in one comes out here.
+static void sides(const std::function<void(int)> &side) {
+    std::vector<std::future<void>> jobs;
+    for (int f = 0; f < 6; f++) jobs.push_back(std::async(std::launch::async, side, f));
+    for (auto &j : jobs) j.wait();
+    for (auto &j : jobs) j.get();
+}
 static constexpr float kPi = 3.14159265358979f;
 
 Picture decodePicture(const std::string &data, const std::string &name) {
@@ -177,6 +185,19 @@ static void settle(Cube &cube) {
 }
 
 static int faceSize(int wanted) { return std::clamp(wanted, 64, 2048); }  // the engine draws no larger one
+// One of six: made small at once, so that six large ones are never held together.
+static Picture side(const std::string &data, const std::string &name) {
+    int w = 0, h = 0, n = 0;
+    if (stbi_info_from_memory(reinterpret_cast<const stbi_uc *>(data.data()), int(std::min<size_t>(data.size(), 1u << 30)), &w, &h, &n) && std::max(w, h) > 8192)
+        throw Fail(name + " is too large: " + std::to_string(w) + " x " + std::to_string(h) + ". 8192 x 8192 is the most.");
+    Picture p = decodePicture(data, name);
+    return p.w == p.h && p.w > 2048 ? resized(p, 2048, 2048) : p;
+}
+static Picture side(const fs::path &file) {
+    std::string data;
+    if (!readFile(file, data, 1u << 30)) throw Fail("Could not read " + text(file) + ".");
+    return side(data, text(file.filename()));
+}
 static Cube sixFaces(std::array<Picture, 6> six) {
     int size = 0;
     for (auto &p : six) {
@@ -184,17 +205,13 @@ static Cube sixFaces(std::array<Picture, 6> six) {
         size = std::max(size, p.w);
     }
     Cube c;
-    std::vector<std::thread> jobs;
-    for (size_t i = 0; i < 6; i++) jobs.emplace_back([&, i] { c.faces[i] = resized(six[i], faceSize(size), faceSize(size)); });
-    for (auto &j : jobs) j.join();
+    sides([&](int f) { c.faces[size_t(f)] = resized(six[size_t(f)], faceSize(size), faceSize(size)); });
     return c;
 }
 static Cube panorama(const Picture &p) {
     const int size = faceSize(p.w / 4);
     Cube c;
-    std::vector<std::thread> jobs;
-    for (int f = 0; f < 6; f++)
-        jobs.emplace_back([&, f] {
+    sides([&](int f) {
             Picture out{size, size, std::vector<unsigned char>(size_t(size) * size_t(size) * 4)};
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++) {
@@ -208,7 +225,6 @@ static Cube panorama(const Picture &p) {
                 }
             c.faces[size_t(f)] = std::move(out);
         });
-    for (auto &j : jobs) j.join();
     return c;
 }
 static Cube cross(const Picture &p) {
@@ -249,7 +265,7 @@ static Cube fromZip(const fs::path &file) {
     for (size_t i = 0; i < 6; i++) {
         std::string data;
         if (!zip.read(*(*use)[i], data, 256u << 20)) throw Fail((*use)[i]->name + " in it is damaged or too large.");
-        six[i] = decodePicture(data, (*use)[i]->name);
+        six[i] = side(data, (*use)[i]->name);
     }
     return sixFaces(std::move(six));
 }
@@ -271,7 +287,7 @@ Cube importSky(const std::vector<fs::path> &files) {
             const int face = faceOf(text(f.filename()));
             if (face < 0) throw Fail(text(f.filename()) + " does not say which side it is: name it front, back, left, right, up or down.");
             if (six[size_t(face)].w) throw Fail(std::string("Two pictures are for the side \"") + Cube::name(face) + "\".");
-            six[size_t(face)] = readPicture(f);
+            six[size_t(face)] = side(f);
         }
         c = sixFaces(std::move(six));
     } else throw Fail("Choose one picture, six pictures or one zip; these are " + std::to_string(files.size()) + " files.");
@@ -280,14 +296,12 @@ Cube importSky(const std::vector<fs::path> &files) {
 }
 Cube loadSky(const fs::path &folder) {
     std::array<Picture, 6> six;
-    for (int f = 0; f < 6; f++) six[size_t(f)] = readPicture(folder / (std::string(Cube::name(f)) + ".png"));
+    for (int f = 0; f < 6; f++) six[size_t(f)] = side(folder / (std::string(Cube::name(f)) + ".png"));
     return sixFaces(std::move(six));
 }
 std::vector<std::pair<std::string, std::string>> Cube::files() const {
     std::vector<std::pair<std::string, std::string>> out(6);
-    std::vector<std::thread> jobs;
-    for (int f = 0; f < 6; f++) jobs.emplace_back([&, f] { out[size_t(f)] = {std::string("sky/") + name(f) + ".png", png(faces[size_t(f)])}; });
-    for (auto &j : jobs) j.join();
+    sides([&](int f) { out[size_t(f)] = {std::string("sky/") + name(f) + ".png", png(faces[size_t(f)])}; });
     return out;
 }
 Cube Cube::small(int size_) const {
@@ -401,9 +415,7 @@ static V3 skyColour(const std::string &id, const V3 &d) {
 }
 Cube drawSky(const std::string &id, int size) {
     Cube c;
-    std::vector<std::thread> jobs;
-    for (int f = 0; f < 6; f++)
-        jobs.emplace_back([&, f] {
+    sides([&](int f) {
             Picture p{size, size, std::vector<unsigned char>(size_t(size) * size_t(size) * 4, 255)};
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++) {
@@ -414,6 +426,5 @@ Cube drawSky(const std::string &id, int size) {
                 }
             c.faces[size_t(f)] = std::move(p);
         });
-    for (auto &j : jobs) j.join();
     return c;
 }

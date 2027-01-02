@@ -132,17 +132,16 @@ int runWindow() {
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
 
-    float sx = 1.f, sy = 1.f;
-    glfwGetWindowContentScale(window, &sx, &sy);
-    if (const char *to = std::getenv("OLIVE_SCALE")) sx = float(std::atof(to));
-    else if (kShot) sx = 1;
-    g_window = window;
-    glfwSetWindowSizeLimits(window, int(640 * (kShot ? 1 : sx)), int(440 * (kShot ? 1 : sx)), GLFW_DONT_CARE, GLFW_DONT_CARE);
-
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 130");
+    // 1 on Wayland, which scales by itself.
+    float sx = ImGui_ImplGlfw_GetContentScaleForWindow(window);
+    if (const char *to = std::getenv("OLIVE_SCALE")) sx = float(std::atof(to));
+    else if (kShot) sx = 1;
+    g_window = window;
+    glfwSetWindowSizeLimits(window, int(640 * (kShot ? 1 : sx)), int(440 * (kShot ? 1 : sx)), GLFW_DONT_CARE, GLFW_DONT_CARE);
     appInit(sx);
 
     for (int frame = 0;; frame++) {

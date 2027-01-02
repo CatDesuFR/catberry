@@ -55,7 +55,7 @@ Sound readSound(const fs::path &file) {
         ma_uint64 n = 0;
         const ma_result r = ma_decoder_read_pcm_frames(&dec, part.data(), 4096, &n);
         for (size_t i = 0; i < n; i++) for (int c = 0; c < s.channels; c++) s.samples.push_back(part[i * size_t(had) + size_t(c)]);
-        if (s.seconds() > kMaxSeconds) { ma_decoder_uninit(&dec); throw Fail(name + " is longer than 10 minutes."); }
+        if (s.seconds() > kMaxSeconds || s.samples.size() > size_t(kMaxSeconds) * 48000 * 2) { ma_decoder_uninit(&dec); throw Fail(name + " is longer than 10 minutes."); }
         if (r != MA_SUCCESS || n == 0) break;
     }
     ma_decoder_uninit(&dec);

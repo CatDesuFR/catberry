@@ -58,6 +58,7 @@ struct App {
     std::unique_ptr<State> state;
     Values before;  // the settings as they are in the files
     Packs packs;
+    int packsRead = 0;  // how often
     Resolved resolved;
     Game game;
     bool haveGame = false;

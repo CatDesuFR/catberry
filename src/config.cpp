@@ -62,25 +62,20 @@ Config loadConfig(const Paths &p) {
     c.licencesSeen = yes("licences_seen", false), c.minimise = yes("minimise", true);
     c.width = num("width", c.width, 640, 8000), c.height = num("height", c.height, 420, 8000);
     c.layout = layoutFrom(j.value("layout", Json()));
-    try { if (!str("theme").empty()) c.theme = readTheme(str("theme"), p.own / "look"); } catch (const Fail &) {}
+    try {
+        std::string skipped;
+        if (!str("theme").empty()) c.theme = readTheme(str("theme"), p.own / "look", &skipped);
+        if (!skipped.empty()) c.note = "A part of Olive's look could not be read and is as usual again: " + skipped + ".";
+    } catch (const Fail &e) { c.note = std::string("Olive's look is as usual again. ") + e.what(); }
     return c;
 }
 
-void saveConfig(const Paths &p, const Config &c) {
-    Theme t = c.theme;
-    // A picture or font from anywhere is copied, so that it stays when the original goes.
-    std::error_code ec;
-    for (auto *file : {&t.picture, &t.font}) {
-        if (file->empty()) continue;
-        const fs::path from = path8(*file), to = p.own / "look" / from.filename();
-        if (!fs::equivalent(from, to, ec)) {
-            std::string data;
-            if (!readFile(from, data, 200u << 20)) { file->clear(); continue; }
-            writeWhole(to, data);
-        }
-    }
+Config saveConfig(const Paths &p, const Config &given) {
+    Config c = given;
+    c.theme = keepFiles(given.theme, p.own / "look");
     const Json j = {{"format", 1}, {"game", c.game}, {"console", c.start.seriesS ? "series-s" : "series-x"}, {"skip_intro", c.start.skipIntro},
                     {"start_options", c.moreText}, {"slot", c.slot}, {"licences_seen", c.licencesSeen}, {"minimise", c.minimise}, {"width", c.width}, {"height", c.height},
-                    {"theme", writeTheme(t, "Mine")}, {"layout", toJson(c.layout)}};
+                    {"theme", writeTheme(c.theme, "Mine")}, {"layout", toJson(c.layout)}};
     writeWhole(p.own / "config.json", j.dump(2) + "\n");
+    return c;
 }

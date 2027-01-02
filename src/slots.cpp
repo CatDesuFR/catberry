@@ -40,7 +40,7 @@ std::vector<Slot> slots(const Paths &p) {
         s.id = text(it->path().filename());
         if (startsWith(s.id, ".") || !it->is_directory(ec)) continue;
         // A damaged one is shown, so that it can be seen and deleted.
-        if (!read(it->path() / "slot.json", s.setup)) s.setup.name = s.id + " (damaged)";
+        if (!read(it->path() / "slot.json", s.setup)) s.setup = {}, s.setup.name = s.id + " (damaged)", s.damaged = true;
         s.when = timeText(it->path() / "slot.json");
         out.push_back(std::move(s));
     }
@@ -68,12 +68,7 @@ std::string keepSlot(const Paths &p, const Setup &given, const Theme &theme, con
         for (int n = 2; fs::exists(home(p) / path8(id), ec); n++) id = base + "-" + std::to_string(n);
     }
     const fs::path dir = folder(p, id);
-    for (auto *file : {&theme.picture, &theme.font}) {
-        if (file->empty()) continue;
-        const fs::path from = path8(*file), to = dir / from.filename();
-        std::string data;
-        if (!fs::equivalent(from, to, ec) && readFile(from, data, 200u << 20)) writeWhole(to, data);
-    }
+    if (!theme.picture.empty() || !theme.font.empty()) s.theme = writeTheme(keepFiles(theme, dir), "Slot");
     writeWhole(dir / "slot.json", toJson(s).dump(2) + "\n");
     return id;
 }
@@ -86,10 +81,10 @@ void renameSlot(const Paths &p, const std::string &id, const std::string &name) 
 std::string copySlot(const Paths &p, const std::string &id) {
     Setup s;
     if (!read(folder(p, id) / "slot.json", s)) throw Fail("That slot cannot be read.");
-    s.name = s.name.substr(0, 70) + " copy";
-    if (!isUtf8(s.name)) s.name = "Copy";
+    s.name = cut(s.name, 70) + " copy";
     Theme t;
-    try { t = readTheme(s.theme, folder(p, id)); } catch (const Fail &) {}
+    std::string skipped;
+    try { t = readTheme(s.theme, folder(p, id), &skipped); } catch (const Fail &) {}
     return keepSlot(p, s, t);
 }
 void deleteSlot(const Paths &p, const std::string &id) {
@@ -115,7 +110,8 @@ std::vector<std::string> useSlot(const Paths &p, const std::string &id, Config &
     g.put(s.settings, true, true);
     st.setChoices(s.mods);
     c.start.seriesS = s.seriesS, c.start.skipIntro = s.skipIntro, c.layout = s.layout, c.slot = id;
-    try { if (!s.theme.empty()) c.theme = readTheme(s.theme, folder(p, id)); } catch (const Fail &) {}
+    std::string skipped;
+    try { if (!s.theme.empty()) c.theme = readTheme(s.theme, folder(p, id), &skipped); } catch (const Fail &) {}
     return gone;
 }
 

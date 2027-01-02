@@ -112,13 +112,20 @@ void writeWhole(const fs::path &file, const std::string &data) {
     throw Fail("Could not write " + text(file) + ". Is the disk full, or the folder read-only?");
 }
 
-void replaceFile(const fs::path &from, const fs::path &to) {
-    std::error_code ec;
+void moved(const fs::path &from, const fs::path &to, std::error_code &ec) {
     fs::rename(from, to, ec);
 #ifdef _WIN32
-    // A virus scanner holds new files for a moment.
     for (int i = 0; ec && i < 10; i++) { Sleep(50); fs::rename(from, to, ec); }
 #endif
+}
+std::string cut(const std::string &s, size_t bytes) {
+    if (s.size() <= bytes) return s;
+    while (bytes && ((unsigned char)s[bytes] & 0xC0) == 0x80) bytes--;
+    return s.substr(0, bytes);
+}
+void replaceFile(const fs::path &from, const fs::path &to) {
+    std::error_code ec;
+    moved(from, to, ec);
     if (ec) throw Fail("Could not replace " + text(to) + ": " + ec.message() + ".");
 }
 

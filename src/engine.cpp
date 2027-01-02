@@ -108,6 +108,22 @@ std::vector<std::string> checkEngine(const Paths &p, const Report &report) {
     return wrong;
 }
 
+std::vector<std::string> checkMakerFiles(const Paths &p, const Report &report) {
+    std::vector<std::string> wrong;
+    for (auto &m : makerFiles()) {
+        if (std::string(m.id) == "d3d12" || !has(p, m)) continue;  // that one comes out of a package
+        for (auto &[from, to] : m.files) {
+            report.say("Checking " + std::string(m.maker) + "'s files");
+            const std::string sum = sha256File(p.engine / path8(to), report.stopped);
+            if (report.stopped()) throw Fail("Stopped.");
+            if (sum != from.sha256) wrong.push_back(to);
+        }
+    }
+    std::error_code ec;
+    for (auto &f : wrong) fs::remove(p.engine / path8(f), ec);
+    return wrong;
+}
+
 const std::vector<MakerFiles> &makerFiles() {
     static const std::string dlss = "https://github.com/NVIDIA/DLSS/raw/v310.9.16/lib/Windows_x86_64/rel/";
     static const std::string fsr = "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/v2.4.0/Kits/FidelityFX/signedbin/";
